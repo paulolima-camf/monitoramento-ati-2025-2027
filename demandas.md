@@ -338,14 +338,35 @@ estático — 66 campos, nos 4 apps (migrations `0002_*`). Confirmado que resolv
 `doesn't have a default value`). **Isso teria quebrado silenciosamente todo script real de ATI
 que chegasse — foi um achado crítico, não cosmético.**
 
-### Achado 2 — cada ATI usa uma faixa de ID própria
+### Achado 2 — cada ATI usa uma faixa de ID própria (confirmado empiricamente, 2026-08-07)
 
 Os IDs não são sequenciais automáticos comuns — o Carlos (ou a própria ATI) reserva um **bloco de
 números só dela**, e usa esse bloco em várias tabelas diferentes (funcionário, atividade,
 fornecedor, lançamento todos "dentro" da mesma faixa grande, cada tabela pegando uma sub-faixa
-livre). No caso do Guaicuy, o bloco observado é **4.000.000-4.999.999**. Isso importa pra
-qualquer trabalho futuro de importação/tradução de script — não dá pra assumir auto-increment
+livre). Confirmado consultando o espelho local de produção (`monitoramento_ati`, só leitura,
+**nunca produção de verdade**) pras 3 instituições cadastradas lá:
+
+| Instituição | Faixa de ID | Observação |
+|---|---|---|
+| Aedas (id=1) | ~1 – 999.999 | Sem bloco reservado — auto-incremento comum. Instituição mais antiga, fora do escopo do ciclo 2025-2027 de qualquer forma. |
+| NACAB (id=3) | **2.000.000 – 2.999.999** | Bloco reservado. |
+| Guaicuy (id=2) | **4.000.000 – 4.999.999** | Bloco reservado. |
+
+**Não existe fórmula simples** ligando o bloco ao `instituicao_id` (Guaicuy é id=2 mas usa o
+bloco "4"; NACAB é id=3 mas usa o bloco "2") — é atribuição manual, não computada. Pra IBGP e
+ADAI (ATIs novas do ciclo 2025-2027), ainda não sabemos qual faixa foi (ou será) reservada —
+**não inventar isso sem confirmar com o Carlos** (pergunta C1 do `perguntas.md`). Isso importa
+pra qualquer trabalho futuro de importação/tradução de script — não dá pra assumir auto-increment
 "normal" do banco, os scripts das ATIs já vêm com o ID explícito.
+
+**Bug real encontrado e corrigido no processo**: os 2 funcionários fictícios do `seed_demo`
+(`GYC-001`/`GYC-002`) tinham, sem querer, caído **dentro do bloco real do Guaicuy** — o
+`auto_increment` do MySQL simplesmente continuou a partir do último ID explícito que eu tinha
+importado (4000035 → 4000036, 4000037). Corrigido: os funcionários fictícios agora usam uma
+faixa dedicada (**9.000.000+**), claramente fora de qualquer bloco real conhecido ou plausível,
+com ID explícito no `seed_demo.py` (nunca mais depender de auto-increment pra dado de
+funcionário de uma ATI que tem/pode ter bloco reservado). Dado já existente no banco local foi
+migrado pra essa faixa nova (cascata em 6 tabelas que referenciavam o funcionário antigo).
 
 ### Escopo do teste (decidido com o usuário)
 

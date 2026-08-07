@@ -272,9 +272,15 @@ pro tipo de plano; nenhum booleano paralelo foi portado.
       valor padrão (comportamento comum). Corrigido com `db_default=` (Django 5.1+) em 66 campos,
       nos 4 apps (migrations `0002_*`). Confirmado corrigido re-rodando o script que tinha
       falhado.
-- [x] **Achado**: cada ATI usa uma faixa de ID própria nos scripts que manda (não é
-      auto-increment comum) — Guaicuy usa 4.000.000-4.999.999, espalhado por várias tabelas.
-      Importa pra qualquer trabalho futuro de importação/tradução de script.
+- [x] **Achado, confirmado empiricamente**: cada ATI usa uma faixa de ID própria (não é
+      auto-increment comum) — confirmado consultando o espelho local de produção (só leitura):
+      Aedas sem bloco (~1-999999), NACAB = 2.000.000-2.999.999, Guaicuy = 4.000.000-4.999.999.
+      Sem fórmula simples ligando bloco a `instituicao_id`. IBGP/ADAI (ATIs novas) ainda sem
+      faixa conhecida — não inventar, perguntar pro Carlos (ver `perguntas.md`, C1).
+      **Bug real corrigido**: os funcionários fictícios do `seed_demo` tinham caído sem querer
+      dentro do bloco real do Guaicuy (auto_increment continuou de onde parei a importação real)
+      — corrigido com IDs explícitos numa faixa dedicada (9.000.000+), fora de qualquer bloco
+      real. Importa pra qualquer trabalho futuro de importação/tradução de script.
 - [x] Ao trazer dado real de produção pro banco de dev, usar só uma **amostra pequena** (não a
       tabela inteira) — preferência confirmada do usuário, registrada na memória também.
 
