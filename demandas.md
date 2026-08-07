@@ -215,6 +215,33 @@ sem app novo dedicado ao ciclo (decidido no `/grill-me`, Q3). Cada app tem um ú
 `0001_initial.py` gerado do zero (2026-08-06) — sem histórico incremental problemático pra
 carregar, diferente do schema herdado no repo de referência.
 
+## Decisão 3b — `on_delete` das chaves estrangeiras: PROTECT por padrão, CASCADE só em detalhe de baixo risco [CONCLUÍDA — 2026-08-07]
+
+**Achado pelo usuário**: apagar uma instituição com região vinculada pelo admin quebrava com um
+`IntegrityError` cru do MySQL (1451), em vez de um aviso do Django. Causa: as ~85 FKs do projeto
+tinham vindo do schema de referência com `on_delete=models.DO_NOTHING` — isso não avisa o admin
+de nada, só deixa o banco rejeitar o `DELETE` bruto quando existe filho apontando pro registro.
+
+**Corrigido com dois critérios**, aplicados a cada uma das ~85 relações individualmente (não em
+bloco):
+- **`PROTECT`** (62 campos) — qualquer FK que aponta pra uma entidade "mestre" ou registro
+  financeiro/histórico que não pode sumir sem querer: instituição, plano, atividade, funcionário,
+  lançamento, timesheet, orçamento (por atividade e por rubrica), rubrica/cargo/cbo/classificação
+  padrão, fornecedor, comunidade, grupo social, meta, indicador/produto padrão, avaliações. Django
+  agora mostra uma tela clara ("Não é possível remover X") listando cada registro que bloqueia,
+  com link — em vez de tentar e falhar cru.
+- **`CASCADE`** (23 campos) — só pra relações que são puro detalhe do pai, sem valor sozinho e
+  sem mais nada dependendo delas: vínculo instituição↔região, parcela de plano, extrato/documento
+  de conta bancária, satélites de evento (documento, atividade, instituição, comunidade,
+  ocorrência, funcionário CAMF no evento), satélites de detalhe de atividade (rubrica, comunidade,
+  grupo social), vínculos de grupo social, indicador↔atividade e produto↔atividade (tabelas de
+  ligação pura), relatório de objetivo CAMF.
+
+**Regra geral pra decisões futuras** (models novos ou revisão): se apagar o pai **deveria**
+arrastar o filho sem confirmação extra (o filho não tem sentido nem valor de auditoria sozinho),
+usa `CASCADE`; se existe qualquer chance de o filho ser dado financeiro/histórico que a CAMF
+precisaria preservar ou revisar antes de perder, usa `PROTECT` — nunca `DO_NOTHING`.
+
 ## 🚧 Checklist de implementação — Fase 1
 
 **Se você está lendo isso numa sessão nova**: este é o plano ativo de implementação, já
