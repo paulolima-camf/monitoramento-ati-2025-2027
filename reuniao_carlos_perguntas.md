@@ -46,18 +46,19 @@ exemplo, mesmo que rascunho, no formato novo?
 
 **Resposta:**
 
-### 4. Catálogos pequenos (cargo, CBO, categoria de atividade, rubrica...) — como você referencia isso ao montar/conferir um script?
+### 4. Catálogos pequenos (cargo, CBO, categoria de atividade, rubrica...) — ✅ já corrigido, mas confirmar processo
 
 **Contexto**: achado sério (ver `orcamento.md`, seção "Comparação com o schema de produção"):
 nossos catálogos pequenos (`cargo_padrao`, `cbo`, `categoria_atividade`, `rubrica_padrao` etc.)
-não têm os mesmos números de ID que produção — um script real que referencia esses catálogos por
-número pode gravar dado errado silenciosamente no banco novo, sem dar erro nenhum.
+não tinham os mesmos números de ID que produção — um script real que referencia esses catálogos
+por número podia gravar dado errado silenciosamente no banco novo, sem dar erro nenhum. **Já
+corrigido em 2026-08-07**: os 11 catálogos foram recarregados com os IDs reais de produção.
 
-**Pergunta**: quando você recebe um script de uma ATI que referencia esses catálogos por ID
-numérico, de onde vem esse número — a ATI consulta o banco de produção antes de montar o script
-(nesse caso, o número É importante e precisa bater exatamente), ou normalmente são valores fixos
-que praticamente nunca mudam (nesse caso, talvez dê pra simplificar)? Sabendo disso eu decido se
-realinho os catálogos com os IDs de produção antes do dia 17 ou não.
+**Pergunta (ainda vale confirmar)**: quando você recebe um script de uma ATI que referencia esses
+catálogos por ID numérico, de onde vem esse número — a ATI consulta o banco de produção antes de
+montar o script? Isso confirma que a correção que já fizemos é suficiente, e ajuda a saber se
+precisamos repetir esse processo toda vez que um catálogo novo for criado (ex.: se algum dia
+mudar algo em produção, precisamos re-sincronizar).
 
 **Resposta:**
 

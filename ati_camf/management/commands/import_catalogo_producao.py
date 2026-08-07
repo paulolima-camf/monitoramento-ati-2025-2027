@@ -1,9 +1,9 @@
 """
 Corrige um achado crítico (2026-08-07): os catálogos pequenos deste projeto (cargo_padrao, cbo,
 classificacao_rh, categoria_atividade, classificacao_atividade, situacao_atividade,
-atividade_padrao, indicador_padrao, produto_padrao, tipo_demissao) foram semeados pelo
-`seed_demo` com `get_or_create` **sem IDs explícitos** — cada catálogo acabou com uma numeração
-própria, diferente da numeração real de produção.
+atividade_padrao, indicador_padrao, produto_padrao, rubrica_padrao, tipo_demissao) foram
+semeados pelo `seed_demo` com `get_or_create` **sem IDs explícitos** — cada catálogo acabou com
+uma numeração própria, diferente da numeração real de produção.
 
 Isso é um problema sério e silencioso: um script real de ATI referencia essas tabelas pelo
 **número** (`cargo_padrao_id=9`, por exemplo) — não pelo nome. Se o número 9 significa
@@ -89,6 +89,15 @@ TABELAS = [
         "indica_organizacao_social tinyint(1) NOT NULL, indica_reconhecimento tinyint(1) NOT NULL, "
         "dt_criacao datetime(6) NOT NULL, dt_atualizacao datetime(6) NOT NULL, PRIMARY KEY (id))",
         'ati_camf_produto_padrao',
+        # Nosso model cortou os 4 booleanos indica_anexo_* — SELECT explícito só das colunas que sobraram.
+        'id, nome, descricao, indica_organizacao_social, indica_reconhecimento, dt_criacao, dt_atualizacao',
+    ),
+    (
+        'ati_camf_rubrica_padrao',
+        "CREATE TABLE zzstage_rubrica_padrao (id int(11) NOT NULL, nome varchar(50) NOT NULL, "
+        "tipo varchar(15) NOT NULL, dt_criacao datetime(6) NOT NULL, dt_atualizacao datetime(6) NOT NULL, "
+        "PRIMARY KEY (id))",
+        'ati_camf_rubrica_padrao',
     ),
     (
         'ati_camf_tipo_demissao',
@@ -123,7 +132,9 @@ class Command(BaseCommand):
             conteudo = f.read()
 
         with connection.cursor() as cursor:
-            for tabela_producao, ddl_staging, tabela_real in TABELAS:
+            for item in TABELAS:
+                tabela_producao, ddl_staging, tabela_real = item[0], item[1], item[2]
+                colunas = item[3] if len(item) > 3 else '*'
                 insert_sql = extrai_insert(conteudo, tabela_producao)
                 if not insert_sql:
                     self.stdout.write(self.style.WARNING(f'{tabela_producao}: INSERT não encontrado no dump, pulando.'))
@@ -139,7 +150,7 @@ class Command(BaseCommand):
                 n_staging = cursor.fetchone()[0]
 
                 cursor.execute(f'DELETE FROM {tabela_real}')
-                cursor.execute(f'INSERT INTO {tabela_real} SELECT * FROM {nome_staging}')
+                cursor.execute(f'INSERT INTO {tabela_real} SELECT {colunas} FROM {nome_staging}')
                 cursor.execute(f'DROP TABLE {nome_staging}')
 
                 self.stdout.write(self.style.SUCCESS(f'{tabela_real}: {n_staging} linhas recarregadas com IDs de produção.'))

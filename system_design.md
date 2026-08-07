@@ -70,16 +70,22 @@ confirmar. **Nunca deixar o Django auto-incrementar ID de dado de ATI** (real ou
 checar antes se cai dentro de algum bloco real conhecido ou plausível — já causou bug real no
 `seed_demo` (funcionários fictícios caíram no bloco do Guaicuy sem querer).
 
-## Alinhamento de ID em catálogos pequenos [achado crítico, 2026-08-07 — ver `orcamento.md`]
+## Alinhamento de ID em catálogos pequenos [achado crítico, corrigido em 2026-08-07 — ver `orcamento.md`]
 
 **Toda vez que um catálogo pequeno for semeado** (`cargo_padrao`, `cbo`, `categoria_atividade`,
 `rubrica_padrao` e afins), os IDs precisam bater com produção — não só os nomes. Um script real
 de ATI referencia catálogo por número, não por nome (normalmente copiado de uma consulta contra o
 banco de produção). `get_or_create(nome=...)` sem `id=` explícito cria numeração própria, e um
 script real que citar esse número silenciosamente grava o dado errado (a FK existe, só aponta pra
-outra coisa) — não dá erro, então não é pego em teste "rodou sem falha". Ferramenta pronta:
+outra coisa) — não dá erro, então não é pego em teste "rodou sem falha".
+
+**Corrigido nos 11 catálogos existentes** (`cargo_padrao`, `cbo`, `classificacao_rh`,
+`categoria_atividade`, `classificacao_atividade`, `situacao_atividade`, `atividade_padrao`,
+`indicador_padrao`, `produto_padrao`, `rubrica_padrao`, `tipo_demissao`) com
 `python manage.py import_catalogo_producao "caminho\dump.sql"` (extrai do dump real via staging
-table no MySQL, não regex). Rodar antes de confiar em qualquer catálogo novo.
+table no MySQL, não regex — comando em `ati_camf/management/commands/`). **Rodar de novo sempre
+que um catálogo novo for criado** e existir equivalente em produção — não é correção de uma vez
+só, é regra permanente pra qualquer catálogo futuro.
 
 ## Fronteiras entre apps [`CLAUDE.md`, "Apps e responsabilidades"]
 

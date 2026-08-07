@@ -34,29 +34,43 @@ diretamente contra o dump real de produção (`Downloads\monitoramento_ati_dump.
 schema completo do banco que roda hoje). Isso mostra exatamente o que vai quebrar ou precisar de
 atenção quando um script real chegar — sem precisar do script em mãos.
 
-### 🚨 Achado crítico: catálogos pequenos com ID diferente de produção
+### ✅ Achado crítico, corrigido: catálogos pequenos tinham ID diferente de produção
 
-**Isso é mais sério que a mudança semestre→mês abaixo, porque é silencioso.** Os catálogos
+**Era mais sério que a mudança semestre→mês abaixo, porque era silencioso.** Os catálogos
 pequenos deste projeto (`cargo_padrao`, `cbo`, `classificacao_rh`, `categoria_atividade`,
-`classificacao_atividade`, `situacao_atividade`, `atividade_padrao`, `rubrica_padrao` etc.) foram
-semeados pelo `seed_demo` com `get_or_create` **sem IDs explícitos** — cada um ficou com uma
-numeração própria, sem relação com a numeração real de produção.
+`classificacao_atividade`, `situacao_atividade`, `atividade_padrao`, `produto_padrao`,
+`indicador_padrao`, `tipo_demissao`) tinham sido semeados pelo `seed_demo` com `get_or_create`
+**sem IDs explícitos** — cada um tinha ficado com uma numeração própria, sem relação com a
+numeração real de produção.
 
 Um script real de ATI referencia essas tabelas **pelo número** (`cargo_padrao_id=7`), não pelo
 nome — porque quem escreve o script normalmente copia de uma consulta contra o banco de
 produção. Se o número 7 significa "Chefe" em produção mas outra coisa no nosso banco, o `INSERT`
-não dá erro nenhum (o ID existe) — só grava o dado **errado, silenciosamente**.
+não dava erro nenhum (o ID existia) — só gravava o dado **errado, silenciosamente**.
 
-**Prova concreta, não é hipótese**: no script real `20250930 - ati_acomp_funcionario_cargo (1).sql`
-(lote real do Guaicuy), a linha do "CHEFE ADMINISTRATIVO" tem `cargo_padrao_id=7`. Em produção,
-id=7 é "Chefe" (bate). No nosso banco, id=7 é "Assistente administrativo" (**não bate**). Isso
-pode já ter acontecido sem ninguém perceber quando validamos `funcionario_cargo` antes — a
-validação só checou "rodou sem erro", nunca "os dados batem com o que a ATI quis dizer".
+**Prova concreta, não era hipótese**: no script real `20250930 - ati_acomp_funcionario_cargo (1).sql`
+(lote real do Guaicuy), a linha do "CHEFE ADMINISTRATIVO" tinha `cargo_padrao_id=7`. Em produção,
+id=7 é "Chefe" (bate). No nosso banco (antes da correção), id=7 era "Assistente administrativo"
+(**não batia**). Isso pode já ter acontecido sem ninguém perceber quando validamos
+`funcionario_cargo` antes — a validação só checou "rodou sem erro", nunca "os dados batem com o
+que a ATI quis dizer".
 
-**Correção já preparada, não aplicada ainda** (precisa de decisão sua — envolve apagar dado
-fictício de teste, ver conversa): comando `python manage.py import_catalogo_producao
-"caminho\do\dump.sql"` — recarrega os catálogos pequenos com os IDs reais de produção, extraindo
-via staging table no próprio MySQL (não regex frágil em cima do texto do dump).
+**Corrigido em 2026-08-07**, com autorização do usuário: `python manage.py
+import_catalogo_producao "caminho\do\dump.sql"` recarregou **11 catálogos pequenos** com os IDs
+reais de produção (extraindo via staging table no próprio MySQL, não regex frágil em cima do
+texto do dump) — `cargo_padrao`, `cbo` (2694 linhas), `classificacao_rh`, `categoria_atividade`,
+`classificacao_atividade`, `situacao_atividade`, `atividade_padrao`, `indicador_padrao`,
+`produto_padrao`, `rubrica_padrao`, `tipo_demissao`. Confirmado: `cargo_padrao_id=7` agora é
+"Chefe" (era "Assistente administrativo"); `rubrica_padrao_id=7` agora é "Encargos sociais -
+empregado e patronal" (era "Serviços Terceirizados" — mesmo problema, achado numa segunda
+passada). As 2 rubricas novas do ciclo 2025-2027 (Serviços Terceirizados, Despesas
+Intercorrentes, que não existem em produção) ficaram com ids 100/101 — continuando exatamente de
+onde o contador `AUTO_INCREMENT` de produção pararia (99), zero risco de colisão futura. Dado
+fictício de teste recriado depois com `seed_demo` (idempotente, usa nome pra casar com o catálogo
+agora correto); o funcionário real do Guaicuy que tinha `tipo_demissao` setado teve o vínculo
+preservado (valores já batiam com produção, conferido antes de restaurar). Smoke-test de 78
+models sem falhas depois da correção. Ferramenta documentada em `system_design.md`, pra usar de
+novo se mais catálogos precisarem do mesmo tratamento.
 
 ### Tabela por tabela — diferenças reais encontradas
 
@@ -72,13 +86,12 @@ via staging table no próprio MySQL (não regex frágil em cima do texto do dump
 | `indicador_atividade` / `produto_atividade` / `produto` | Nenhuma. | 100% compatível. |
 | `planejamento_atividade` | Nenhuma — produção já usava `mes`, não `semestre`, aqui. | 100% compatível. |
 | `meta` / `rateio_planejado` | Não existem em produção — 100% novas. | Não há "script antigo" pra comparar — é conceito novo do ciclo 2025-2027. |
-| **Catálogos pequenos** (`cargo_padrao`, `cbo`, `classificacao_rh`, `categoria_atividade`, `classificacao_atividade`, `situacao_atividade`, `atividade_padrao`, `rubrica_padrao`) | **IDs não batem com produção** (achado crítico acima). | Risco de dado errado gravado silenciosamente, ou falha de FK se o ID nem existir aqui. |
+| **Catálogos pequenos** (`cargo_padrao`, `cbo`, `classificacao_rh`, `categoria_atividade`, `classificacao_atividade`, `situacao_atividade`, `atividade_padrao`, `rubrica_padrao`) | **IDs não batiam com produção** (achado crítico acima). | ✅ Corrigido — os 11 catálogos foram realinhados com os IDs reais de produção em 2026-08-07. |
 
 **Resumo pra terça**: mesmo sem ter um script real de orçamento em mãos, já sabemos que `semestre`
 →`mes` vai quebrar 100% dos scripts de `orcamento_atividade`/`orcamento_rubrica` como estão hoje,
-que `meta_id` obrigatório em `atividade` é uma pergunta em aberto sobre processo, e que os
-catálogos pequenos precisam ser realinhados com produção antes de qualquer script real rodar de
-verdade (não só "sem erro", mas com dado correto).
+e que `meta_id` obrigatório em `atividade` é uma pergunta em aberto sobre processo. Os catálogos
+pequenos já foram realinhados com produção — não é mais bloqueio.
 
 ## App Django
 
