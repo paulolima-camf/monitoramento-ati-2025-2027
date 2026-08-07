@@ -333,3 +333,143 @@ class objetivo_camf_relatorio(models.Model):
 # o schema antigo. Recriar como views novas quando o app estiver rodando com dados reais e ficar
 # claro que formato de relatório faz sentido, não antes (mesma lógica de corte do ati_exporta,
 # ver ati/settings.py).
+
+######################################
+# Monitoramento de metas (Fase 4, 2026-08-07)
+#
+# Portado do sistema real do João (Google Apps Script + Sheets, repositório local
+# Sistema-CAMF-Final-stico/monitoramento/) — não é proposta especulativa, é o schema que já
+# funciona em produção paralela há meses. Ver monitoramento.md pro detalhe completo e pra fórmula
+# de cálculo de nota (que fica na aplicação, não no banco).
+
+class criterio_qualidade_meta(models.Model):
+    """Catálogo fixo de 6 critérios de qualidade (fonte: REVISAO_V2_CATALOGO.gs do sistema do
+    João) — cada meta pode exigir vários desses critérios simultaneamente."""
+    id = models.AutoField(primary_key=True)
+    nome = models.CharField(unique=True, max_length=100, verbose_name='Nome')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.nome}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Critério de qualidade', 'Monitoramento - Critérios de qualidade'
+        ordering = ['nome']
+
+TIPO_VALOR_QUANTIDADE_CHOICES = [
+    ('numero', 'Número'),
+    ('percentual', 'Percentual'),
+]
+
+class meta_padrao_monitoramento(models.Model):
+    """Catálogo de metas do monitoramento — **não confundir com `ati_orc.meta`** (que é local ao
+    plano de cada ATI). Aqui a chave é `(grupo_plano_trabalho, codigo)`: o mesmo código de meta
+    (ex.: '7') significa coisas diferentes em PADRAO (R3/R4/R5) e em R1R2 (R1/R2) — dois
+    catálogos paralelos, nunca misturados (fonte: META_DESCRICOES_REVISAO_V2_ e
+    META_DESCRICOES_R1R2_ em REVISAO_V2_CATALOGO.gs)."""
+    id = models.AutoField(primary_key=True)
+    grupo_plano_trabalho = models.CharField(max_length=10, choices=GRUPO_PLANO_TRABALHO_CHOICES, verbose_name='Grupo de plano de trabalho')
+    codigo = models.CharField(max_length=10, verbose_name='Código da meta (ex.: 7, PI-2)')
+    descricao = models.TextField(verbose_name='Descrição')
+    produto_principal = models.CharField(max_length=300, verbose_name='Produto principal')
+    peso = models.SmallIntegerField(verbose_name='Peso')
+    indica_quantitativa = models.BooleanField(default=0, db_default=0, verbose_name='Tem critério de quantidade')
+    tipo_valor_quantidade = models.CharField(max_length=10, blank=True, null=True, choices=TIPO_VALOR_QUANTIDADE_CHOICES, verbose_name='Tipo do valor de quantidade')
+    criterios_qualidade = models.ManyToManyField(criterio_qualidade_meta, through='meta_padrao_monitoramento_criterio', verbose_name='Critérios de qualidade')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.get_grupo_plano_trabalho_display()} - {self.codigo}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Meta padrão', 'Monitoramento - Metas padrão'
+        unique_together = (('grupo_plano_trabalho', 'codigo'),)
+        ordering = ['grupo_plano_trabalho', 'codigo']
+
+class meta_padrao_monitoramento_criterio(models.Model):
+    id = models.AutoField(primary_key=True)
+    meta_padrao_monitoramento = models.ForeignKey(meta_padrao_monitoramento, models.CASCADE, verbose_name='Meta padrão')
+    criterio_qualidade = models.ForeignKey(criterio_qualidade_meta, models.PROTECT, verbose_name='Critério de qualidade')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.meta_padrao_monitoramento} - {self.criterio_qualidade}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Meta padrão - Critério', 'Monitoramento - Metas padrão - Critérios'
+        unique_together = (('meta_padrao_monitoramento', 'criterio_qualidade'),)
+        ordering = ['meta_padrao_monitoramento', 'criterio_qualidade']
+
+class meta_regra_quantidade(models.Model):
+    """Faixa de valor → nota, por meta padrão **e por região** (a mesma meta pode ter régua
+    diferente em cada região, mesmo dentro do mesmo grupo — ex.: Meta 2 tem faixas diferentes em
+    Região 4 e Região 5 do Guaicuy). `valor_max` nulo = faixa aberta pra cima (a melhor banda);
+    `valor_min` nulo não deveria ocorrer nos dados de origem, mas o campo aceita por segurança.
+    Fonte: METAS_QUANTITATIVAS_REVISAO_V2_ em REVISAO_V2_CATALOGO.gs."""
+    id = models.AutoField(primary_key=True)
+    meta_padrao_monitoramento = models.ForeignKey(meta_padrao_monitoramento, models.PROTECT, verbose_name='Meta padrão')
+    regiao = models.ForeignKey(regiao, models.PROTECT, verbose_name='Região')
+    valor_min = models.IntegerField(blank=True, null=True, verbose_name='Valor mínimo')
+    valor_max = models.IntegerField(blank=True, null=True, verbose_name='Valor máximo (vazio = sem teto)')
+    nota = models.DecimalField(max_digits=4, decimal_places=2, verbose_name='Nota')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.meta_padrao_monitoramento} - {self.regiao} - [{self.valor_min}-{self.valor_max}] = {self.nota}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Regra de quantidade', 'Monitoramento - Regras de quantidade'
+        unique_together = (('meta_padrao_monitoramento', 'regiao', 'valor_min', 'valor_max'),)
+        ordering = ['meta_padrao_monitoramento', 'regiao', 'valor_min']
+
+STATUS_REGISTRO_ENTREGA_CHOICES = [
+    ('pendente', 'PENDENTE'),
+    ('validado', 'VALIDADO'),
+    ('incompleto', 'INCOMPLETO'),
+    ('rejeitado', 'REJEITADO'),
+    ('cancelado', 'CANCELADO'),
+    ('excluido_fonte', 'EXCLUIDO_FONTE'),
+]
+
+class registro_entrega(models.Model):
+    """Tabela central do monitoramento — uma linha por entrega registrada por uma ATI contra uma
+    meta, num período avaliatório. Espelha as colunas reais das planilhas-fonte de cada região
+    (`CONFIG.colunasChave` em MONITORAMENTO_CORE.gs). Chave natural de origem é o par
+    `(id_externo, origem)` — mesmo padrão usado pra deduplicar no sistema do João.
+
+    Cálculo de nota (aplicação, não banco — ver monitoramento.md): pesos de
+    prazo/qualidade/quantidade dependem de `meta_padrao_monitoramento.indica_quantitativa`
+    (35/35/15 com pesquisa ou 70/0/15 sem quantidade; 35/35/30 ou 70/0/30 sem pesquisa de
+    satisfação). `nota_item` (com pesquisa) tem teto 8,5; `nota_item_sem_pesquisa` tem teto 10."""
+    id = models.AutoField(primary_key=True)
+    id_externo = models.CharField(max_length=50, verbose_name='ID (UUID da planilha de origem)')
+    origem = models.CharField(max_length=20, verbose_name='Origem', db_comment='Ex.: IBGP-R1, ADAI-R2, NACAB-R3, GUAICUY-R4, GUAICUY-R5 — combina instituição+região, igual ao sistema do João')
+    meta_padrao_monitoramento = models.ForeignKey(meta_padrao_monitoramento, models.PROTECT, verbose_name='Meta padrão')
+    regiao = models.ForeignKey(regiao, models.PROTECT, verbose_name='Região')
+    n_entrega = models.IntegerField(blank=True, null=True, verbose_name='Número da entrega')
+    dt_prevista = models.DateField(blank=True, null=True, verbose_name='Data prevista')
+    dt_entrega = models.DateField(blank=True, null=True, verbose_name='Data de entrega')
+    periodo_avaliatorio = models.CharField(max_length=30, blank=True, null=True, verbose_name='Período avaliatório')
+    nota_prazo = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True, verbose_name='Nota de prazo')
+    nota_qualidade = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True, verbose_name='Nota de qualidade')
+    qtd_metas_aplicadas = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True, verbose_name='Quantidade aplicada')
+    nota_quantidade = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True, verbose_name='Nota de quantidade')
+    nota_item = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True, verbose_name='Nota do item (com pesquisa, teto 8,5)')
+    nota_item_sem_pesquisa = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True, verbose_name='Nota do item (sem pesquisa, teto 10)')
+    link_url = models.CharField(max_length=500, blank=True, null=True, verbose_name='Link da evidência')
+    responsavel = models.CharField(max_length=150, blank=True, null=True, verbose_name='Responsável')
+    cpf = models.CharField(max_length=14, blank=True, null=True, verbose_name='CPF do responsável')
+    status = models.CharField(max_length=20, choices=STATUS_REGISTRO_ENTREGA_CHOICES, default='pendente', db_default='pendente', verbose_name='Status')
+    comentario = models.TextField(blank=True, null=True, verbose_name='Comentário')
+    dt_registro_sistema = models.DateTimeField(blank=True, null=True, verbose_name='Data de registro (origem)')
+    dt_atualizacao_monitoramento = models.DateTimeField(blank=True, null=True, verbose_name='Data de atualização (monitoramento)')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.origem} - {self.meta_padrao_monitoramento} - {self.periodo_avaliatorio} ({self.status})'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Registro de entrega', 'Monitoramento - Registros de entrega'
+        unique_together = (('id_externo', 'origem'),)
+        ordering = ['-dt_entrega', 'origem', 'meta_padrao_monitoramento']
+
+# Nota (2026-08-07): revisão técnica (fila REVISOES + log append-only HISTORICO_REVISOES do
+# sistema do João) ainda não foi portada — é fluxo operacional (estado temporário + diff), não
+# schema de dado permanente. Fica pra próxima sessão, depois que `registro_entrega` estiver
+# populado com dado real e ficar claro como o fluxo de revisão deveria funcionar dentro do
+# Django admin. Ver monitoramento.md.

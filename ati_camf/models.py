@@ -123,10 +123,16 @@ class instituicao(models.Model):
         managed, verbose_name, verbose_name_plural = True, 'Instituição', 'Instituições'
         ordering = ['nome']
 
+GRUPO_PLANO_TRABALHO_CHOICES = [
+    ('padrao', 'PADRAO'),
+    ('r1r2', 'R1R2'),
+]
+
 class regiao(models.Model):
     id = models.AutoField(primary_key=True)
     codigo = models.CharField(unique=True, max_length=5, verbose_name='Código')
     nome = models.CharField(unique=True, max_length=50, verbose_name='Nome')
+    grupo_plano_trabalho = models.CharField(max_length=10, choices=GRUPO_PLANO_TRABALHO_CHOICES, default='padrao', db_default='padrao', verbose_name='Grupo de plano de trabalho', db_comment='PADRAO (R3/R4/R5, metas 1-18) ou R1R2 (R1/R2, plano próprio) — fonte: Sistema de Avaliação do João, obterGrupoDaRegiao_(). Mesmo ID de meta pode significar coisas diferentes entre os grupos.')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):

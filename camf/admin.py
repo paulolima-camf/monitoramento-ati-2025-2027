@@ -311,3 +311,39 @@ admin.site.register(objetivo_camf_relatorio, RelatorioCamf)
 
 # view_relatorio_camf e view_evento_camf não foram portadas pra esse projeto — ver nota em
 # camf/models.py.
+
+######################################
+# Monitoramento de metas (Fase 4)
+
+class CriterioQualidadeMetaAdmin(BaseAdmin):
+    list_display = ('nome',)
+    search_fields = ['nome']
+admin.site.register(criterio_qualidade_meta, CriterioQualidadeMetaAdmin)
+
+class MetaPadraoMonitoramentoCriterioInline(admin.TabularInline):
+    model = meta_padrao_monitoramento_criterio
+    extra = 0
+    autocomplete_fields = ['criterio_qualidade']
+
+class MetaRegraQuantidadeInline(admin.TabularInline):
+    model = meta_regra_quantidade
+    extra = 0
+    autocomplete_fields = ['regiao']
+
+class MetaPadraoMonitoramentoAdmin(BaseAdmin):
+    list_display = ('grupo_plano_trabalho', 'codigo', 'peso', 'indica_quantitativa', 'produto_principal')
+    list_filter = [('grupo_plano_trabalho', DropdownFilter), ('indica_quantitativa', BooleanFieldListFilter)]
+    search_fields = ['codigo', 'descricao', 'produto_principal']
+    inlines = [MetaPadraoMonitoramentoCriterioInline, MetaRegraQuantidadeInline]
+admin.site.register(meta_padrao_monitoramento, MetaPadraoMonitoramentoAdmin)
+
+class RegistroEntregaAdmin(BaseAdmin):
+    list_display = ('origem', 'meta_padrao_monitoramento', 'regiao', 'periodo_avaliatorio', 'status', 'nota_item', 'nota_item_sem_pesquisa')
+    list_filter = [
+        ('origem', DropdownFilter), ('regiao', RelatedDropdownFilter),
+        ('meta_padrao_monitoramento', RelatedDropdownFilter), ('status', DropdownFilter),
+    ]
+    search_fields = ['id_externo', 'responsavel', 'periodo_avaliatorio']
+    date_hierarchy = 'dt_entrega'
+    autocomplete_fields = ['meta_padrao_monitoramento', 'regiao']
+admin.site.register(registro_entrega, RegistroEntregaAdmin)
