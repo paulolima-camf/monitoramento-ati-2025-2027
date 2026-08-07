@@ -1,0 +1,298 @@
+# monitoramento-ati-2025-2027
+
+> **Este é o projeto ativo.** Django novo, criado do zero em 2026-08-06 a partir do repositório
+> de referência `..\monitoramento-ati\` (cópia do sistema que roda em produção hoje, no Google
+> Cloud). O repo de referência existe só pra consulta — schema antigo, `admin.py` original,
+> histórico de reuniões e documentos institucionais completos. **Todo trabalho de implementação
+> do ciclo 2025-2027 acontece aqui.** Se você é uma sessão nova do Claude Code, este arquivo (e
+> [`demandas.md`](demandas.md), na mesma pasta) é o ponto de partida — leia os dois antes de
+> mexer em qualquer coisa.
+
+## Contexto institucional
+
+A CAMF fiscaliza as ATIs (Assessorias Técnicas Independentes) que executam planos de trabalho
+financiados com recursos do acordo de reparação de Brumadinho (Vale → governo → planos
+distribuídos às ATIs). Este sistema é a ferramenta de acompanhamento desse trabalho: cada ATI
+tem `plano`(s) de trabalho, que se desdobram em atividades, orçamento por rubrica, indicadores
+(metas), produtos, RH/folha de pagamento, contas bancárias/lançamentos financeiros e eventos.
+
+Ciclo modelado por este projeto: **2025-2027** (Termo de Compromisso assinado início de
+março/2026, vigência de 18 meses, execução física de maio/2026 a agosto/2027, encerramento
+formal setembro/2027). Ver `demandas.md` para o levantamento detalhado do que esse ciclo muda em
+relação ao anterior — é a base de toda decisão de schema tomada aqui.
+
+Internamente a CAMF se refere aos planos por número de versão, não só por ano — cuidado pra não
+confundir: "Plano de Trabalho 05/06" é o(s) ciclo(s) anterior(es), "07/08" é o ciclo atual (o que
+este projeto chama de "2025-2027"). **Decidido com Josi (2026-08-06): não usar essa numeração
+"7"/"8" em lugar nenhum do schema** — não são conceitos oficiais da CAMF, só apelido informal do
+Carlos. Usar diretamente os nomes oficiais dos tipos de plano ("Anexo I.1", "Participação
+Informada", "Processo" — ver `tipo_plano` em `ati_camf.plano`).
+
+## Pessoas e papéis (confirmado em reunião, 2026-08-05)
+
+- **Você (Paulo)** — TI do Instituto GPACC/CAMF, responsável por resolver a estrutura do banco
+  de dados. Está aprendendo a usar Claude Code e Git durante esse processo.
+- **Carlos** — pessoa que hoje roda manualmente os scripts SQL das ATIs em produção via DBeaver.
+  **Vai sair da CAMF** — combinado que você assume essa responsabilidade até lá (ver "Prazo
+  crítico" abaixo).
+- **João Pedro Guimarães Vila Real** — time "finalístico" (acompanhamento de metas/atividades),
+  não é da área técnica. Cuida do acompanhamento de Regiões 1 e 2 (IBGP e DAI). Criou por conta
+  própria, sem apoio de TI, um sistema paralelo de monitoramento de metas em Google
+  Forms + Sheets (ver seção própria abaixo) e scripts em Python/Jupyter para consolidar dados de
+  "espaços participativos". Tem opinião formada sobre o banco de dados atual (ver abaixo).
+- **Bárbara El-Dine Breguez Cunha** — coordena o relacionamento CAMF↔ATIs, conduz as reuniões de
+  alinhamento e avaliação com as ATIs.
+- **Poeri do Carmo Mário** — liderança da CAMF, toma decisões institucionais e interpreta
+  orientações das IJs (Instituições de Justiça) quando há ambiguidade. Deu aval institucional
+  pra este projeto (ver "Decisão sobre banco novo" abaixo).
+- **Josimara Sampaio Magalhães ("Josi") e Heloisa Silva de Oliveira Gomes** — equipe **CAMF**.
+  Josi é quem mais entende de plano de trabalho na CAMF — quem João indicou pra tirar dúvidas
+  sobre isso, e quem conduz a revisão técnica detalhada dos planos das ATIs. Fonte direta de
+  várias decisões de schema deste projeto (regra "atividade pertence a uma única meta", rateio
+  de RH por ATI, etc. — ver `demandas.md`).
+- **Luciana Panta e Marcela Avelar Pedrosa Rocha** — equipe do **IBGP** (ATI da Região 1).
+- **Karina Morais, Ian Coelho de Souza Almeida, César Augusto Fernandes Silva, André Cavalcante,
+  Thiago Pinho, Bruna Amorim** — equipe da **DAI/ADAI** (ATI da Região 2).
+- **Max** — ex-coordenador de TI da CAMF que desenhou o schema do repositório de referência.
+  Saiu antes deste projeto; o consenso (João e você) é que o trabalho dele ficou
+  incompleto/mal-estruturado em alguns pontos (ver crítica ao schema herdado, no
+  `CLAUDE.md` do repo de referência) — um dos motivos concretos pra este projeto nascer do zero
+  em vez de herdar as tabelas antigas.
+
+## Prazo crítico
+
+Segundo Poeri (repassado por João): **o banco de dados precisa estar resolvido até o dia em que
+o Carlos sai da CAMF (dia 17 — mês a confirmar, mas dado que hoje é 2026-08-06, provavelmente
+17/08/2026)**. Depois disso, a responsabilidade de rodar os scripts SQL das ATIs em produção
+passa a ser sua. Isso é o principal driver de prioridade agora — mais que qualquer refinamento
+de UX do admin. Confirmar a data exata é uma das perguntas urgentes (ver
+`..\monitoramento-ati\reuniões\perguntas.md`).
+
+## Como este projeto nasceu (pivô importante, 2026-08-06)
+
+O trabalho começou dentro do repositório de referência (`..\monitoramento-ati\`), inclusive
+chegando a restaurar um dump de produção localmente e começar a portar migrations. No meio do
+caminho, ficou claro (confirmado explicitamente pelo usuário) que **aquele repositório é só uma
+cópia de referência do sistema em produção** — não o lugar onde a implementação do ciclo
+2025-2027 deveria acontecer. Poeri já tinha dado aval institucional pra isso: *"criar um novo
+banco de dados ou apenas melhorar o atual. Copiar o atual e gerar um novo conjunto de arquivos
+que comecem com as ATIs atuais e respectivos planos de trabalho vigentes. Já pode deixar o
+espaço para outros planos de trabalho também, se você achar que faz sentido."*
+
+Decisão tomada: **projeto Django novo, do zero**, em pasta irmã, com os models "limpos" (cortando
+o que era claramente cruft do schema herdado) e as mudanças da Fase 1 já embutidas desde o
+primeiro migration — não um `ALTER TABLE` em cima do schema antigo. Ver "Estado da implementação"
+abaixo pro que já foi feito.
+
+## Stack e deploy
+
+- Django 5.1.7, Python 3.12 (venv em `venv/`, gitignored).
+- MySQL 8.0 local (dev) / MariaDB em produção (mesma VM que roda o `monitoramento-ati` antigo —
+  ver infra abaixo). Banco local: `monitoramento_ati_2025_2027`, porta 3307 (mesmo servidor
+  MySQL local usado pelo repo de referência, banco diferente).
+- `mysqlclient==2.2.7` (wheel pronto pra Windows, ver notas do repo de referência sobre por que
+  não a 2.0.3 original).
+- Admin do Django é a interface principal (não há frontend próprio, por ora — ver Fases em
+  `demandas.md`). Mesmo stack de customização do admin herdado do repo de referência:
+  `django-admin-interface`, `django-colorfield`, `django-admin-list-filter-dropdown`,
+  `django-horizontal-list-filter`, `django-admin-inline-paginator`, `django-import-export`,
+  `django_middleware_global_request`.
+- **Modelo operacional atual (sem mudança nesse ciclo, Fase 1)**: as ATIs enviam scripts SQL que
+  são rodados diretamente em produção via DBeaver (fora do Django) — só que agora apontando pro
+  banco novo. Josi e o financeiro continuam com esse processo por enquanto; telas de upload no
+  Django ficam pra Fase 2 (ver `demandas.md`).
+
+## Apps e responsabilidades
+
+Mesma divisão de apps do repo de referência (decidido no `/grill-me`: tabelas novas entram nos
+apps existentes, por tema — sem app novo dedicado ao ciclo). **`ati_exporta`, `relatorio` e
+`teste`** do repo de referência **não foram portados** — eram views/relatórios sobre o schema
+antigo (granularidade semestral, sem os campos novos), ou scratch não usado. Recriar como
+views/relatórios novos quando fizer sentido, não antes.
+
+- **`ati_camf`** — catálogo/base: `instituicao` (+ novo campo `tipo`: ATI/Entidade
+  Gestora/Outro), `regiao` (**novo**, catálogo fixo R1-R5), `instituicao_regiao` (**novo**,
+  vínculo instituição↔região com vigência `dt_inicio`/`dt_fim`), `plano` (+ novo campo
+  `tipo_plano`: Anexo I.1/Participação Informada/Processo), `plano_parcela`, `atividade_padrao`,
+  `categoria_atividade`, `classificacao_atividade`, `situacao_atividade`, `indicador_padrao`,
+  `produto_padrao` (**sem** os 4 booleanos `indica_anexo_i1/i2/i3_i4/ii` do schema herdado —
+  cortados de propósito, ver "Crítica ao schema herdado" abaixo), `rubrica_padrao`, `cargo_padrao`,
+  `cbo`, `classificacao_rh`, `tipo_evento`, `classificacao_evento`, `tipo_documento_evento`,
+  `tipo_ocorrencia_evento`, `funcionario_camf`, `estados`/`bancos`/`competencias` (listas fixas,
+  `competencias` gerado 2025-01 a 2027-12).
+- **`ati_orc`** — orçamento e atividades por plano: `atividade` (**sem** os booleanos de anexo do
+  schema herdado — o tipo de plano já vem de `atividade.plano.tipo_plano`; + FK `meta`
+  obrigatória), `meta` (**novo**, mínima: `plano` + `codigo_local` + `descricao` — sem
+  comparação entre ATIs ainda, isso é Fase 4), `rateio_planejado` (**novo**:
+  `funcionario`+`plano`+`percentual`, fixo por plano, sem histórico embutido), `indicador`,
+  `indicador_atividade`, `produto`, `produto_atividade`, `funcionario`, `funcionario_custo`,
+  `planejamento_atividade`, `orcamento_atividade`/`orcamento_rubrica` (granularidade **ano+mês**,
+  não mais ano+semestre), `detalhe_atividade`, `detalhe_atividade_rubrica`.
+- **`ati_acomp`** — execução financeira e RH: `conta_bancaria` (+ novo campo `finalidade`:
+  operacional/fundo de reserva/reserva trabalhista) + `conta_bancaria_documento` +
+  `conta_bancaria_extrato`, `fornecedor`, `funcionario_pagamento`/`funcionario_pagamento_detalhe`,
+  `funcionario_cargo`, `lancamento`, `timesheet` (deixou de ser opcional nesse ciclo — exigência
+  formal da CAMF), `detalhe_atividade_comunidade`, `detalhe_atividade_grupo_social`. **As
+  tabelas `atividade202301`/`lancamento202301`/`atividade_ati202301` do repo de referência
+  (padrão de versionamento por sufixo de ciclo) foram cortadas** — específicas de um ciclo
+  anterior, sem sentido num projeto que já nasce escopado ao 2025-2027.
+- **`camf`** — o que a própria CAMF registra ao acompanhar as ATIs: `comunidade`, `grupo_social`
+  + `classificacao_grupo_social`, `evento` (+ documentos, ocorrências, instituições/funcionários
+  participantes), `atividade_avaliacao`, `plano_avaliacao`, `avaliacao_desempenho_ati`
+  (**novo**: nota trimestral → desconto automático no repasse), `objetivo_camf` +
+  `objetivo_camf_relatorio`. As views `view_relatorio_camf`/`view_evento_camf` do repo de
+  referência não foram portadas (mesma lógica do corte do `ati_exporta`).
+
+## Padrão de versionamento entre ciclos (para referência, não replicado aqui)
+
+O schema herdado tinha um precedente de versionamento por ciclo: tabelas paralelas com sufixo
+(`atividade202301`, `lancamento202301`, `atividade_ati202301`) em vez de alterar as tabelas
+originais. **Este projeto não segue esse padrão** — nasce com um schema limpo escopado
+inteiramente ao ciclo 2025-2027; se um ciclo futuro exigir mudança incompatível, decidir de novo
+nesse momento (banco novo de novo é uma opção válida, dado o aval institucional já registrado).
+
+## O que o ciclo 2025-2027 muda (resumo — detalhe completo em `demandas.md`)
+
+- Cada ATI/região tem **dois planos de trabalho separados**: "Participação Informada" e "Anexo
+  I.1", cada um com orçamento, cronograma de repasses e conta bancária próprios. Existe também um
+  terceiro plano, "Processo" (financiado por processo judicial à parte), fora do escopo detalhado
+  deste projeto — só referenciável em `rateio_planejado`.
+- Anexo I.1 introduz uma **estrutura de governança formal** (Conselhos/Setores Locais →
+  Regionais → Inter-regionais → Assembleia Geral); Participação Informada tem sua própria
+  estrutura, mais antiga/orgânica (Comissões → Instâncias Locais → Instância Regional). São
+  **duas hierarquias paralelas**, não uma — uma mesma pessoa pode participar das duas ao mesmo
+  tempo. Nenhuma delas está modelada ainda (Fase 3/4, ver `demandas.md`).
+- Metas/indicadores ganham campos novos: peso (%), fonte de dados primária, fatores de risco,
+  "entrega correspondente da Entidade Gestora" — tudo isso vive hoje **fora do banco**, no
+  "dicionário de metas" pessoal do João (Google Sheets); não modelado ainda (Fase 4).
+- Orçamento detalhado **mês a mês** (18 meses) — já implementado (`orcamento_rubrica`/
+  `orcamento_atividade` usam `ano`+`mes`).
+- RH tem **rateio planejado por cargo entre os dois planos** — já implementado
+  (`rateio_planejado`).
+- O vínculo instituição↔região **não é mais fixo** — já implementado (`instituicao_regiao` com
+  vigência).
+- Prestação de contas trimestral; auditoria externa por Ernst & Young; repasses em 6 parcelas
+  trimestrais (30/15/15/15/15/10%); avaliação de desempenho trimestral gera desconto automático
+  no repasse — já implementado (`avaliacao_desempenho_ati`).
+
+## Contexto operacional (confirmado em reuniões com João/CAMF, 2026-08-05/06)
+
+Ver o `CLAUDE.md` do repo de referência (`..\monitoramento-ati\CLAUDE.md`) para o levantamento
+completo — não duplicado aqui porque não muda nada de código, só contexto de negócio. Pontos
+mais relevantes pra este projeto especificamente:
+
+- **"Sistema de monitoramento" de metas** (Google Form + Sheets do João) é 100% externo ao banco
+  hoje. As tabelas `indicador`/`indicador_padrao` deste projeto continuam existindo mas ainda
+  não capturam o "dicionário de metas" completo — isso é Fase 4.
+- **"Espaços participativos"** (granularidade abaixo de "atividade": reunião de conselho,
+  comissão, visita técnica etc.) não têm implementação real em lugar nenhum hoje, nem no sistema
+  do João — só um modelo oficial de planilha nunca implementado (Apêndice B). `evento`/
+  `evento_atividade`/`evento_comunidade` (app `camf`) cobrem boa parte do conceito, mas falta
+  **participante único rastreável** (hoje só `num_pessoas` agregado). Prioridade #2, depois do
+  banco pronto pra receber os scripts das ATIs (Fase 3).
+- **Timesheet deixou de ser opcional** — CAMF pediu formalmente que os planos tratem o
+  preenchimento como obrigatório.
+
+## Crítica ao schema herdado (por que este projeto corta o que corta)
+
+João, que acompanhou a criação do banco do repo de referência, foi direto: *"eu acho aquele banco
+de dados que foi gerado... mal feito"*. Apontou um erro concreto de modelagem do Max: o "eixo" do
+plano de trabalho (Anexo I.1, I.2, I.3/I.4, II) virou **uma coluna booleana por anexo**
+(`indica_anexo_i1`, `indica_anexo_i2`, `indica_anexo_i3_i4`, `indica_anexo_ii`, em
+`ati_orc.atividade` e `ati_camf.produto_padrao`) **em vez de uma única coluna/FK "eixo"**. Esse
+projeto corrige isso desde o primeiro migration: `plano.tipo_plano` é a fonte única de verdade
+pro tipo de plano; nenhum booleano paralelo foi portado.
+
+## Infraestrutura de produção (mesma do repo de referência — nada muda aqui ainda)
+
+- Produção roda numa VM do Google Cloud (Compute Engine), hostname `monitoramento-ati`, IP
+  público `34.23.115.242`. Django e o banco (MariaDB) rodam na mesma VM, só em `localhost:3306`
+  por dentro dela.
+- Código-fonte do sistema **atual** em produção fica em `/root/monitoramentoati/`. Quando este
+  projeto novo for pra produção (Fase 1, passo 8 — **NUNCA sem confirmação explícita do usuário
+  na conversa**, ver `demandas.md`), a forma exata de deploy (mesma VM? path novo? processo
+  gunicorn separado?) ainda precisa ser decidida — não presumir.
+- Acesso à VM: SSH via navegador (Console do Google Cloud) ou chave local `chave_gcp.pem`
+  (funciona com DBeaver, **não** com o `ssh.exe` nativo do Windows — ver detalhes no repo de
+  referência se precisar abrir túnel via linha de comando).
+- Duas formas de acessar: túnel SSH do DBeaver (mesma configuração já usada pro banco antigo,
+  apontando pra um banco novo quando ele existir em produção) ou SSH direto.
+
+## Ambiente de desenvolvimento local
+
+- **Banco**: MySQL Server 8.0 local (Windows), serviço `MySQL80`, porta **3307**. Banco
+  `monitoramento_ati_2025_2027` (criado 2026-08-06, mesmo servidor local do repo de referência,
+  mas banco separado — o banco `monitoramento_ati` do repo de referência continua intocado).
+  Usuário `monitoramento_ati` / senha `a%Sj38mH!` (mesmas credenciais de app do repo de
+  referência, reaproveitadas por conveniência local — óbvio que isso muda antes de produção).
+- **Python**: venv em `venv/` (gitignored), Python 3.12, dependências de `requirements.txt`
+  (mesma lista limpa do repo de referência, + `reportlab`/`Unidecode`/`pillow` que já vinham
+  nela). Instalado e testado com sucesso em 2026-08-06.
+- **Config de banco por variável de ambiente**: `ati/settings.py` lê `DB_HOST`, `DB_PORT`,
+  `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `SECRET_KEY`, `DEBUG` de `os.environ` (via
+  `python-dotenv`, carregando `.env` na raiz), com os valores acima como *default*. O `.env`
+  local (gitignored) só tem `DB_PORT=3307`.
+- **Rodando**: `venv\Scripts\python.exe manage.py runserver` sobe em `http://127.0.0.1:8000/`.
+  Testado em 2026-08-06: `manage.py check` limpo, `makemigrations` gerou uma migration `0001`
+  por app sem nenhum erro de dependência (diferente do repo de referência, que tinha 2 bugs reais
+  de migration — ver lá se curioso), `migrate` aplicou tudo com sucesso no banco local, servidor
+  respondeu 200 na tela de login do admin. Superusuário `Camf` já criado (2026-08-06) — login em
+  `/admin/` funcional.
+
+## Observações de segurança (mesmas do repo de referência, ainda não endereçadas aqui)
+
+- `ati/settings.py` tem uma `SECRET_KEY` nova (gerada 2026-08-06, diferente da do repo de
+  referência) mas ainda em texto puro no código, com fallback de ambiente. `DEBUG` e
+  `ALLOWED_HOSTS = ['*']` também seguem o padrão permissivo do repo de referência — ok pra dev
+  local, revisar antes de produção real.
+- **Nunca** rodar comando (Bash/PowerShell) com senha em texto puro embutida — mesmo motivo do
+  repo de referência (classificador de segurança do Claude Code bloqueia de propósito). Usar
+  `--login-path` do MySQL ou pedir pro usuário rodar interativamente.
+
+## Estado da implementação (atualizado a cada sessão)
+
+- [x] Projeto Django scaffolded (`manage.py`, `ati/settings.py`, `.env`, `.gitignore`, `venv`).
+- [x] `models.py` escrito para os 4 apps (`ati_camf`, `ati_orc`, `ati_acomp`, `camf`), com corte
+      de cruft + campos novos da Fase 1 (ver "Apps e responsabilidades" acima).
+- [x] `admin.py` adaptado pros 4 apps (registro de todos os models, inclusive os novos; sem
+      customização de `list_display`/filtros pros models novos ainda — próxima melhoria).
+- [x] `makemigrations` + `migrate` rodados com sucesso no banco local `monitoramento_ati_2025_2027`
+      (2026-08-06) — uma migration `0001_initial` limpa por app, sem bugs de dependência.
+- [x] Smoke test local: `manage.py check` limpo, `runserver` sobe, `/admin/login/` responde 200,
+      todos os models aparecem registrados no admin (24+14+11+18 = 67 models).
+- [x] Superusuário local criado (`Camf`) via script Python direto no ORM (não via
+      `createsuperuser` interativo) — feito assim de propósito pra não deixar a senha em texto
+      puro num comando de terminal (mesma prática de segurança já usada no repo de referência).
+      Script temporário apagado logo depois de rodar.
+- [x] `gh` (GitHub CLI) instalado via `winget` (2026-08-06, v2.97.0) — falta autenticar
+      (`gh auth login`, interativo, deve ser feito pelo usuário) antes de usar comandos `gh` que
+      dependem de autenticação.
+- [ ] Testar cadastro manual em pelo menos uma tabela nova por app pelo admin (`meta`,
+      `rateio_planejado`, `regiao`, `instituicao_regiao`, `avaliacao_desempenho_ati`), conferindo
+      relacionamentos na prática.
+- [ ] Refinar `list_display`/filtros/busca nos models novos — ainda usando registro genérico
+      (`admin.site.register(model)`, sem `ModelAdmin` customizado).
+- [ ] Criar repositório GitHub novo (`monitoramento-ati-2025-2027`, nome/descrição sugeridos
+      numa conversa com o usuário) e fazer o primeiro commit/push — `git init` local +
+      `.gitignore` revisado (adicionado `arquivos/`, `.vscode/`, `*.log`,
+      `*:Zone.Identifier`) feitos em 2026-08-06, repositório em si ainda não criado.
+- [ ] 🛑 Validar protótipo com o usuário — **não prosseguir sem confirmação explícita**.
+- [ ] 🛑 Replicar em produção — **nunca sem confirmação explícita do usuário na conversa**, mesmo
+      que os passos acima estejam todos concluídos. Produção é dado real de uma fiscalização em
+      andamento.
+
+Ver `demandas.md` (checklist "Fase 1", seção final) para o detalhe passo a passo e o log de
+decisões completo por trás de cada escolha de schema acima.
+
+## Como trabalhar neste projeto
+
+- [`demandas.md`](demandas.md) — escopo, ordem de construção (Fases 1-4) e o log completo de
+  decisões de arquitetura (por que cada tabela/campo existe do jeito que existe). Checar antes
+  de propor tabela/coluna nova — a decisão já pode ter sido tomada e registrada lá.
+- Perguntas institucionais em aberto (que só o diretor do projeto pode responder) continuam em
+  `..\monitoramento-ati\reuniões\perguntas.md`, no repo de referência — não duplicadas aqui.
+- Prioridade atual: deixar a **estrutura de banco** pronta pra virar o processo do Carlos
+  (script SQL das ATIs → produção); refinar admin/UX vem depois.
+- **Nunca** rodar comando com senha em texto puro embutida (ver "Observações de segurança").
+- **Nunca** tocar em produção (banco ou deploy) sem confirmação explícita do usuário nesta
+  conversa específica — independente do que o checklist em `demandas.md` mostrar como concluído.

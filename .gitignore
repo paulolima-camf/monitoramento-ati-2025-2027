@@ -1,0 +1,13 @@
+*.pyc
+__pycache__/
+*.sqlite3
+.env
+*.sql
+*.sql.gz
+venv/
+documentos-equipe/
+static/
+arquivos/
+*:Zone.Identifier
+.vscode/
+*.log
