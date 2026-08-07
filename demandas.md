@@ -49,6 +49,21 @@ construir do zero a partir do desenho oficial, não migrar algo existente. Candi
 - `participante` + `espaco_participativo_participante` (M:N): implementa o "ID Participantes" do
   Apêndice B de forma normalizada (uma linha por pessoa/espaço), em vez de string por vírgula.
 
+**Relação `evento` (app `camf`, já implementado) ↔ `espaço participativo` (esclarecido por João,
+WhatsApp 2026-08-06 — ele ainda vai confirmar com a Bárbara se o entendimento se mantém)**: não
+são sinônimos, mas boa parte dos eventos que a CAMF já acompanha hoje **são** espaços
+participativos. A correlação existe, mas não dá pra cruzar automaticamente pelo "ID único do
+espaço" no momento do preenchimento — as ATIs só sistematizam/atribuem esse ID depois; o
+cruzamento com `evento` teria que ser feito posteriormente (ex.: por data + atividade +
+comunidade), não capturado em tempo real. No "Modelo de Avaliação e Orientações — CAMF", o
+acompanhamento de eventos funciona como uma **qualificação por amostragem** dentro do espaço
+participativo: a ATI realiza "X" espaços participativos num mês, dos quais a CAMF acompanha "Y"
+(uma amostra) — isso está entre os tópicos que a CAMF tecnicamente deveria observar ao acompanhar
+os espaços. Ou seja, `evento` não é a fonte de "quantos espaços participativos aconteceram" (isso
+só o `espaco_participativo` captura por completo); é o subconjunto que a CAMF efetivamente
+presenciou/qualificou — dado complementar, não substituto, quando `espaco_participativo` for
+implementado (Fase 3).
+
 ### Fase 4 — Monitoramento (metas)
 Pegar o que o João fez em Apps Script (sistema real, com cálculo de nota automatizado), modelar
 no banco, melhorar e trazer pro Django.
@@ -191,6 +206,10 @@ do Carlos.
    campo do modelo oficial), município, comunidade, número de participantes e o ID único de
    participante do item 2. `evento`/`evento_atividade`/`evento_comunidade` (app `camf`) já
    cobrem boa parte disso — avaliar extensão vs. tabela nova dedicada quando chegar a Fase 3.
+   **Não são a mesma coisa** (esclarecido por João, ver Fase 3 acima): `evento` é o subconjunto
+   de espaços que a CAMF efetivamente acompanhou (qualificação por amostragem), não a fonte
+   completa de espaços participativos realizados pela ATI — `espaco_participativo` continua
+   necessário como tabela própria, com `evento` referenciando/complementando quando aplicável.
 10. **[Fase 1, IMPLEMENTADO] Atividade pertence a uma única meta**: exigência da CAMF desde a
     revisão de agosto/2025 (Guaicuy/NACAB tinham atividades compartilhadas entre metas e isso
     impedia calcular custo por meta). `atividade` tem FK direta (obrigatória) pra `meta`, não M:N
@@ -276,20 +295,29 @@ produção, sempre.
       tabelas: `fornecedor`, `funcionario`, `funcionario_cargo`, `funcionario_pagamento`)
       rodaram sem edição além do nome do banco. Achado crítico corrigido (`db_default` em 66
       campos). **Concluído 2026-08-07.** Detalhe completo na Decisão 4 abaixo.
-- [ ] 🎯 **10. PRÓXIMO PASSO**: fazer a parte financeira/timesheet (`lancamento`/`timesheet`)
-      funcionar de ponta a ponta contra `atividade`/`conta_bancaria` do **ciclo 2025-2027** (não
-      do ciclo antigo, que foi o que bloqueou esses 2 scripts). Usar o exemplo do `seed_demo`
-      (Guaicuy, Anexo I.1) como base; montar um script de exemplo seguindo o mesmo formato real
-      que a ATI usa hoje, apontando pra IDs do ciclo novo. Ver Decisão 4 pro detalhe.
+- [x] **10.** Fazer a parte financeira/timesheet (`lancamento`/`timesheet`) funcionar de ponta a
+      ponta contra `atividade`/`conta_bancaria` do **ciclo 2025-2027** (não do ciclo antigo, que
+      foi o que bloqueou esses 2 scripts). Script de exemplo no mesmo formato real que a ATI usa
+      hoje, apontando pra IDs do ciclo novo — rodou sem erro. **Concluído 2026-08-07.** Ver
+      Decisão 4 pro detalhe.
 - [x] **11. Validação com Josi e Carlos — aconteceu (2026-08-07)**, ver
       `..\monitoramento-ati\reuniões\reuniao_prototipo.md` pra transcrição completa. Reação geral
       positiva (gostaram dos filtros, da facilidade comparado a SQL puro, das proteções contra
       exclusão), mas **trouxe uma correção de escopo importante — ver item 13 abaixo.** Próximo
       passo real não é mais "validação genérica", é a sessão prática de terça-feira com o Carlos
       (item 14).
-- [ ] Cadastrar um registro de teste em cada tabela nova pelo admin (`meta`, `rateio_planejado`,
-      `regiao`, `instituicao_regiao`, `avaliacao_desempenho_ati`) — pendente, baixa prioridade
-      frente ao passo 10/11.
+- [x] **Cadastro manual pelo admin testado nas 5 tabelas novas da Fase 1** (`meta`,
+      `rateio_planejado`, `regiao`, `instituicao_regiao`, `avaliacao_desempenho_ati`) — antes só
+      tinham dado do `seed_demo` (criado direto via ORM, nunca passou pelo formulário real).
+      Simulado via `Client` de teste do Django autenticado como `Camf` (GET da página de
+      adicionar → POST dos dados → GET da página de editar do registro criado), reproduzindo o
+      fluxo real de clique. **4 das 5 passaram de primeira**; `meta` só falhou porque o dado de
+      teste tinha 11 caracteres num campo de 10 (`codigo_local`) — não é bug, é limite de campo
+      correto fazendo seu trabalho. Corrigido o dado de teste, revalidado com sucesso. **Nenhum
+      bug de admin encontrado** — os 5 formulários (add/edit, autocomplete de FK, inline de
+      `atividade` dentro de `meta`) funcionam ponta a ponta. Registros de teste removidos depois
+      da validação (não é dado de demonstração permanente — isso é papel do `seed_demo`).
+      **Concluído 2026-08-07.**
 - [x] **Refinar `admin.py` nos 4 apps** (todos os 67 models, não só os novos) — `list_display`,
       `list_filter` (dropdown), `search_fields`, `autocomplete_fields` nas FKs de maior volume,
       `date_hierarchy`, inlines pai→filho (instituição↔região/plano, plano↔parcela,

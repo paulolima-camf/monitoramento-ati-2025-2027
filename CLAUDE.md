@@ -189,7 +189,13 @@ mais relevantes pra este projeto especificamente:
   do João — só um modelo oficial de planilha nunca implementado (Apêndice B). `evento`/
   `evento_atividade`/`evento_comunidade` (app `camf`) cobrem boa parte do conceito, mas falta
   **participante único rastreável** (hoje só `num_pessoas` agregado). Prioridade #2, depois do
-  banco pronto pra receber os scripts das ATIs (Fase 3).
+  banco pronto pra receber os scripts das ATIs (Fase 3). **`evento` e "espaço participativo" não
+  são sinônimos** (esclarecido por João, 2026-08-06, pendente confirmação com Bárbara): boa parte
+  dos eventos que a CAMF acompanha **são** espaços participativos, mas a correlação não dá pra
+  cruzar automaticamente (ATIs só atribuem o ID único do espaço na sistematização posterior) — no
+  Modelo de Avaliação da CAMF, `evento` funciona como uma qualificação por amostragem ("a ATI
+  realiza X espaços/mês, a CAMF acompanha Y"), não como a fonte completa de espaços realizados.
+  Ver `demandas.md`, Fase 3, para o detalhe completo.
 - **Timesheet deixou de ser opcional** — CAMF pediu formalmente que os planos tratem o
   preenchimento como obrigatório.
 
