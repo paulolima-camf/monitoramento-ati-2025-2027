@@ -262,24 +262,69 @@ produção, sempre.
 Cada passo vira um commit separado, não um só gigante — mais fácil revisar/reverter se algo não
 bater.
 
-## Decisão 4 — validar com script SQL real de uma ATI piloto [BLOQUEADA — aguardando script do Carlos]
+## Decisão 4 — validar com script SQL real de uma ATI piloto [PARCIALMENTE VALIDADA — 2026-08-07]
 
 **Esta é a entrega real que prova que o banco está pronto pra assumir o processo do Carlos** —
-mais importante, na prática, que qualquer refinamento de admin. Testar o novo schema recebendo
-um script SQL real de uma ATI (ou o que o Carlos já roda hoje em produção) e conseguir aplicá-lo
-com sucesso contra `monitoramento_ati_2025_2027`.
+mais importante, na prática, que qualquer refinamento de admin.
 
-**Status (2026-08-07)**: combinado com o usuário que ele vai pedir esse script real pro Carlos
-antes dele sair (prazo 17/08). **Não construir uma versão simulada/hipotética disso sem esse
-script real em mãos** — o formato real do script (nomes de coluna, ordem de operações, se
-referencia IDs fixos ou insere junto com o catálogo) muda completamente o que precisa ser
-desenvolvido, e simular errado desperdiça trabalho. Quando o script chegar, os passos são:
-1. Ler o script e mapear cada tabela/coluna que ele toca pro schema novo.
-2. Identificar o que já existe 1:1, o que mudou de nome/formato (ex.: `orcamento_rubrica` agora
-   é mês, não semestre) e o que não existe mais (`atividade202301` etc.).
-3. Decidir se o script roda direto (com ajustes manuais pontuais) ou se precisa de uma camada de
-   tradução/validação antes — isso conecta com a Fase 2 (telas de upload) do `demandas.md`, mas
-   pode começar mais simples, só pra validar o schema.
+### O que testamos e o resultado
+
+O usuário subiu um lote real (`drive-download-...zip`, não versionado — protegido por
+`*.zip` no `.gitignore`) com 12 scripts que o **Instituto Guaicuy** mandou em duas remessas
+(02/09/2025 e 30/09/2025), cobrindo 6 tabelas: `fornecedor`, `funcionario` (ati_orc),
+`funcionario_cargo`, `funcionario_pagamento`, `timesheet`, `lancamento`.
+
+**Rodamos de verdade** (não simulado) os scripts de `fornecedor`, `funcionario`,
+`funcionario_cargo` e `funcionario_pagamento` (8 arquivos) contra `monitoramento_ati_2025_2027`,
+só trocando o prefixo `monitoramento_ati.` por `monitoramento_ati_2025_2027.` — **todos rodaram
+com sucesso, sem editar uma linha de SQL além do nome do banco.**
+
+`timesheet` e `lancamento` **não rodam ainda** — não por incompatibilidade de schema, mas porque
+referenciam `atividade_id`/`conta_bancaria_id` do **ciclo 2023-2025** (plano anterior, sem
+`tipo_plano`), que decidimos deliberadamente não trazer pro banco novo (ver escopo abaixo).
+
+### Achado 1 — `default=` do Django não gera `DEFAULT` de verdade na coluna (CORRIGIDO)
+
+Scripts reais de ATI costumam omitir colunas com valor padrão (ex.: `indica_rateio_padrao` no
+timesheet). Em produção isso funciona porque a coluna tem `DEFAULT` gravado de verdade no MySQL.
+No projeto novo, `default=` do Django só existia do lado Python — a coluna real ficava sem
+`DEFAULT`, e com `sql_mode=STRICT_TRANS_TABLES` (padrão do MySQL 8) qualquer INSERT que omitisse
+essa coluna quebrava com `Field '...' doesn't have a default value`.
+
+**Corrigido**: adicionado `db_default=` (recurso do Django 5.1+) em todo campo com valor padrão
+estático — 66 campos, nos 4 apps (migrations `0002_*`). Confirmado que resolveu rodando o
+`timesheet` de novo (passou a falhar só pelo motivo esperado — FK do ciclo antigo, não mais pelo
+`doesn't have a default value`). **Isso teria quebrado silenciosamente todo script real de ATI
+que chegasse — foi um achado crítico, não cosmético.**
+
+### Achado 2 — cada ATI usa uma faixa de ID própria
+
+Os IDs não são sequenciais automáticos comuns — o Carlos (ou a própria ATI) reserva um **bloco de
+números só dela**, e usa esse bloco em várias tabelas diferentes (funcionário, atividade,
+fornecedor, lançamento todos "dentro" da mesma faixa grande, cada tabela pegando uma sub-faixa
+livre). No caso do Guaicuy, o bloco observado é **4.000.000-4.999.999**. Isso importa pra
+qualquer trabalho futuro de importação/tradução de script — não dá pra assumir auto-increment
+"normal" do banco, os scripts das ATIs já vêm com o ID explícito.
+
+### Escopo do teste (decidido com o usuário)
+
+- Trouxemos só uma **amostra pequena** da base real do Guaicuy pro banco novo (não a tabela
+  inteira) — 10 funcionários (de 225 reais), 20 CBOs (de ~2700 reais), catálogos pequenos
+  inteiros (já eram poucas linhas). Ver `[[feedback-sample-data-not-full-tables]]` na memória —
+  preferência confirmada do usuário, vale pra qualquer importação futura de dado real.
+- **Não testamos** `lancamento`/`timesheet` porque dependem do plano do ciclo 2023-2025 — decisão
+  explícita de não misturar dado desse ciclo no banco novo por enquanto.
+
+### Próximos passos
+
+- [ ] Testar `lancamento`/`timesheet` de um jeito que não dependa do ciclo antigo — ou esperar um
+      script que já referencie atividade/conta bancária do ciclo 2025-2027 (ainda não existe,
+      porque as ATIs ainda não têm atividade cadastrada formalmente pra esse ciclo no banco).
+- [ ] **Conversar com a ATI (Guaicuy) sobre eventualmente ajustar como ela escreve o script** —
+      o usuário sinalizou abertura pra isso. Não é urgente: o formato atual já roda quase sem
+      mudança nas 4 tabelas testadas. Se decidir mudar algo, provavelmente vale mudar só o nome
+      do banco no cabeçalho (ela manda pro nome certo direto) — não precisa de mudança
+      estrutural.
 
 ## Fora de escopo por agora
 

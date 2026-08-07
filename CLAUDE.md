@@ -286,10 +286,17 @@ pro tipo de plano; nenhum booleano paralelo foi portado.
       adições da Fase 1. Idempotente. **Concluído 2026-08-07.**
 - [x] `apresentacao.md` escrito — material de apoio pra explicar o sistema/mudanças a
       superiores, com roteiro de demonstração no admin. **Concluído 2026-08-07.**
-- [ ] 🚧 **Próximo passo real (bloqueante)**: rodar um script SQL real de uma ATI contra esse
-      banco novo. **Aguardando o usuário conseguir esse script com o Carlos** (que sai da CAMF
-      em 17/08) — não construir uma versão simulada disso sem o script real em mãos, o formato
-      real muda o que precisa ser desenvolvido. Ver `demandas.md`, Decisão 4.
+- [x] **Testado com scripts SQL reais de uma ATI (Guaicuy)** — usuário subiu um lote real de 12
+      scripts (2 remessas, set/2025). 8 deles (`fornecedor`, `funcionario`, `funcionario_cargo`,
+      `funcionario_pagamento`) rodaram com sucesso contra o banco novo sem editar nada além do
+      nome do banco no cabeçalho. **Concluído 2026-08-07.** Detalhe completo em `demandas.md`,
+      Decisão 4 — inclui 2 achados importantes (fields `default=` do Django não geram `DEFAULT`
+      real na coluna, corrigido com `db_default=` em 66 campos; cada ATI usa uma faixa de ID
+      própria, ex. Guaicuy = 4.000.000-4.999.999).
+- [ ] `timesheet`/`lancamento` ainda não testados — dependem de `atividade`/`conta_bancaria` do
+      ciclo 2023-2025 (anterior), que não trouxemos pro banco novo de propósito. Ver `demandas.md`.
+- [ ] Considerar conversar com a ATI (Guaicuy) sobre eventuais ajustes no formato do script —
+      usuário sinalizou abertura, mas não é urgente (formato atual já é quase 100% compatível).
 
 Ver `demandas.md` (checklist "Fase 1", seção final, e Decisão 4) para o detalhe passo a passo e
 o log de decisões completo por trás de cada escolha de schema acima.
