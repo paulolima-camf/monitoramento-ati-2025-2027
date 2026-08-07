@@ -272,10 +272,10 @@ pro tipo de plano; nenhum booleano paralelo foi portado.
       relacionamentos na prática.
 - [ ] Refinar `list_display`/filtros/busca nos models novos — ainda usando registro genérico
       (`admin.site.register(model)`, sem `ModelAdmin` customizado).
-- [ ] Criar repositório GitHub novo (`monitoramento-ati-2025-2027`, nome/descrição sugeridos
-      numa conversa com o usuário) e fazer o primeiro commit/push — `git init` local +
-      `.gitignore` revisado (adicionado `arquivos/`, `.vscode/`, `*.log`,
-      `*:Zone.Identifier`) feitos em 2026-08-06, repositório em si ainda não criado.
+- [x] Repositório GitHub criado pelo usuário
+      (`https://github.com/paulolima-camf/monitoramento-ati-2025-2027`, privado). `git init` +
+      `.gitignore` revisado + primeiro commit (`a28353a`) enviados pra `main` com sucesso.
+      **Concluído 2026-08-06.**
 - [ ] 🛑 Validar protótipo com o usuário — **não prosseguir sem confirmação explícita**.
 - [ ] 🛑 Replicar em produção — **nunca sem confirmação explícita do usuário na conversa**, mesmo
       que os passos acima estejam todos concluídos. Produção é dado real de uma fiscalização em

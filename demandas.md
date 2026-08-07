@@ -246,9 +246,9 @@ produção, sempre.
 - [ ] **7.** Refinar `admin.py`: `list_display`/filtros/busca nos models novos (hoje só
       `admin.site.register(model)` genérico) — requisito transversal ("admin usável por gente
       não-técnica desde já").
-- [ ] **8.** Criar repositório GitHub novo (`monitoramento-ati-2025-2027`, privado, mesma conta
-      `paulolima-camf`) e fazer o primeiro commit/push. `gh` CLI instalado (2026-08-06) — falta
-      autenticar (`gh auth login`, interativo) antes de usar.
+- [x] **8.** Repositório GitHub criado pelo usuário
+      (`https://github.com/paulolima-camf/monitoramento-ati-2025-2027`) — remote adicionado e
+      primeiro commit (`a28353a`) enviado com sucesso pra `main`. **Concluído 2026-08-06.**
 
 **— A partir daqui, envolve produção. —**
 
