@@ -281,10 +281,12 @@ produção, sempre.
       do ciclo antigo, que foi o que bloqueou esses 2 scripts). Usar o exemplo do `seed_demo`
       (Guaicuy, Anexo I.1) como base; montar um script de exemplo seguindo o mesmo formato real
       que a ATI usa hoje, apontando pra IDs do ciclo novo. Ver Decisão 4 pro detalhe.
-- [ ] 🎯 **11. Validar com Josi e Carlos** — quando o passo 10 estiver pronto, mostrar o protótipo
-      completo (schema + scripts reais rodando + parte financeira/timesheet) pra eles validarem
-      antes de qualquer coisa em direção à produção. **Este é o próximo marco combinado com o
-      usuário (2026-08-07)** — não pular pra produção sem essa validação.
+- [x] **11. Validação com Josi e Carlos — aconteceu (2026-08-07)**, ver
+      `..\monitoramento-ati\reuniões\reuniao_prototipo.md` pra transcrição completa. Reação geral
+      positiva (gostaram dos filtros, da facilidade comparado a SQL puro, das proteções contra
+      exclusão), mas **trouxe uma correção de escopo importante — ver item 13 abaixo.** Próximo
+      passo real não é mais "validação genérica", é a sessão prática de terça-feira com o Carlos
+      (item 14).
 - [ ] Cadastrar um registro de teste em cada tabela nova pelo admin (`meta`, `rateio_planejado`,
       `regiao`, `instituicao_regiao`, `avaliacao_desempenho_ati`) — pendente, baixa prioridade
       frente ao passo 10/11.
@@ -295,10 +297,49 @@ produção, sempre.
       bancária↔extrato), identidade visual "CAMF — Monitoramento das ATIs" no topo. Testado: 71
       páginas de listagem + 18 de adicionar/editar (com dado real, todos os inlines) retornando
       200, autocomplete funcionando. **Concluído 2026-08-07.**
+- [x] 🎯 **13. Correção de escopo (achado na reunião de 2026-08-07)**: o Poeri quer **só o banco
+      de orçamento primeiro** — não "qualquer script rodando". Das tabelas de `ati_orc`, só 5-6
+      são as que as ATIs de fato mandam (o próprio Carlos não sabia de cabeça quais exatamente —
+      ver `perguntas.md`, C5). **Isso muda o que "primeira entrega" significa**: o que já validamos
+      com script real (Decisão 4 — `fornecedor`, `funcionario`, `funcionario_cargo`,
+      `funcionario_pagamento`, mais o exemplo de `timesheet`/`lancamento`) é exatamente o que
+      Carlos disse que **não** é a prioridade agora ("isso vem tranquilo depois"). As tabelas de
+      **orçamento** (`atividade`, `meta`, `orcamento_atividade`, `orcamento_rubrica` — candidatas,
+      a confirmar exatamente quais com o Carlos) ainda **não foram testadas com script real
+      nenhum** — é isso que vira o gate de verdade da Fase 1, não o que já testamos.
+- [ ] 🎯 **14. Sessão prática com o Carlos — terça-feira de manhã (~9h, combinado em reunião)**:
+      rodar os scripts de orçamento de exemplo juntos, ao vivo, e confirmar com ele exatamente
+      quais 5-6 tabelas de ORC as ATIs mandam. **Esse é o próximo passo real do projeto agora.**
+- [x] **15. Dump do banco enviado pro Carlos testar localmente** — pedido dele na reunião
+      (`Se você quiser me mandar depois o dump, só pra eu testar, rodar aqui`). Gerado em
+      2026-08-07 (`mysqldump --single-transaction --routines --triggers`, 78 tabelas), guardado
+      fora do repositório (`Documentos\teste\dumps\`, gitignored por padrão — nunca versionar
+      dump). Contém uma amostra pequena de dado real (10 funcionários do Guaicuy, importados como
+      exemplo) misturada com dado fictício do `seed_demo` — avisar o Carlos disso ao entregar.
+- [x] **16. Página de apoio pro Guaicuy (meta↔atividade)** — o Carlos confirmou que essa é **a
+      maior dúvida das ATIs**, principalmente o Guaicuy/YQI, sobre como escrever o script.
+      Publicada página visual (Artifact) explicando com diagrama + exemplo de SQL real, incluindo
+      o porquê de `atividade` ter duas colunas de vínculo (`plano_id` e `meta_id`) e perguntas
+      comuns. Escopo: só Guaicuy por ora (não genérico pras 4 ATIs ainda) — replicar quando
+      surgir a mesma dúvida nas outras.
+- [ ] **17. Requisito futuro (Fase 2/3, não implementar ainda): controle de acesso por ATI.**
+      Levantado pela Josi na reunião de 2026-08-07: cada ATI só deveria ver/editar o próprio
+      dado, nunca de outra — inclusive por preocupação de privacidade (mesmo sem nome, dá pra
+      inferir quem é quem cruzando cargo+salário dentro da mesma instituição). Hoje só existe o
+      usuário `Camf` (superusuário, vê tudo) porque é a CAMF quem roda os scripts pelas ATIs — não
+      é urgente enquanto isso continuar assim. Quando as ATIs começarem a usar o admin
+      diretamente (Fase 2), vai precisar de permissão/queryset filtrado por `instituicao` pra
+      usuários não-CAMF.
+- [x] **18. `conta_bancaria_extrato`/`conta_bancaria_documento` — confirmado baixa prioridade.**
+      Josi confirmou na reunião: essas 2 tabelas foram tentadas pelo Max (ex-TI) mas nunca usadas
+      de verdade — hoje o financeiro só usa a aba de `lancamento` mesmo; extrato bancário chega
+      em PDF por fora e é lançado manualmente ali. **Decisão**: manter as 2 tabelas no schema (não
+      custa nada, remover exigiria migration por pouco ganho), mas não investir tempo refinando
+      admin/testes nelas — não são o caminho real usado.
 
 **— A partir daqui, envolve produção. —**
 
-- [ ] 🛑 **12.** Replicar em produção (criar o banco na VM, rodar as mesmas migrations lá, decidir
+- [ ] 🛑 **19.** Replicar em produção (criar o banco na VM, rodar as mesmas migrations lá, decidir
       forma de deploy — mesma VM/path novo/gunicorn separado, ainda não decidido — e trocar a
       conexão da Josi/financeiro no DBeaver pro banco novo) — **NUNCA fazer isso sem o usuário
       confirmar diretamente nesta conversa**, mesmo que os passos anteriores pareçam prontos.

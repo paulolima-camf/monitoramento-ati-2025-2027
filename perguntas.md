@@ -38,7 +38,7 @@ se é só na cabeça dele mesmo.
 
 **Resposta**:
 
-### C2. Que outras tabelas/scripts você recebe regularmente, além das 6 que testamos?
+### C2. Que outras tabelas/scripts você recebe regularmente, além das 6 que testamos? [🎯 MAIS URGENTE — confirmar terça]
 
 **Contexto**: testamos `fornecedor`, `funcionário`, `funcionário_cargo`, `funcionário_pagamento`,
 `timesheet`, `lançamento` — vieram de um lote que o Guaicuy mandou. Mas o banco tem dezenas de
@@ -48,7 +48,13 @@ outras tabelas (orçamento, atividade, conta bancária, indicador, produto...).
 rodar, com que frequência, e quais praticamente nunca usam? (isso ajuda a priorizar o que testar
 a seguir, em vez de eu adivinhar)
 
-**Status**: Pendente.
+**Status**: **Parcialmente resolvida (reunião de 2026-08-07)** — o Poeri quer **só o banco de
+orçamento primeiro**, não tudo. Carlos confirmou que das tabelas de `ati_orc` (ORC), só **5-6**
+são as que as ATIs de fato mandam script — mas **não sabia de cabeça quais exatamente** ("não
+sei se orc produto eles mandam, acho que não"). **Isso vira a pergunta mais urgente pra terça**:
+qual a lista exata das 5-6 tabelas de ORC. Nossas candidatas, a confirmar: `atividade`, `meta`,
+`orcamento_atividade`, `orcamento_rubrica` — prováveis "não": `produto`, `produto_atividade`,
+`indicador`, `indicador_atividade` (Carlos deu sinal que não).
 
 **Resposta**:
 
@@ -145,7 +151,10 @@ oportunidade de perguntar já que ela estará na sala.
 exemplo do ciclo 2025-2027 funcionando — dá pra seguir pra criar o banco em produção e migrar a
 conexão de vocês pra lá, ou tem algo que precisa resolver antes?
 
-**Status**: Pendente — **esta resposta define o próximo passo real do projeto.**
+**Status**: **Respondida indiretamente (reunião de 2026-08-07)** — a resposta não foi um "sim,
+pode ir pra produção" nem um "não" — foi uma correção de escopo: primeiro precisa validar
+**orçamento** de verdade (ver C2), que é o que falta. Produção continua não autorizada até isso
+fechar.
 
 **Resposta**:
 

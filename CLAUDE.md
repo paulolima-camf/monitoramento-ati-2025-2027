@@ -309,21 +309,33 @@ pro tipo de plano; nenhum booleano paralelo foi portado.
       criadas pelo `seed_demo`) — rodou sem erro. **As 6 tabelas do fluxo real de ATI estão
       provadas.** **Concluído 2026-08-07.** SQL de exemplo documentado em `demandas.md`, Decisão 4.
 
-### 🎯 Próximo passo: validação com Josi e Carlos
+### ✅ Validação com Josi e Carlos — aconteceu (2026-08-07), trouxe correção de escopo
 
-As 6 tabelas do fluxo real de ATI (`fornecedor`, `funcionario`, `funcionario_cargo`,
-`funcionario_pagamento`, `timesheet`, `lancamento`) estão comprovadamente compatíveis com o
-schema novo — 4 delas testadas com script real sem edição, 2 delas com exemplo equivalente no
-mesmo formato (porque o ciclo 2025-2027 ainda não tem script real dessas 2, nenhuma ATI cadastrou
-atividade formalmente sob o ciclo novo ainda).
+A reunião de validação aconteceu de verdade (transcrição completa em
+`..\monitoramento-ati\reuniões\reuniao_prototipo.md`). Reação geral positiva — mas o resultado
+não foi um "pode ir pra produção": **o Poeri quer só o banco de ORÇAMENTO primeiro**, não
+qualquer script rodando. Isso muda o que "primeira entrega" significa: as 6 tabelas que já
+validamos (`fornecedor`, `funcionario`, `funcionario_cargo`, `funcionario_pagamento`,
+`timesheet`, `lancamento`) são exatamente as que o Carlos disse que **não** são a prioridade
+agora ("isso vem tranquilo depois"). As tabelas de **orçamento** (`atividade`, `meta`,
+`orcamento_atividade`, `orcamento_rubrica` — candidatas, não confirmadas) ainda não foram
+testadas com script real nenhum.
 
-**Próximo marco combinado com o usuário (2026-08-07): mostrar esse resultado pra Josi e pro
-Carlos, pra validação deles antes de qualquer passo em direção à produção.** Eles entendem o
-processo de verdade (o que a Josi cobra tecnicamente dos planos, o que o Carlos já roda hoje) —
-essa validação humana é o que efetivamente autoriza seguir adiante, não só o teste técnico.
+### 🎯 Próximo passo real: sessão prática com o Carlos, terça-feira de manhã
 
-Ver `demandas.md` (checklist "Fase 1" e Decisão 4) para o passo a passo completo e o log de
-decisões por trás de cada escolha de schema.
+Combinado na reunião: terça-feira (~9h, antes de outra reunião às 10h), Paulo e Carlos rodam os
+scripts de orçamento de exemplo juntos, ao vivo — e confirmam ali qual é a lista exata das 5-6
+tabelas de ORC que as ATIs de fato mandam (nem o Carlos sabia de cabeça na hora). Ver
+`perguntas.md`, pergunta C2 (marcada como mais urgente).
+
+Outros resultados da reunião já processados: dump do banco enviado pro Carlos testar localmente
+(pedido dele); página visual publicada explicando meta↔atividade pro Guaicuy (confirmado como a
+maior dúvida das ATIs); `conta_bancaria_extrato`/`conta_bancaria_documento` confirmadas como
+baixa prioridade (nunca usadas de verdade, Max tentou e desistiu); controle de acesso por ATI
+registrado como requisito futuro (Fase 2/3, não implementar ainda).
+
+Ver `demandas.md` (checklist "Fase 1", itens 13-18) para o detalhe completo de cada achado da
+reunião.
 
 ## Como trabalhar neste projeto
 
