@@ -51,6 +51,29 @@ class BaseAdmin(admin.ModelAdmin):
     list_per_page = 40
 
 
+class InstituicaoScopedAdminMixin:
+    """Controle de acesso por ATI (Fase 2/3) — preparado em 2026-08-07, ver system_design.md.
+    Ainda **não aplicado** a nenhum ModelAdmin (as telas de Fase 2 não existem ainda) — fica
+    pronto pra quando fizermos as telas. Superusuário e membros do grupo "CAMF" continuam vendo
+    tudo; qualquer outro usuário só vê registros das instituições vinculadas a ele em
+    `usuario_instituicao`.
+
+    Uso: herdar essa mixin ANTES de `BaseAdmin` na classe do ModelAdmin e definir
+    `instituicao_lookup` com o caminho ORM até `instituicao` a partir do model registrado — ex.:
+    `instituicao_lookup = 'instituicao'` (FK direta) ou `instituicao_lookup = 'plano__instituicao'`
+    (quando o model só chega em `instituicao` through `plano`, caso mais comum neste projeto)."""
+    instituicao_lookup = None
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        if self.instituicao_lookup is None:
+            return queryset
+        if request.user.is_superuser or request.user.groups.filter(name='CAMF').exists():
+            return queryset
+        instituicoes = usuario_instituicao.objects.filter(usuario=request.user).values_list('instituicao_id', flat=True)
+        return queryset.filter(**{f'{self.instituicao_lookup}__in': instituicoes})
+
+
 from django.contrib.admin.models import LogEntry
 
 class LogEntryAdmin(BaseAdmin):
@@ -86,12 +109,24 @@ class PlanoInline(admin.TabularInline):
     fields = ['nome', 'tipo_plano', 'valor_contratado']
     show_change_link = True
 
+class UsuarioInstituicaoInline(admin.TabularInline):
+    model = usuario_instituicao
+    extra = 0
+    autocomplete_fields = ['usuario']
+
 class InstituicaoAdmin(BaseAdmin):
     list_display = ('nome', 'tipo', 'perc_inss_terceiros')
     list_filter = [('tipo', DropdownFilter)]
     search_fields = ['nome']
-    inlines = [InstituicaoRegiaoInline, PlanoInline]
+    inlines = [InstituicaoRegiaoInline, PlanoInline, UsuarioInstituicaoInline]
 admin.site.register(instituicao, InstituicaoAdmin)
+
+class UsuarioInstituicaoAdmin(BaseAdmin):
+    list_display = ('usuario', 'instituicao')
+    list_filter = [('instituicao', RelatedDropdownFilter)]
+    search_fields = ['usuario__username', 'usuario__first_name', 'usuario__last_name']
+    autocomplete_fields = ['usuario', 'instituicao']
+admin.site.register(usuario_instituicao, UsuarioInstituicaoAdmin)
 
 class RegiaoAdmin(BaseAdmin):
     list_display = ('codigo', 'nome')

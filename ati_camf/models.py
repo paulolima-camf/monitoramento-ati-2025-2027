@@ -123,6 +123,25 @@ class instituicao(models.Model):
         managed, verbose_name, verbose_name_plural = True, 'Instituição', 'Instituições'
         ordering = ['nome']
 
+class usuario_instituicao(models.Model):
+    """Controle de acesso por ATI (Fase 2/3, preparado em 2026-08-07 — ver system_design.md).
+    Liga um usuário do Django à(s) instituição(ões) que ele pode ver/editar quando as telas de
+    Fase 2 existirem. M:N explícito (não `ManyToManyField` direto em `instituicao`) porque cada
+    vínculo pode ganhar campos próprios no futuro (papel, vigência) sem precisar de migration
+    disruptiva. Um usuário pode ter mais de uma instituição (equipe CAMF que atende várias ATIs);
+    uma instituição pode ter mais de um usuário (várias pessoas da mesma ATI)."""
+    id = models.AutoField(primary_key=True)
+    usuario = models.ForeignKey(User, models.CASCADE, verbose_name='Usuário')
+    instituicao = models.ForeignKey(instituicao, models.CASCADE, verbose_name='Instituição')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.usuario} - {self.instituicao}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Usuário - Instituição', 'Usuários - Instituições'
+        unique_together = (('usuario', 'instituicao'),)
+        ordering = ['usuario', 'instituicao']
+
 GRUPO_PLANO_TRABALHO_CHOICES = [
     ('padrao', 'PADRAO'),
     ('r1r2', 'R1R2'),
