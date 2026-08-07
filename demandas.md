@@ -261,8 +261,13 @@ produção, sempre.
 - [ ] Cadastrar um registro de teste em cada tabela nova pelo admin (`meta`, `rateio_planejado`,
       `regiao`, `instituicao_regiao`, `avaliacao_desempenho_ati`) — pendente, baixa prioridade
       frente ao passo 10/11.
-- [ ] Refinar `admin.py`: `list_display`/filtros/busca nos models novos (hoje só
-      `admin.site.register(model)` genérico) — pendente, baixa prioridade frente ao passo 10/11.
+- [x] **Refinar `admin.py` nos 4 apps** (todos os 67 models, não só os novos) — `list_display`,
+      `list_filter` (dropdown), `search_fields`, `autocomplete_fields` nas FKs de maior volume,
+      `date_hierarchy`, inlines pai→filho (instituição↔região/plano, plano↔parcela,
+      meta↔atividade, atividade↔indicador/produto/orçamento, funcionário↔rateio/custo, conta
+      bancária↔extrato), identidade visual "CAMF — Monitoramento das ATIs" no topo. Testado: 71
+      páginas de listagem + 18 de adicionar/editar (com dado real, todos os inlines) retornando
+      200, autocomplete funcionando. **Concluído 2026-08-07.**
 
 **— A partir daqui, envolve produção. —**
 
