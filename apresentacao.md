@@ -127,3 +127,101 @@ mexer em nada que já está em produção. Testei com scripts reais que uma ATI 
 tabelas do fluxo financeiro/RH funcionam. O próximo passo é validar esse resultado com a Josi e
 o Carlos — aí sim ele estará pronto pra
 assumir o processo que o Carlos faz hoje."*
+
+## 9. Passo a passo — rodando os 2 scripts de exemplo pelo DBeaver
+
+Isso te deixa pronto pra rodar (ou mostrar rodando) os 2 exemplos de `timesheet` e `lançamento`
+na reunião. **Leia tudo antes de clicar em qualquer coisa** — o objetivo aqui é ir devagar na
+parte que confirma a conexão, porque é ali que dá pra errar de banco.
+
+### ⚠️ Antes de tudo: por que isso é perigoso se errar
+
+Você tem (pelo menos) duas conexões cadastradas no DBeaver: uma pro banco **local** (o da sua
+máquina, onde a gente vem trabalhando) e uma pro banco de **produção** (o de verdade, com dado
+real de uma fiscalização em andamento). Rodar um `INSERT` de exemplo na conexão errada significa
+**gravar dado de mentira dentro do banco de produção real** — não tem "desfazer" fácil depois.
+
+Os dois scripts já têm uma proteção técnica embutida (o nome do banco está escrito dentro do
+próprio comando SQL), que faz o comando falhar sozinho se você estiver na conexão errada — mas
+**não confie só nisso**. Siga a conferência visual abaixo sempre.
+
+### Passo 1 — Confirmar qual conexão é qual
+
+No painel esquerdo do DBeaver (a árvore de conexões), segundo o que já está configurado:
+
+- Conexão **verde** = banco **local** (`monitoramento_ati_2025_2027`, porta **3307**) → **é essa
+  que você vai usar**.
+- Conexão **vermelha** = banco de **produção** (IP `34.23.115.242`, porta 3306) → **NÃO mexer
+  nela pra isso**.
+
+Se não tiver certeza de qual é qual pela cor, clique com o botão direito na conexão → **Editar
+Conexão** → confira o campo **Host**: `127.0.0.1` ou `localhost` = local (correto);
+`34.23.115.242` = produção (**pare, não é essa**).
+
+### Passo 2 — Abrir a conexão certa e conferir o banco
+
+1. Clique duas vezes na conexão **verde** (local) pra abrir/conectar.
+2. Expanda a árvore até ver as bases de dados disponíveis nela.
+3. Confirme que existe (e clique em) uma base chamada exatamente **`monitoramento_ati_2025_2027`**
+   — repare que tem `_2025_2027` no final; não confundir com `monitoramento_ati` (sem o
+   `_2025_2027`), que é o banco de referência antigo, também local mas com schema diferente.
+
+### Passo 3 — Abrir um editor SQL nessa base específica
+
+1. Com a base `monitoramento_ati_2025_2027` selecionada (clicada) na árvore, clique em **SQL
+   Editor** → **New SQL Script** (ou o atalho `Ctrl+]`).
+2. No topo da janela do editor que abrir, tem um seletor mostrando em qual conexão/banco esse
+   editor vai executar — **confira que está mostrando a conexão local e o banco
+   `monitoramento_ati_2025_2027`** antes de continuar. Se não estiver, use esse seletor pra trocar.
+
+### Passo 4 — Teste de segurança antes de rodar qualquer INSERT
+
+Cole e rode isso primeiro (selecione a linha, `Ctrl+Enter`):
+
+```sql
+SELECT DATABASE();
+```
+
+O resultado **tem que ser** `monitoramento_ati_2025_2027`. Se vier `monitoramento_ati` (sem o
+`_2025_2027`) ou qualquer outra coisa, **pare** — você está no banco errado, volte no Passo 2.
+
+### Passo 5 — Rodar os scripts de exemplo
+
+Os dois arquivos estão em:
+
+```
+C:\Users\PauloLima\Documents\teste\exemplos-sql\1_exemplo_timesheet_2025_2027.sql
+C:\Users\PauloLima\Documents\teste\exemplos-sql\2_exemplo_lancamento_2025_2027.sql
+```
+
+1. No DBeaver, com o editor SQL aberto (mesma conexão/banco conferidos no Passo 3-4): **Arquivo**
+   → **Abrir Arquivo** (ou arraste o `.sql` pra dentro da janela do editor).
+2. Abra primeiro o `1_exemplo_timesheet_2025_2027.sql`. O conteúdo aparece no editor.
+3. Selecione todo o conteúdo (`Ctrl+A`) e execute o script inteiro — botão de "Execute SQL
+   Script" (ícone parecido com uma pilha de raios, ou `Alt+X`), **não** o de executar só uma
+   instrução.
+4. Confira a aba de resultado/log embaixo: deve dizer algo como "5 rows affected" / "Statement
+   executed successfully", sem erro em vermelho.
+5. Repita os passos 1-4 com o `2_exemplo_lancamento_2025_2027.sql` (deve inserir 2 linhas).
+
+### Passo 6 — Conferir que funcionou
+
+Rode isso pra ver os registros que acabaram de entrar:
+
+```sql
+SELECT * FROM ati_acomp_timesheet WHERE id >= 4900000;
+SELECT * FROM ati_acomp_lancamento WHERE id >= 4900000;
+```
+
+Deve aparecer 5 linhas na primeira consulta e 2 na segunda. Se aparecer, os scripts rodaram
+certo — pode mostrar essa mesma tela pra Josi e pro Carlos na reunião, é a prova visual de que
+o banco novo aceita o formato de script que eles já conhecem.
+
+### Se algo der errado
+
+- **Erro de "tabela não existe" ou "banco não existe"**: quase certeza que você está na conexão
+  errada — volte ao Passo 1.
+- **Erro de "chave duplicada" (duplicate key)**: os registros de exemplo já foram inseridos antes
+  (por mim, durante os testes) — nesse caso já está tudo certo, não precisa rodar de novo.
+- **Qualquer outro erro que você não entenda**: pare, tire print da mensagem completa, e me
+  pergunta antes de tentar de novo ou "consertar" alterando o script.
