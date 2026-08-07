@@ -6,7 +6,7 @@ class meta(models.Model):
     ver demandas.md Decisão 2 item 4 / Q8, Q12 do /grill-me). Enriquecimento (peso, critérios,
     fonte de dados) fica pra Fase 4 (monitoramento)."""
     id = models.AutoField(primary_key=True)
-    plano = models.ForeignKey(plano, models.DO_NOTHING, verbose_name='Plano')
+    plano = models.ForeignKey(plano, models.PROTECT, verbose_name='Plano')
     codigo_local = models.CharField(max_length=10, verbose_name='Código (conforme numerado no plano da ATI)')
     descricao = models.CharField(max_length=300, verbose_name='Descrição')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
@@ -21,17 +21,17 @@ class meta(models.Model):
 
 class atividade(models.Model):
     id = models.AutoField(primary_key=True)
-    plano = models.ForeignKey(plano, models.DO_NOTHING, verbose_name='Plano')
-    meta = models.ForeignKey(meta, models.DO_NOTHING, verbose_name='Meta', db_comment='Regra da Josi (2026-08-06): uma atividade pertence a uma única meta — necessário pro rollup de custo por meta.')
+    plano = models.ForeignKey(plano, models.PROTECT, verbose_name='Plano')
+    meta = models.ForeignKey(meta, models.PROTECT, verbose_name='Meta', db_comment='Regra da Josi (2026-08-06): uma atividade pertence a uma única meta — necessário pro rollup de custo por meta.')
     codigo = models.CharField(max_length=15, blank=True, null=True, verbose_name='Código')
     dt_inicio = models.DateField(verbose_name='Data início')
     dt_fim = models.DateField(verbose_name='Data fim')
     descricao = models.CharField(unique=True, max_length=300, verbose_name='Descrição')
     descricao_metodologica = models.TextField(blank=True, null=True, verbose_name='Descrição metodológica')
-    atividade_padrao = models.ForeignKey(atividade_padrao, models.DO_NOTHING, verbose_name='Atividade padrão')
-    situacao_atividade = models.ForeignKey(situacao_atividade, models.DO_NOTHING, verbose_name='Situação')
-    categoria_atividade = models.ForeignKey(categoria_atividade, models.DO_NOTHING, verbose_name='Categoria')
-    classificacao_atividade = models.ForeignKey(classificacao_atividade, models.DO_NOTHING, verbose_name='Classificação')
+    atividade_padrao = models.ForeignKey(atividade_padrao, models.PROTECT, verbose_name='Atividade padrão')
+    situacao_atividade = models.ForeignKey(situacao_atividade, models.PROTECT, verbose_name='Situação')
+    categoria_atividade = models.ForeignKey(categoria_atividade, models.PROTECT, verbose_name='Categoria')
+    classificacao_atividade = models.ForeignKey(classificacao_atividade, models.PROTECT, verbose_name='Classificação')
     indica_ausencia_produto = models.BooleanField(default=0, db_default=0, verbose_name='Não gera produto')
     indica_ausencia_indicador = models.BooleanField(default=0, db_default=0, blank=True, null=True, verbose_name='Não possui indicador')
     indica_gestao = models.BooleanField(default=0, db_default=0, verbose_name='Gestão')
@@ -55,8 +55,8 @@ class rateio_planejado(models.Model):
     os planos rastreados podem não somar 100% (ele pode ter uma fatia no 'Processo', que não
     detalhamos — ver plano.tipo_plano)."""
     id = models.AutoField(primary_key=True)
-    funcionario = models.ForeignKey('ati_orc.funcionario', models.DO_NOTHING, verbose_name='Funcionário')
-    plano = models.ForeignKey(plano, models.DO_NOTHING, verbose_name='Plano')
+    funcionario = models.ForeignKey('ati_orc.funcionario', models.PROTECT, verbose_name='Funcionário')
+    plano = models.ForeignKey(plano, models.PROTECT, verbose_name='Plano')
     percentual = models.DecimalField(max_digits=5, decimal_places=2, verbose_name='% de rateio planejado')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
@@ -73,7 +73,7 @@ class indicador(models.Model):
     nome = models.CharField(unique=True, max_length=100, verbose_name='Indicador')
     classificacao_indicador = models.IntegerField(db_comment='0 - processo 1 - resultado')
     meta_valor = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Meta (valor)')
-    indicador_padrao = models.ForeignKey(indicador_padrao, models.DO_NOTHING, verbose_name='Indicador padrão')
+    indicador_padrao = models.ForeignKey(indicador_padrao, models.PROTECT, verbose_name='Indicador padrão')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
@@ -85,8 +85,8 @@ class indicador(models.Model):
 
 class indicador_atividade(models.Model):
     id = models.AutoField(primary_key=True)
-    indicador = models.ForeignKey(indicador, models.DO_NOTHING, verbose_name='Indicador')
-    atividade = models.ForeignKey(atividade, models.DO_NOTHING, verbose_name='Atividade')
+    indicador = models.ForeignKey(indicador, models.CASCADE, verbose_name='Indicador')
+    atividade = models.ForeignKey(atividade, models.CASCADE, verbose_name='Atividade')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
@@ -100,7 +100,7 @@ class indicador_atividade(models.Model):
 class produto(models.Model):
     id = models.AutoField(primary_key=True)
     nome = models.CharField(unique=True, max_length=100, verbose_name='Produto')
-    produto_padrao = models.ForeignKey(produto_padrao, models.DO_NOTHING, verbose_name='Produto padrão')
+    produto_padrao = models.ForeignKey(produto_padrao, models.PROTECT, verbose_name='Produto padrão')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
@@ -112,8 +112,8 @@ class produto(models.Model):
 
 class produto_atividade(models.Model):
     id = models.AutoField(primary_key=True)
-    produto = models.ForeignKey(produto, models.DO_NOTHING, verbose_name='Produto')
-    atividade = models.ForeignKey(atividade, models.DO_NOTHING, verbose_name='Atividade')
+    produto = models.ForeignKey(produto, models.CASCADE, verbose_name='Produto')
+    atividade = models.ForeignKey(atividade, models.CASCADE, verbose_name='Atividade')
     valor = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Valor')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
@@ -127,11 +127,11 @@ class produto_atividade(models.Model):
 
 class funcionario(models.Model):
     id = models.AutoField(primary_key=True)
-    instituicao = models.ForeignKey(instituicao, models.DO_NOTHING, verbose_name='Instituição')
+    instituicao = models.ForeignKey(instituicao, models.PROTECT, verbose_name='Instituição')
     identificador = models.CharField(max_length=15, verbose_name='Identificador')
     dt_contratacao = models.DateField(verbose_name='Data de contratação')
     dt_demissao = models.DateField(null=True, blank=True, verbose_name='Data de demissão')
-    tipo_demissao = models.ForeignKey(tipo_demissao, models.DO_NOTHING, blank=True, null=True, verbose_name='Tipo de demissão')
+    tipo_demissao = models.ForeignKey(tipo_demissao, models.PROTECT, blank=True, null=True, verbose_name='Tipo de demissão')
     saldo_anterior_13 = models.DecimalField(max_digits=12, decimal_places=2, default=0, db_default=0, verbose_name='Saldo anterior 13')
     saldo_anterior_ferias = models.DecimalField(max_digits=12, decimal_places=2, default=0, db_default=0, verbose_name='Saldo anterior férias')
     saldo_anterior_rescisao = models.DecimalField(max_digits=12, decimal_places=2, default=0, db_default=0, verbose_name='Saldo anterior rescisão')
@@ -148,18 +148,18 @@ class funcionario(models.Model):
 
 class funcionario_custo(models.Model):
     id = models.AutoField(primary_key=True)
-    funcionario = models.ForeignKey(funcionario, models.DO_NOTHING, verbose_name='Funcionário')
+    funcionario = models.ForeignKey(funcionario, models.PROTECT, verbose_name='Funcionário')
     ano = models.SmallIntegerField(verbose_name='Ano')
     mes = models.SmallIntegerField(verbose_name='Mês')
     carga_horaria = models.IntegerField(verbose_name='Carga horária')
     cargo = models.CharField(max_length=100, verbose_name='Cargo')
     indica_chefia = models.BooleanField(default=0, db_default=0, verbose_name='Coordena pessoas')
-    cargo_padrao = models.ForeignKey(cargo_padrao, models.DO_NOTHING, verbose_name='Cargo padrão')
-    cbo = models.ForeignKey(cbo, models.DO_NOTHING, verbose_name='CBO')
+    cargo_padrao = models.ForeignKey(cargo_padrao, models.PROTECT, verbose_name='Cargo padrão')
+    cbo = models.ForeignKey(cbo, models.PROTECT, verbose_name='CBO')
     perc_atuacao_acordo = models.DecimalField(max_digits=10, decimal_places=2, verbose_name='% atuação no acordo')
     departamento = models.CharField(max_length=100, blank=True, null=True, verbose_name='Departamento')
     equipe = models.CharField(max_length=100, blank=True, null=True, verbose_name='Equipe')
-    classificacao_rh = models.ForeignKey(classificacao_rh, models.DO_NOTHING, verbose_name='Classificação')
+    classificacao_rh = models.ForeignKey(classificacao_rh, models.PROTECT, verbose_name='Classificação')
     salario_base_bruto = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Salário base bruto')
     gratificacao_comissao_bruto = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Gratificação ou comissão bruto')
     outros_proventos_bruto = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Outros proventos bruto')
@@ -202,8 +202,8 @@ class funcionario_custo(models.Model):
 
 class planejamento_atividade(models.Model):
     id = models.AutoField(primary_key=True)
-    atividade = models.ForeignKey(atividade, models.DO_NOTHING, verbose_name='Plano')
-    funcionario = models.ForeignKey(funcionario, models.DO_NOTHING, verbose_name='Funcionário')
+    atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Plano')
+    funcionario = models.ForeignKey(funcionario, models.PROTECT, verbose_name='Funcionário')
     ano = models.SmallIntegerField(verbose_name='Ano')
     mes = models.SmallIntegerField(verbose_name='Mês')
     carga_horaria = models.DecimalField(max_digits=12, decimal_places=4, verbose_name='Carga horária')
@@ -223,8 +223,8 @@ class orcamento_atividade(models.Model):
     id = models.AutoField(primary_key=True)
     ano = models.SmallIntegerField(verbose_name='Ano')
     mes = models.SmallIntegerField(verbose_name='Mês')
-    atividade = models.ForeignKey(atividade, models.DO_NOTHING, verbose_name='Atividade')
-    rubrica_padrao = models.ForeignKey(rubrica_padrao, models.DO_NOTHING, verbose_name='Rubrica padrão')
+    atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade')
+    rubrica_padrao = models.ForeignKey(rubrica_padrao, models.PROTECT, verbose_name='Rubrica padrão')
     valor = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Valor')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
@@ -238,13 +238,13 @@ class orcamento_atividade(models.Model):
 
 class orcamento_rubrica(models.Model):
     id = models.AutoField(primary_key=True)
-    plano = models.ForeignKey(plano, models.DO_NOTHING, verbose_name='Plano')
+    plano = models.ForeignKey(plano, models.PROTECT, verbose_name='Plano')
     ano = models.SmallIntegerField(verbose_name='Ano')
     mes = models.SmallIntegerField(verbose_name='Mês')
     nivel_1 = models.CharField(max_length=150, blank=True, null=True, verbose_name='Nível 1')
     nivel_2 = models.CharField(max_length=150, blank=True, null=True, verbose_name='Nível 2')
     nivel_3 = models.CharField(max_length=150, verbose_name='Nível 3 (obrigatório)')
-    rubrica_padrao = models.ForeignKey(rubrica_padrao, models.DO_NOTHING, verbose_name='Rubrica padrão')
+    rubrica_padrao = models.ForeignKey(rubrica_padrao, models.PROTECT, verbose_name='Rubrica padrão')
     valor = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Valor')
     valor_nao_alocado_atividades = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Valor não alocado em atividades')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
@@ -259,7 +259,7 @@ class orcamento_rubrica(models.Model):
 
 class detalhe_atividade(models.Model):
     id = models.AutoField(primary_key=True)
-    atividade = models.ForeignKey(atividade, models.DO_NOTHING, verbose_name='Atividade')
+    atividade = models.ForeignKey(atividade, models.CASCADE, verbose_name='Atividade')
     dt_inicio = models.DateField(verbose_name='Data início')
     dt_fim = models.DateField(verbose_name='Data fim')
     nome = models.CharField(max_length=150, verbose_name='Nome')
@@ -286,8 +286,8 @@ class detalhe_atividade(models.Model):
 
 class detalhe_atividade_rubrica(models.Model):
     id = models.AutoField(primary_key=True)
-    detalhe_atividade = models.ForeignKey(detalhe_atividade, models.DO_NOTHING, verbose_name='Detalhe atividade')
-    rubrica_padrao = models.ForeignKey(rubrica_padrao, models.DO_NOTHING, verbose_name='Rubrica padrão')
+    detalhe_atividade = models.ForeignKey(detalhe_atividade, models.CASCADE, verbose_name='Detalhe atividade')
+    rubrica_padrao = models.ForeignKey(rubrica_padrao, models.PROTECT, verbose_name='Rubrica padrão')
     valor = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Valor')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)

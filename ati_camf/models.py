@@ -137,8 +137,8 @@ class regiao(models.Model):
 
 class instituicao_regiao(models.Model):
     id = models.AutoField(primary_key=True)
-    instituicao = models.ForeignKey(instituicao, models.DO_NOTHING, verbose_name='Instituição')
-    regiao = models.ForeignKey(regiao, models.DO_NOTHING, verbose_name='Região')
+    instituicao = models.ForeignKey(instituicao, models.CASCADE, verbose_name='Instituição')
+    regiao = models.ForeignKey(regiao, models.PROTECT, verbose_name='Região')
     dt_inicio = models.DateField(verbose_name='Início da vigência')
     dt_fim = models.DateField(blank=True, null=True, verbose_name='Fim da vigência')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
@@ -158,7 +158,7 @@ TIPO_PLANO_CHOICES = [
 
 class plano(models.Model):
     id = models.AutoField(primary_key=True)
-    instituicao = models.ForeignKey(instituicao, models.DO_NOTHING, verbose_name='Instituição')
+    instituicao = models.ForeignKey(instituicao, models.PROTECT, verbose_name='Instituição')
     nome = models.CharField(max_length=50, verbose_name='Nome')
     tipo_plano = models.CharField(max_length=25, choices=TIPO_PLANO_CHOICES, verbose_name='Tipo de plano', db_comment='Anexo I.1 / Participação Informada / Processo (achado nos ofícios, 2026-08-06 — "Processo" não tem orçamento/atividade detalhados aqui, só existe pra rateio poder referenciar)')
     valor_contratado = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Valor')
@@ -233,7 +233,7 @@ class tipo_demissao(models.Model):
 
 class plano_parcela(models.Model):
     id = models.AutoField(primary_key=True)
-    plano = models.ForeignKey(plano, models.DO_NOTHING, verbose_name='Plano')
+    plano = models.ForeignKey(plano, models.CASCADE, verbose_name='Plano')
     nome = models.CharField(max_length=10)
     ano = models.SmallIntegerField(verbose_name='Ano')
     mes = models.SmallIntegerField(verbose_name='Mes')
@@ -275,7 +275,7 @@ class classificacao_evento(models.Model):
 
 class funcionario_camf(models.Model):
     id = models.AutoField(primary_key=True)
-    usuario = models.ForeignKey(User,  models.DO_NOTHING, verbose_name='Usuário')
+    usuario = models.ForeignKey(User, models.PROTECT, verbose_name='Usuário')
     nome = models.CharField(unique=True, max_length=30, verbose_name='Nome')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)

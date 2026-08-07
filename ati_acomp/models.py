@@ -11,7 +11,7 @@ FINALIDADE_CONTA_CHOICES = [
 
 class conta_bancaria(models.Model):
     id = models.AutoField(primary_key=True)
-    plano = models.ForeignKey(plano, models.DO_NOTHING, verbose_name='Plano')
+    plano = models.ForeignKey(plano, models.PROTECT, verbose_name='Plano')
     finalidade = models.CharField(max_length=25, choices=FINALIDADE_CONTA_CHOICES, default='operacional', db_default='operacional', verbose_name='Finalidade')
     saldo_inicial_extrato = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Saldo inicial')
     nome = models.CharField(unique=True, max_length=50)
@@ -34,8 +34,8 @@ def conta_bancaria_comprovante(instance, filename):
     return unidecode(f'atis/bancos/{instance.conta_bancaria.nome_diretorio}/extrato/{instance.competencia[:4]}/{instance.competencia} - {instance.conta_bancaria.nome_diretorio} - {instance.tipo_documento_conta_bancaria.nome_diretorio}.{filename.split(".")[-1]}').lower()
 class conta_bancaria_documento(models.Model):
     id = models.AutoField(primary_key=True)
-    conta_bancaria = models.ForeignKey(conta_bancaria, models.DO_NOTHING, verbose_name='Conta')
-    tipo_documento_conta_bancaria = models.ForeignKey(tipo_documento_conta_bancaria, models.DO_NOTHING, verbose_name='Tipo')
+    conta_bancaria = models.ForeignKey(conta_bancaria, models.CASCADE, verbose_name='Conta')
+    tipo_documento_conta_bancaria = models.ForeignKey(tipo_documento_conta_bancaria, models.PROTECT, verbose_name='Tipo')
     competencia = models.CharField(max_length=6, choices=competencias, default=datetime.now().strftime('%Y%m'), verbose_name='Competência (AAAAMM)')
     indica_movimento = models.BooleanField(default=1, db_default=1, verbose_name='Teve movimento')
     arquivo_xls = models.FileField(upload_to=conta_bancaria_comprovante, blank=True, null=True, validators=[FileExtensionValidator(allowed_extensions=['xls', 'xlsx'])], verbose_name='Arquivo XLS-XLSX')
@@ -52,7 +52,7 @@ class conta_bancaria_documento(models.Model):
 
 class conta_bancaria_extrato(models.Model):
     id = models.AutoField(primary_key=True)
-    conta_bancaria = models.ForeignKey(conta_bancaria, models.DO_NOTHING, verbose_name='Conta')
+    conta_bancaria = models.ForeignKey(conta_bancaria, models.CASCADE, verbose_name='Conta')
     dt_lancamento = models.DateField(verbose_name='Data')
     indica_dispendio = models.BooleanField(default=1, db_default=1, verbose_name='É dispêndio')
     documento = models.CharField(null=True, blank=True, max_length=50, verbose_name='Documento')
@@ -68,7 +68,7 @@ class conta_bancaria_extrato(models.Model):
 
 class fornecedor(models.Model):
     id = models.AutoField(primary_key=True)
-    instituicao = models.ForeignKey(instituicao, models.DO_NOTHING, verbose_name='Instituição')
+    instituicao = models.ForeignKey(instituicao, models.PROTECT, verbose_name='Instituição')
     cnpj = models.BigIntegerField(verbose_name='CNPJ ou CPF (somente números)')
     nome = models.CharField(max_length=100)
     endereco = models.CharField(max_length=200, blank=True, null=True, verbose_name='Endereço completo')
@@ -87,7 +87,7 @@ class fornecedor(models.Model):
 
 class funcionario_pagamento(models.Model):
     id = models.AutoField(primary_key=True)
-    funcionario = models.ForeignKey(funcionario, models.DO_NOTHING, verbose_name='Funcionário')
+    funcionario = models.ForeignKey(funcionario, models.PROTECT, verbose_name='Funcionário')
     ano = models.SmallIntegerField(verbose_name='Ano')
     mes = models.SmallIntegerField(verbose_name='Mês')
     indica_apropriacao_atividade = models.BooleanField(default=1, db_default=1, verbose_name='Valor será alocado atividade')
@@ -120,7 +120,7 @@ class funcionario_pagamento(models.Model):
 
 class funcionario_pagamento_detalhe(models.Model):
     id = models.AutoField(primary_key=True)
-    funcionario = models.ForeignKey(funcionario, models.DO_NOTHING, verbose_name='Funcionário')
+    funcionario = models.ForeignKey(funcionario, models.PROTECT, verbose_name='Funcionário')
     ano = models.SmallIntegerField(verbose_name='Ano')
     mes = models.SmallIntegerField(verbose_name='Mês')
     total_proventos_bruto = models.DecimalField(max_digits=12, decimal_places=2, default=0, db_default=0, verbose_name='Total proventos bruto')
@@ -173,18 +173,18 @@ class funcionario_pagamento_detalhe(models.Model):
 
 class funcionario_cargo(models.Model):
     id = models.AutoField(primary_key=True)
-    funcionario = models.ForeignKey(funcionario, models.DO_NOTHING, verbose_name='Funcionário')
+    funcionario = models.ForeignKey(funcionario, models.PROTECT, verbose_name='Funcionário')
     ano = models.SmallIntegerField(verbose_name='Ano')
     mes = models.SmallIntegerField(verbose_name='Mês')
     carga_horaria = models.IntegerField(verbose_name='Carga horária')
     cargo = models.CharField(max_length=100, verbose_name='Cargo')
     indica_chefia = models.BooleanField(default=0, db_default=0, verbose_name='Coordena pessoas')
-    cargo_padrao = models.ForeignKey(cargo_padrao, models.DO_NOTHING, verbose_name='Cargo padrão')
-    cbo = models.ForeignKey(cbo, models.DO_NOTHING, verbose_name='CBO')
+    cargo_padrao = models.ForeignKey(cargo_padrao, models.PROTECT, verbose_name='Cargo padrão')
+    cbo = models.ForeignKey(cbo, models.PROTECT, verbose_name='CBO')
     perc_atuacao_acordo = models.DecimalField(max_digits=10, decimal_places=2, verbose_name='% atuação no acordo')
     departamento = models.CharField(max_length=100, blank=True, null=True, verbose_name='Departamento')
     equipe = models.CharField(max_length=100, blank=True, null=True, verbose_name='Equipe')
-    classificacao_rh = models.ForeignKey(classificacao_rh, models.DO_NOTHING, verbose_name='Classificação')
+    classificacao_rh = models.ForeignKey(classificacao_rh, models.PROTECT, verbose_name='Classificação')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
@@ -197,18 +197,18 @@ class funcionario_cargo(models.Model):
 
 class lancamento(models.Model):
     id = models.AutoField(primary_key=True)
-    conta_bancaria = models.ForeignKey(conta_bancaria, models.DO_NOTHING, verbose_name='Conta bancária')
+    conta_bancaria = models.ForeignKey(conta_bancaria, models.PROTECT, verbose_name='Conta bancária')
     descricao = models.CharField(max_length=150, verbose_name='Descrição')
     dt_lancamento = models.DateField(blank=True, null=True, verbose_name='Pago em')
     competencia = models.CharField(max_length=6, choices=competencias, default=datetime.now().strftime('%Y%m'), verbose_name='Competência')
-    fornecedor = models.ForeignKey(fornecedor, models.DO_NOTHING, verbose_name='Fornecedor')
+    fornecedor = models.ForeignKey(fornecedor, models.PROTECT, verbose_name='Fornecedor')
     num_documento = models.CharField(max_length=100, verbose_name='Número documento fiscal')
     valor_lancamento = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Valor principal')
     indica_dispendio = models.BooleanField(default=1, db_default=1, verbose_name='É dispêndio')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     rubrica_ati = models.CharField(max_length=100, verbose_name='Rubrica ATI')
-    rubrica_padrao = models.ForeignKey(rubrica_padrao, models.DO_NOTHING, null=True, blank=True, verbose_name='Rubrica padrão')
-    atividade = models.ForeignKey(atividade, models.DO_NOTHING, verbose_name='Atividade')
+    rubrica_padrao = models.ForeignKey(rubrica_padrao, models.PROTECT, null=True, blank=True, verbose_name='Rubrica padrão')
+    atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade')
     valor_atividade = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Valor atividade')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
@@ -221,9 +221,9 @@ class lancamento(models.Model):
 
 class timesheet(models.Model):
     id = models.AutoField(primary_key=True)
-    funcionario = models.ForeignKey(funcionario, models.DO_NOTHING, verbose_name='Funcionário')
-    atividade = models.ForeignKey(atividade, models.DO_NOTHING, verbose_name='Atividade')
-    produto_padrao = models.ForeignKey(produto_padrao, models.DO_NOTHING, verbose_name='Produto')
+    funcionario = models.ForeignKey(funcionario, models.PROTECT, verbose_name='Funcionário')
+    atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade')
+    produto_padrao = models.ForeignKey(produto_padrao, models.PROTECT, verbose_name='Produto')
     dt_timesheet = models.DateField(verbose_name='Data')
     horas_realizadas = models.DecimalField(max_digits=5, decimal_places=2, verbose_name='Horas realizadas')
     indica_rateio_padrao = models.BooleanField(default=1, db_default=1, verbose_name='Indica rateio padrão')
@@ -241,8 +241,8 @@ class timesheet(models.Model):
 
 class detalhe_atividade_comunidade(models.Model):
     id = models.AutoField(primary_key=True)
-    detalhe_atividade = models.ForeignKey(detalhe_atividade, models.DO_NOTHING, verbose_name='Detalhe da atividade')
-    comunidade = models.ForeignKey(comunidade, models.DO_NOTHING, verbose_name='Comunidade')
+    detalhe_atividade = models.ForeignKey(detalhe_atividade, models.CASCADE, verbose_name='Detalhe da atividade')
+    comunidade = models.ForeignKey(comunidade, models.PROTECT, verbose_name='Comunidade')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):
@@ -254,8 +254,8 @@ class detalhe_atividade_comunidade(models.Model):
 
 class detalhe_atividade_grupo_social(models.Model):
     id = models.AutoField(primary_key=True)
-    detalhe_atividade = models.ForeignKey(detalhe_atividade, models.DO_NOTHING, verbose_name='Detalhe da atividade')
-    grupo_social = models.ForeignKey(grupo_social, models.DO_NOTHING, verbose_name='Associação, grupo ou coletividade')
+    detalhe_atividade = models.ForeignKey(detalhe_atividade, models.CASCADE, verbose_name='Detalhe da atividade')
+    grupo_social = models.ForeignKey(grupo_social, models.PROTECT, verbose_name='Associação, grupo ou coletividade')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):

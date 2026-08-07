@@ -3,7 +3,7 @@ from ati_orc.models import atividade
 
 class comunidade(models.Model):
     id = models.AutoField(primary_key=True)
-    plano = models.ForeignKey(plano, models.DO_NOTHING, verbose_name='Plano')
+    plano = models.ForeignKey(plano, models.PROTECT, verbose_name='Plano')
     nome = models.CharField(max_length=100, verbose_name='Nome')
     indica_rural = models.BooleanField(default=0, db_default=0, verbose_name='Rural')
     latitude = models.DecimalField(blank=True, null=True, max_digits=12, decimal_places=10, verbose_name='Latitude')
@@ -43,8 +43,8 @@ class grupo_social(models.Model):
 
 class grupo_social_classificacao_grupo_social(models.Model):
     id = models.AutoField(primary_key=True)
-    classificacao_grupo_social = models.ForeignKey(classificacao_grupo_social, models.DO_NOTHING, verbose_name='Classificação')
-    grupo_social = models.ForeignKey(grupo_social, models.DO_NOTHING, verbose_name='Grupo social')
+    classificacao_grupo_social = models.ForeignKey(classificacao_grupo_social, models.PROTECT, verbose_name='Classificação')
+    grupo_social = models.ForeignKey(grupo_social, models.CASCADE, verbose_name='Grupo social')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
@@ -57,8 +57,8 @@ class grupo_social_classificacao_grupo_social(models.Model):
 
 class grupo_social_comunidade(models.Model):
     id = models.AutoField(primary_key=True)
-    grupo_social = models.ForeignKey(grupo_social, models.DO_NOTHING, verbose_name='Grupo social')
-    comunidade = models.ForeignKey(comunidade, models.DO_NOTHING, verbose_name='Comunidade')
+    grupo_social = models.ForeignKey(grupo_social, models.CASCADE, verbose_name='Grupo social')
+    comunidade = models.ForeignKey(comunidade, models.PROTECT, verbose_name='Comunidade')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
@@ -75,7 +75,7 @@ def evento_lista_path(instance, filename):
     return unidecode(f'atis/eventos/{instance.dt_inicio.year}/{instance.dt_inicio.month}/{instance.dt_inicio} - {instance.tipo_evento} - {instance.id} - lista.{filename.split(".")[-1]}').lower()
 class evento(models.Model):
     id = models.AutoField(primary_key=True)
-    instituicao_evento = models.ForeignKey(instituicao_evento, models.DO_NOTHING, verbose_name='Instituição responsável')
+    instituicao_evento = models.ForeignKey(instituicao_evento, models.PROTECT, verbose_name='Instituição responsável')
     descricao = models.CharField(unique=True, max_length=200, verbose_name='Nome')
     local = models.CharField(max_length=100, verbose_name='Local')
     indica_camf = models.BooleanField(default=0, db_default=0, verbose_name='Tem acompanhamento CAMF')
@@ -83,8 +83,8 @@ class evento(models.Model):
     pauta = models.TextField(blank=True, null=True, verbose_name='Pauta')
     dt_inicio = models.DateTimeField(verbose_name='Data início')
     dt_fim = models.DateTimeField(verbose_name='Data fim')
-    tipo_evento = models.ForeignKey(tipo_evento, models.DO_NOTHING, verbose_name='Tipo de evento')
-    classificacao_evento = models.ForeignKey(classificacao_evento, models.DO_NOTHING, verbose_name='Classificação')
+    tipo_evento = models.ForeignKey(tipo_evento, models.PROTECT, verbose_name='Tipo de evento')
+    classificacao_evento = models.ForeignKey(classificacao_evento, models.PROTECT, verbose_name='Classificação')
     num_pessoas = models.IntegerField(default=0, db_default=0, verbose_name='Número de pessoas (total)')
     num_pessoas_ati = models.IntegerField(default=0, db_default=0, blank=True, null=True, verbose_name='Número de pessoas da ATI')
     num_pessoas_atingidas = models.IntegerField(default=0, db_default=0, blank=True, null=True, verbose_name='Número de pessoas atingidas')
@@ -106,8 +106,8 @@ def evento_documento_comprovante(instance, filename):
     return unidecode(f'atis/eventos/{instance.evento.dt_inicio.year}/{instance.evento.dt_inicio.month}/{instance.evento.dt_inicio} - {instance.evento.tipo_evento} - {instance.evento.id} - {instance.tipo_documento_evento.nome_diretorio} - {instance.id}.{filename.split(".")[-1]}').lower()
 class evento_documento(models.Model):
     id = models.AutoField(primary_key=True)
-    evento = models.ForeignKey(evento, models.DO_NOTHING, verbose_name='Evento')
-    tipo_documento_evento = models.ForeignKey(tipo_documento_evento, models.DO_NOTHING, verbose_name='Tipo')
+    evento = models.ForeignKey(evento, models.CASCADE, verbose_name='Evento')
+    tipo_documento_evento = models.ForeignKey(tipo_documento_evento, models.PROTECT, verbose_name='Tipo')
     dt_documento = models.DateField(verbose_name='Data')
     descricao = models.CharField(max_length=100, verbose_name='Descrição')
     link = models.CharField(max_length=200, null=True, blank=True, verbose_name='Link')
@@ -128,8 +128,8 @@ class evento_documento(models.Model):
 
 class evento_atividade(models.Model):
     id = models.AutoField(primary_key=True)
-    evento = models.ForeignKey(evento, models.DO_NOTHING, verbose_name='Evento')
-    atividade = models.ForeignKey(atividade, models.DO_NOTHING, verbose_name='Atividade')
+    evento = models.ForeignKey(evento, models.CASCADE, verbose_name='Evento')
+    atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade')
     local = models.TextField(blank=True, null=True, verbose_name='Local')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
@@ -143,8 +143,8 @@ class evento_atividade(models.Model):
 
 class evento_atividade_padrao(models.Model):
     id = models.AutoField(primary_key=True)
-    evento = models.ForeignKey(evento, models.DO_NOTHING, verbose_name='Evento')
-    atividade_padrao = models.ForeignKey(atividade_padrao, models.DO_NOTHING, verbose_name='Atividade padrão')
+    evento = models.ForeignKey(evento, models.CASCADE, verbose_name='Evento')
+    atividade_padrao = models.ForeignKey(atividade_padrao, models.PROTECT, verbose_name='Atividade padrão')
     local = models.TextField(blank=True, null=True, verbose_name='Local')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
@@ -158,8 +158,8 @@ class evento_atividade_padrao(models.Model):
 
 class evento_instituicao(models.Model):
     id = models.AutoField(primary_key=True)
-    evento = models.ForeignKey(evento, models.DO_NOTHING, verbose_name='Evento')
-    instituicao_evento = models.ForeignKey(instituicao_evento, models.DO_NOTHING, verbose_name='Instituição participante')
+    evento = models.ForeignKey(evento, models.CASCADE, verbose_name='Evento')
+    instituicao_evento = models.ForeignKey(instituicao_evento, models.PROTECT, verbose_name='Instituição participante')
     num_pessoas = models.IntegerField(default=0, db_default=0, blank=True, null=True, verbose_name='Número de pessoas')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
@@ -173,8 +173,8 @@ class evento_instituicao(models.Model):
 
 class evento_comunidade(models.Model):
     id = models.AutoField(primary_key=True)
-    comunidade = models.ForeignKey(comunidade, models.DO_NOTHING, verbose_name='Comunidade')
-    evento = models.ForeignKey(evento, models.DO_NOTHING, verbose_name='Evento')
+    comunidade = models.ForeignKey(comunidade, models.PROTECT, verbose_name='Comunidade')
+    evento = models.ForeignKey(evento, models.CASCADE, verbose_name='Evento')
     num_pessoas = models.IntegerField(default=0, db_default=0, verbose_name='Número de pessoas')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
@@ -192,8 +192,8 @@ class evento_comunidade(models.Model):
 
 class funcionario_camf_evento(models.Model):
     id = models.AutoField(primary_key=True)
-    funcionario_camf = models.ForeignKey(funcionario_camf, models.DO_NOTHING, verbose_name='Funcionário')
-    evento = models.ForeignKey(evento, models.DO_NOTHING, verbose_name='Evento')
+    funcionario_camf = models.ForeignKey(funcionario_camf, models.PROTECT, verbose_name='Funcionário')
+    evento = models.ForeignKey(evento, models.CASCADE, verbose_name='Evento')
     indica_hospedagem = models.BooleanField(default=0, db_default=0, verbose_name='Hospedagem')
     indica_transporte = models.BooleanField(default=0, db_default=0, verbose_name='Transporte')
     num_diarias = models.SmallIntegerField(default=0, db_default=0, verbose_name='Diárias')
@@ -212,8 +212,8 @@ def funcionario_evento_documento_comprovante(instance, filename):
     return unidecode(f'atis/eventos/{instance.evento.dt_inicio.year}/{instance.evento.dt_inicio.month}/{instance.evento.dt_inicio} - {instance.evento.tipo_evento} - {instance.evento.id} - {instance.tipo_documento_evento.nome_diretorio} - {instance.id}.{filename.split(".")[-1]}').lower()
 class funcionario_evento_documento(models.Model):
     id = models.AutoField(primary_key=True)
-    funcionario_camf_evento = models.ForeignKey(funcionario_camf_evento, models.DO_NOTHING, verbose_name='Funcionário no evento')
-    tipo_documento_evento = models.ForeignKey(tipo_documento_evento, models.DO_NOTHING, verbose_name='Tipo')
+    funcionario_camf_evento = models.ForeignKey(funcionario_camf_evento, models.CASCADE, verbose_name='Funcionário no evento')
+    tipo_documento_evento = models.ForeignKey(tipo_documento_evento, models.PROTECT, verbose_name='Tipo')
     dt_documento = models.DateField(verbose_name='Data')
     descricao = models.CharField(max_length=100, verbose_name='Descrição')
     arquivo_comprovante = models.FileField(upload_to=funcionario_evento_documento_comprovante, default='', blank=True, null=True, verbose_name='Comprovante')
@@ -233,8 +233,8 @@ class funcionario_evento_documento(models.Model):
 
 class evento_ocorrencia(models.Model):
     id = models.AutoField(primary_key=True)
-    evento = models.ForeignKey(evento, models.DO_NOTHING, verbose_name='Evento')
-    tipo_ocorrencia_evento = models.ForeignKey(tipo_ocorrencia_evento, models.DO_NOTHING, verbose_name='Tipo de ocorrência')
+    evento = models.ForeignKey(evento, models.CASCADE, verbose_name='Evento')
+    tipo_ocorrencia_evento = models.ForeignKey(tipo_ocorrencia_evento, models.PROTECT, verbose_name='Tipo de ocorrência')
     dt_ocorrencia = models.DateField(verbose_name='Data')
     descricao = models.CharField(max_length=100, verbose_name='Descrição')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
@@ -250,7 +250,7 @@ class evento_ocorrencia(models.Model):
 valores_avaliacao = [('Cumpriu totalmente', 'Cumpriu totalmente'), ('Cumpriu parcialmente', 'Cumpriu parcialmente'), ('Não cumpriu', 'Não cumpriu')]
 class atividade_avaliacao(models.Model):
     id = models.AutoField(primary_key=True)
-    atividade = models.ForeignKey(atividade, models.DO_NOTHING, verbose_name='Atividade')
+    atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade')
     dt_avaliacao = models.DateField(verbose_name='Data da avaliação')
     avaliacao_objetivo = models.CharField(max_length=25, choices=valores_avaliacao, verbose_name='Avaliação do objetivo')
     avaliacao_cronograma = models.CharField(max_length=25, choices=valores_avaliacao, verbose_name='Avaliação do cronograma')
@@ -267,7 +267,7 @@ class atividade_avaliacao(models.Model):
 
 class plano_avaliacao(models.Model):
     id = models.AutoField(primary_key=True)
-    plano = models.ForeignKey(plano, models.DO_NOTHING, verbose_name='Plano')
+    plano = models.ForeignKey(plano, models.PROTECT, verbose_name='Plano')
     dt_avaliacao = models.DateField(verbose_name='Data da avaliação')
     satisfacao_beneficiario = models.TextField(blank=True, null=True, verbose_name='Satisfação do beneficiário')
     qualidade_trabalho = models.TextField(blank=True, null=True, verbose_name='Qualidade do trabalho')
@@ -286,7 +286,7 @@ class avaliacao_desempenho_ati(models.Model):
     repasse seguinte (decidido no /grill-me). Trimestre alinhado aos cortes do período
     avaliatório (31/7, 31/10, 31/1, 30/4 — ver CLAUDE.md)."""
     id = models.AutoField(primary_key=True)
-    plano = models.ForeignKey(plano, models.DO_NOTHING, verbose_name='Plano')
+    plano = models.ForeignKey(plano, models.PROTECT, verbose_name='Plano')
     dt_fim_trimestre = models.DateField(verbose_name='Data fim do trimestre avaliado')
     nota = models.DecimalField(max_digits=5, decimal_places=2, verbose_name='Nota')
     perc_desconto_repasse = models.DecimalField(max_digits=5, decimal_places=2, default=0, db_default=0, verbose_name='% de desconto no repasse')
@@ -315,8 +315,8 @@ class objetivo_camf(models.Model):
 
 class objetivo_camf_relatorio(models.Model):
     id = models.AutoField(primary_key=True)
-    objetivo_camf = models.ForeignKey(objetivo_camf, models.DO_NOTHING, verbose_name='Objetivo CAMF')
-    funcionario_camf = models.ForeignKey(funcionario_camf, models.DO_NOTHING, verbose_name='Funcionário')
+    objetivo_camf = models.ForeignKey(objetivo_camf, models.CASCADE, verbose_name='Objetivo CAMF')
+    funcionario_camf = models.ForeignKey(funcionario_camf, models.PROTECT, verbose_name='Funcionário')
     dt_relatorio = models.DateField(verbose_name='Data do relatório')
     relato = models.TextField(verbose_name='Relato')
     dt_criacao = models.DateTimeField(auto_now_add=True)
