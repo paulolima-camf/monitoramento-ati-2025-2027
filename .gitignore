@@ -4,6 +4,7 @@ __pycache__/
 .env
 *.sql
 *.sql.gz
+*.zip
 venv/
 documentos-equipe/
 static/
