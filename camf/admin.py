@@ -6,27 +6,12 @@ from django.urls import path
 from django.http import HttpResponse
 from reportlab.lib.pagesizes import letter
 
-admin.site.register(atividade_avaliacao)
-admin.site.register(avaliacao_desempenho_ati)
-admin.site.register(evento_atividade)
-admin.site.register(evento_atividade_padrao)
-admin.site.register(evento_comunidade)
-admin.site.register(evento_documento)
-admin.site.register(evento_instituicao)
-admin.site.register(evento_ocorrencia)
-admin.site.register(funcionario_camf_evento)
-admin.site.register(funcionario_evento_documento)
-admin.site.register(grupo_social_classificacao_grupo_social)
-admin.site.register(grupo_social_comunidade)
-admin.site.register(objetivo_camf)
-admin.site.register(plano_avaliacao)
-
 def draw_text(pdf, y_position, text, font_size=12, max_width=500):
     pdf.setFont("Helvetica", font_size)
-    
+
     # Divide o texto em linhas, tratando as quebras de linha explícitas (por exemplo, '\n')
     paragraphs = text.split("\n")  # Divide o texto por parágrafos (quebra de linha explícita)
-    
+
     for paragraph in paragraphs:
         paragraph = paragraph.strip()
         words = paragraph.split(" ")  # Divide o parágrafo em palavras
@@ -50,42 +35,92 @@ def draw_text(pdf, y_position, text, font_size=12, max_width=500):
             y_position -= 25  # Move para baixo após a última linha
     return y_position  # Retorna a nova posição y após escrever a linha
 
+######################################
+# Comunidades e grupos sociais
+
+class ComunidadeAdmin(BaseAdmin):
+    search_fields = ['nome', 'municipio', 'distrito']
+    list_filter = [('plano', RelatedDropdownFilter), ('municipio', DropdownFilter), ('indica_rural', BooleanFieldListFilter)]
+    list_display = ('plano', 'nome', 'municipio', 'indica_rural', 'total_atingidos')
+    autocomplete_fields = ['plano']
+admin.site.register(comunidade, ComunidadeAdmin)
+
+class GrupoSocialClassificacao(admin.TabularInline):
+    model = grupo_social_classificacao_grupo_social
+    extra = 0
+    autocomplete_fields = ['classificacao_grupo_social']
+class GrupoSocialComunidade(admin.TabularInline):
+    model = grupo_social_comunidade
+    extra = 0
+    autocomplete_fields = ['comunidade']
+class GrupoSocialAdmin(BaseAdmin):
+    list_display = ('nome', 'municipio', 'num_atingidos', 'num_pcts')
+    list_filter = [('municipio', DropdownFilter), ('grupo_social_comunidade__comunidade', RelatedDropdownFilter)]
+    search_fields = ['nome', 'municipio']
+    inlines = [GrupoSocialClassificacao, GrupoSocialComunidade]
+admin.site.register(grupo_social, GrupoSocialAdmin)
+
+class GrupoSocialClassificacaoAdmin(BaseAdmin):
+    list_display = ('grupo_social', 'classificacao_grupo_social')
+    list_filter = [('classificacao_grupo_social', RelatedDropdownFilter)]
+    autocomplete_fields = ['grupo_social', 'classificacao_grupo_social']
+admin.site.register(grupo_social_classificacao_grupo_social, GrupoSocialClassificacaoAdmin)
+
+class GrupoSocialComunidadeAdmin(BaseAdmin):
+    list_display = ('grupo_social', 'comunidade')
+    list_filter = [('comunidade', RelatedDropdownFilter)]
+    autocomplete_fields = ['grupo_social', 'comunidade']
+admin.site.register(grupo_social_comunidade, GrupoSocialComunidadeAdmin)
+
+######################################
+# Eventos
+
 class EventoInstituicao(admin.TabularInline):
     model = evento_instituicao
     extra = 0
+    autocomplete_fields = ['instituicao_evento']
 class EventoDocumento(admin.TabularInline):
     model = evento_documento
     extra = 0
+    autocomplete_fields = ['tipo_documento_evento']
 class EventoComunidade(admin.TabularInline):
     model = evento_comunidade
     extra = 0
+    autocomplete_fields = ['comunidade']
 class EventoAtividadePadrao(admin.TabularInline):
     model = evento_atividade_padrao
     extra = 0
+    autocomplete_fields = ['atividade_padrao']
 class EventoAtividade(admin.TabularInline):
     model = evento_atividade
     extra = 0
+    autocomplete_fields = ['atividade']
 class EventoFuncionario(admin.TabularInline):
     model = funcionario_camf_evento
     extra = 0
+    autocomplete_fields = ['funcionario_camf']
 class EventoOcorrencia(admin.TabularInline):
     model = evento_ocorrencia
     extra = 0
-class EventoAdmin(admin.ModelAdmin):
+    autocomplete_fields = ['tipo_ocorrencia_evento']
+class EventoAdmin(BaseAdmin):
     date_hierarchy = 'dt_inicio'
     search_fields = ['descricao', 'local']
     list_per_page = 15
     list_editable = ['indica_camf', 'indica_cancelado']
     list_filter = [('dt_inicio', ProximosDias), ('indica_cancelado', BooleanFieldListFilter), ('indica_camf', BooleanFieldListFilter), ('instituicao_evento', RelatedDropdownFilter), ('evento_instituicao__instituicao_evento', RelatedDropdownFilter), ('funcionario_camf_evento__funcionario_camf', RelatedDropdownFilter), ('tipo_evento', RelatedDropdownFilter), ('classificacao_evento', RelatedDropdownFilter), ('evento_comunidade__comunidade', RelatedDropdownFilter)]
     list_display = ('inicio', 'fim', 'descricao', 'local', 'exportar_pdf', 'indica_camf', 'indica_cancelado', 'tipo_evento', 'classificacao_evento')
+    autocomplete_fields = ['instituicao_evento', 'tipo_evento', 'classificacao_evento']
     inlines = [EventoInstituicao, EventoDocumento, EventoComunidade, EventoFuncionario, EventoAtividadePadrao, EventoAtividade, EventoOcorrencia]
 
     def inicio(self, obj):
         dias = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
         return f'{obj.dt_inicio.strftime("%d-%m-%y %H:%M")} ({dias[obj.dt_inicio.weekday()]} - semana {obj.dt_inicio.strftime("%U")})'
+    inicio.short_description = 'Início'
     def fim(self, obj):
         dias = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
         return f'{obj.dt_fim.strftime("%d-%m-%y %H:%M")} ({dias[obj.dt_fim.weekday()]} - semana {obj.dt_fim.strftime("%U")})'
+    fim.short_description = 'Fim'
 
     def get_urls(self):
         urls = super().get_urls()
@@ -171,25 +206,98 @@ class EventoAdmin(admin.ModelAdmin):
 
 admin.site.register(evento, EventoAdmin)
 
+class EventoDocumentoAdmin(BaseAdmin):
+    list_display = ('evento', 'tipo_documento_evento', 'dt_documento', 'descricao')
+    list_filter = [('tipo_documento_evento', RelatedDropdownFilter)]
+    search_fields = ['descricao', 'evento__descricao']
+    date_hierarchy = 'dt_documento'
+    autocomplete_fields = ['evento', 'tipo_documento_evento']
+admin.site.register(evento_documento, EventoDocumentoAdmin)
 
-class GrupoSocialClassificacao(admin.TabularInline):
-    model = grupo_social_classificacao_grupo_social
-    extra = 0
-class GrupoSocialComunidade(admin.TabularInline):
-    model = grupo_social_comunidade
-    extra = 0
-class GrupoSocialAdmin(admin.ModelAdmin):
-    list_per_page = 20
-    list_filter = [('grupo_social_comunidade__comunidade', RelatedDropdownFilter)]
-    #list_display = ('folha_id', 'competencia', 'tipo_folha', 'dt_pagamento', 'valor_bruto')
-    inlines = [GrupoSocialClassificacao, GrupoSocialComunidade]
-admin.site.register(grupo_social, GrupoSocialAdmin)
+class EventoAtividadeAdmin(BaseAdmin):
+    list_display = ('evento', 'atividade')
+    list_filter = [('atividade__plano', RelatedDropdownFilter)]
+    autocomplete_fields = ['evento', 'atividade']
+admin.site.register(evento_atividade, EventoAtividadeAdmin)
 
+class EventoAtividadePadraoAdmin(BaseAdmin):
+    list_display = ('evento', 'atividade_padrao')
+    autocomplete_fields = ['evento', 'atividade_padrao']
+admin.site.register(evento_atividade_padrao, EventoAtividadePadraoAdmin)
 
-class RelatorioCamf(admin.ModelAdmin):
+class EventoComunidadeAdmin(BaseAdmin):
+    list_display = ('evento', 'comunidade', 'num_pessoas')
+    list_filter = [('comunidade', RelatedDropdownFilter)]
+    autocomplete_fields = ['evento', 'comunidade']
+admin.site.register(evento_comunidade, EventoComunidadeAdmin)
+
+class EventoInstituicaoAdmin(BaseAdmin):
+    list_display = ('evento', 'instituicao_evento', 'num_pessoas')
+    list_filter = [('instituicao_evento', RelatedDropdownFilter)]
+    autocomplete_fields = ['evento', 'instituicao_evento']
+admin.site.register(evento_instituicao, EventoInstituicaoAdmin)
+
+class EventoOcorrenciaAdmin(BaseAdmin):
+    list_display = ('evento', 'tipo_ocorrencia_evento', 'dt_ocorrencia', 'descricao')
+    list_filter = [('tipo_ocorrencia_evento', RelatedDropdownFilter)]
+    date_hierarchy = 'dt_ocorrencia'
+    autocomplete_fields = ['evento', 'tipo_ocorrencia_evento']
+admin.site.register(evento_ocorrencia, EventoOcorrenciaAdmin)
+
+class FuncionarioCamfEventoAdmin(BaseAdmin):
+    list_display = ('funcionario_camf', 'evento', 'indica_hospedagem', 'indica_transporte', 'num_diarias')
+    list_filter = [('funcionario_camf', RelatedDropdownFilter), ('indica_hospedagem', BooleanFieldListFilter), ('indica_transporte', BooleanFieldListFilter)]
+    search_fields = ['funcionario_camf__nome', 'evento__descricao']
+    autocomplete_fields = ['funcionario_camf', 'evento']
+admin.site.register(funcionario_camf_evento, FuncionarioCamfEventoAdmin)
+
+class FuncionarioEventoDocumentoAdmin(BaseAdmin):
+    list_display = ('funcionario_camf_evento', 'tipo_documento_evento', 'dt_documento', 'descricao')
+    list_filter = [('tipo_documento_evento', RelatedDropdownFilter)]
+    date_hierarchy = 'dt_documento'
+    autocomplete_fields = ['funcionario_camf_evento', 'tipo_documento_evento']
+admin.site.register(funcionario_evento_documento, FuncionarioEventoDocumentoAdmin)
+
+######################################
+# Avaliações
+
+class AtividadeAvaliacaoAdmin(BaseAdmin):
+    list_display = ('atividade', 'dt_avaliacao', 'avaliacao_objetivo', 'avaliacao_cronograma', 'avaliacao_orcamento')
+    list_filter = [('avaliacao_objetivo', DropdownFilter), ('avaliacao_cronograma', DropdownFilter), ('avaliacao_orcamento', DropdownFilter)]
+    search_fields = ['atividade__descricao']
+    date_hierarchy = 'dt_avaliacao'
+    autocomplete_fields = ['atividade']
+admin.site.register(atividade_avaliacao, AtividadeAvaliacaoAdmin)
+
+class PlanoAvaliacaoAdmin(BaseAdmin):
+    list_display = ('plano', 'dt_avaliacao')
+    list_filter = [('plano', RelatedDropdownFilter)]
+    date_hierarchy = 'dt_avaliacao'
+    autocomplete_fields = ['plano']
+admin.site.register(plano_avaliacao, PlanoAvaliacaoAdmin)
+
+class AvaliacaoDesempenhoAtiAdmin(BaseAdmin):
+    list_display = ('plano', 'dt_fim_trimestre', 'nota', 'perc_desconto_repasse')
+    list_filter = [('plano', RelatedDropdownFilter), ('plano__instituicao', RelatedDropdownFilter)]
+    date_hierarchy = 'dt_fim_trimestre'
+    autocomplete_fields = ['plano']
+admin.site.register(avaliacao_desempenho_ati, AvaliacaoDesempenhoAtiAdmin)
+
+######################################
+# Objetivos e relatórios CAMF
+
+class ObjetivoCamfAdmin(BaseAdmin):
+    list_display = ('numero', 'nome')
+    search_fields = ['nome', 'descricao']
+    ordering = ['numero']
+admin.site.register(objetivo_camf, ObjetivoCamfAdmin)
+
+class RelatorioCamf(BaseAdmin):
+    list_display = ('dt_relatorio', 'objetivo_camf', 'funcionario_camf')
     list_filter = [('funcionario_camf', RelatedDropdownFilter), ('objetivo_camf', RelatedDropdownFilter)]
     readonly_fields = ['funcionario_camf', 'objetivo_camf', 'dt_relatorio']
     date_hierarchy = 'dt_relatorio'
+    autocomplete_fields = ['objetivo_camf', 'funcionario_camf']
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
@@ -200,13 +308,6 @@ class RelatorioCamf(admin.ModelAdmin):
             queryset = queryset.filter(funcionario_camf__in=lista_funcionarios)
         return queryset
 admin.site.register(objetivo_camf_relatorio, RelatorioCamf)
-
-class ComunidadeAdmin(admin.ModelAdmin):
-    search_fields = ['nome', 'municipio', 'distrito']
-    list_filter = [('plano', RelatedDropdownFilter), ('municipio', DropdownFilter), ('indica_rural', BooleanFieldListFilter)]
-    list_display = ('plano', 'nome', 'indica_rural', 'total_atingidos', 'latitude', 'longitude')
-admin.site.register(comunidade, ComunidadeAdmin)
-
 
 # view_relatorio_camf e view_evento_camf não foram portadas pra esse projeto — ver nota em
 # camf/models.py.

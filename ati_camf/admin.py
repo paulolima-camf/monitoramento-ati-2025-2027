@@ -4,7 +4,6 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
 from django_admin_listfilter_dropdown.filters import DropdownFilter, ChoiceDropdownFilter, RelatedDropdownFilter
-from django_admin_inline_paginator.admin import TabularInlinePaginated
 
 from django.db.models import Sum, Count
 from .models import *
@@ -41,16 +40,26 @@ class ProximosDias(DateFieldListFilter):
             self.lookup_kwarg_until: str(vinte_um_dias),
         }))
 
-admin.site.site_header = 'Monitoramento de ATIs'
+# Identidade visual do admin — nome da CAMF aparece no topo de toda página.
+admin.site.site_header = 'CAMF — Monitoramento das ATIs'
+admin.site.site_title = 'CAMF Monitoramento'
+admin.site.index_title = 'Painel administrativo — ciclo 2025-2027'
+
+
+class BaseAdmin(admin.ModelAdmin):
+    """Base comum — paginação confortável pra tabelas maiores."""
+    list_per_page = 40
+
 
 from django.contrib.admin.models import LogEntry
 
-class LogEntryAdmin(admin.ModelAdmin):
+class LogEntryAdmin(BaseAdmin):
     search_fields = ('object_repr',)
     list_filter = ('action_time', 'content_type', 'user')
     list_display = ('action_time', 'user', 'content_type', 'tipo', 'object_repr')
     fields = ('action_time', 'user', 'content_type', 'object_id', 'object_repr', 'action_flag', 'change_message', )
     readonly_fields = ('action_time', 'user', 'content_type', 'object_id', 'object_repr', 'action_flag', 'tipo', 'change_message', )
+    date_hierarchy = 'action_time'
     def tipo(self, obj):
         if obj.is_addition():
             return u"Adicionado"
@@ -58,29 +67,170 @@ class LogEntryAdmin(admin.ModelAdmin):
             return u"Modificado"
         elif obj.is_deletion():
             return u"Deletado"
+    tipo.short_description = 'Ação'
+    def has_add_permission(self, request):
+        return False
 admin.site.register(LogEntry, LogEntryAdmin)
 
-admin.site.register(atividade_padrao)
-admin.site.register(cargo_padrao)
-admin.site.register(categoria_atividade)
-admin.site.register(cbo)
-admin.site.register(classificacao_atividade)
-admin.site.register(classificacao_evento)
-admin.site.register(classificacao_rh)
-admin.site.register(tipo_ocorrencia_evento)
-admin.site.register(funcionario_camf)
-admin.site.register(indicador_padrao)
-admin.site.register(instituicao)
-admin.site.register(instituicao_evento)
-admin.site.register(regiao)
-admin.site.register(instituicao_regiao)
-admin.site.register(plano)
-admin.site.register(plano_parcela)
-admin.site.register(produto_padrao)
-admin.site.register(rubrica_padrao)
-admin.site.register(situacao_atividade)
-admin.site.register(tipo_demissao)
-admin.site.register(tipo_documento_conta_bancaria)
-admin.site.register(tipo_documento_evento)
-admin.site.register(tipo_evento)
+######################################
+# Instituições e regiões
 
+class InstituicaoRegiaoInline(admin.TabularInline):
+    model = instituicao_regiao
+    extra = 0
+    autocomplete_fields = ['regiao']
+
+class PlanoInline(admin.TabularInline):
+    model = plano
+    extra = 0
+    fields = ['nome', 'tipo_plano', 'valor_contratado']
+    show_change_link = True
+
+class InstituicaoAdmin(BaseAdmin):
+    list_display = ('nome', 'tipo', 'perc_inss_terceiros')
+    list_filter = [('tipo', DropdownFilter)]
+    search_fields = ['nome']
+    inlines = [InstituicaoRegiaoInline, PlanoInline]
+admin.site.register(instituicao, InstituicaoAdmin)
+
+class RegiaoAdmin(BaseAdmin):
+    list_display = ('codigo', 'nome')
+    search_fields = ['codigo', 'nome']
+admin.site.register(regiao, RegiaoAdmin)
+
+class InstituicaoRegiaoAdmin(BaseAdmin):
+    list_display = ('instituicao', 'regiao', 'dt_inicio', 'dt_fim')
+    list_filter = [('instituicao', RelatedDropdownFilter), ('regiao', RelatedDropdownFilter)]
+    date_hierarchy = 'dt_inicio'
+    autocomplete_fields = ['instituicao', 'regiao']
+admin.site.register(instituicao_regiao, InstituicaoRegiaoAdmin)
+
+######################################
+# Planos
+
+class PlanoParcelaInline(admin.TabularInline):
+    model = plano_parcela
+    extra = 0
+    fields = ['nome', 'ano', 'mes', 'valor_parcela', 'valor_excedente', 'valor_reserva', 'outro_valor']
+
+class PlanoAdmin(BaseAdmin):
+    list_display = ('instituicao', 'nome', 'tipo_plano', 'valor_contratado')
+    list_filter = [('instituicao', RelatedDropdownFilter), ('tipo_plano', DropdownFilter)]
+    search_fields = ['nome', 'instituicao__nome']
+    autocomplete_fields = ['instituicao']
+    inlines = [PlanoParcelaInline]
+admin.site.register(plano, PlanoAdmin)
+
+class PlanoParcelaAdmin(BaseAdmin):
+    list_display = ('plano', 'nome', 'ano', 'mes', 'valor_parcela', 'valor_excedente', 'valor_reserva')
+    list_filter = [('plano', RelatedDropdownFilter), ('ano', DropdownFilter), ('mes', DropdownFilter)]
+    autocomplete_fields = ['plano']
+    ordering = ['plano', 'ano', 'mes']
+admin.site.register(plano_parcela, PlanoParcelaAdmin)
+
+######################################
+# Catálogo — rubricas, atividades padrão, RH
+
+class RubricaPadraoAdmin(BaseAdmin):
+    list_display = ('nome', 'tipo')
+    list_filter = [('tipo', DropdownFilter)]
+    search_fields = ['nome']
+admin.site.register(rubrica_padrao, RubricaPadraoAdmin)
+
+class AtividadePadraoAdmin(BaseAdmin):
+    list_display = ('nome',)
+    search_fields = ['nome']
+admin.site.register(atividade_padrao, AtividadePadraoAdmin)
+
+class CargoPadraoAdmin(BaseAdmin):
+    list_display = ('nome',)
+    search_fields = ['nome']
+admin.site.register(cargo_padrao, CargoPadraoAdmin)
+
+class CboAdmin(BaseAdmin):
+    list_display = ('cbo', 'nome')
+    search_fields = ['cbo', 'nome']
+    ordering = ['cbo']
+admin.site.register(cbo, CboAdmin)
+
+class ClassificacaoRhAdmin(BaseAdmin):
+    list_display = ('nome',)
+    search_fields = ['nome']
+admin.site.register(classificacao_rh, ClassificacaoRhAdmin)
+
+class CategoriaAtividadeAdmin(BaseAdmin):
+    list_display = ('classificacao', 'nome', 'descricao')
+    list_filter = [('classificacao', DropdownFilter)]
+    search_fields = ['nome', 'descricao']
+admin.site.register(categoria_atividade, CategoriaAtividadeAdmin)
+
+class ClassificacaoAtividadeAdmin(BaseAdmin):
+    list_display = ('nome',)
+    search_fields = ['nome']
+admin.site.register(classificacao_atividade, ClassificacaoAtividadeAdmin)
+
+class SituacaoAtividadeAdmin(BaseAdmin):
+    list_display = ('nome',)
+    search_fields = ['nome']
+admin.site.register(situacao_atividade, SituacaoAtividadeAdmin)
+
+class ProdutoPadraoAdmin(BaseAdmin):
+    list_display = ('nome', 'indica_organizacao_social', 'indica_reconhecimento')
+    list_filter = [('indica_organizacao_social', BooleanFieldListFilter), ('indica_reconhecimento', BooleanFieldListFilter)]
+    search_fields = ['nome', 'descricao']
+admin.site.register(produto_padrao, ProdutoPadraoAdmin)
+
+class IndicadorPadraoAdmin(BaseAdmin):
+    list_display = ('nome', 'classificacao_indicador')
+    list_filter = [('classificacao_indicador', DropdownFilter)]
+    search_fields = ['nome', 'descricao']
+admin.site.register(indicador_padrao, IndicadorPadraoAdmin)
+
+class TipoDemissaoAdmin(BaseAdmin):
+    list_display = ('nome',)
+    search_fields = ['nome']
+admin.site.register(tipo_demissao, TipoDemissaoAdmin)
+
+class TipoDocumentoContaBancariaAdmin(BaseAdmin):
+    list_display = ('nome', 'nome_diretorio')
+    search_fields = ['nome']
+admin.site.register(tipo_documento_conta_bancaria, TipoDocumentoContaBancariaAdmin)
+
+######################################
+# Catálogo — eventos
+
+class TipoEventoAdmin(BaseAdmin):
+    list_display = ('nome',)
+    search_fields = ['nome']
+admin.site.register(tipo_evento, TipoEventoAdmin)
+
+class ClassificacaoEventoAdmin(BaseAdmin):
+    list_display = ('nome',)
+    search_fields = ['nome']
+admin.site.register(classificacao_evento, ClassificacaoEventoAdmin)
+
+class TipoOcorrenciaEventoAdmin(BaseAdmin):
+    list_display = ('nome',)
+    search_fields = ['nome']
+admin.site.register(tipo_ocorrencia_evento, TipoOcorrenciaEventoAdmin)
+
+class InstituicaoEventoAdmin(BaseAdmin):
+    list_display = ('nome',)
+    search_fields = ['nome']
+admin.site.register(instituicao_evento, InstituicaoEventoAdmin)
+
+class TipoDocumentoEventoAdmin(BaseAdmin):
+    list_display = ('nome', 'nome_diretorio')
+    search_fields = ['nome']
+admin.site.register(tipo_documento_evento, TipoDocumentoEventoAdmin)
+
+class ClassificacaoGrupoSocialAdmin(BaseAdmin):
+    list_display = ('nome',)
+    search_fields = ['nome']
+admin.site.register(classificacao_grupo_social, ClassificacaoGrupoSocialAdmin)
+
+class FuncionarioCamfAdmin(BaseAdmin):
+    list_display = ('nome', 'usuario')
+    search_fields = ['nome']
+    autocomplete_fields = ['usuario']
+admin.site.register(funcionario_camf, FuncionarioCamfAdmin)
