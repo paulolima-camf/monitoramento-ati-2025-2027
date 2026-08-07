@@ -238,22 +238,35 @@ produção, sempre.
       sucesso no banco local.
 - [x] **5.** Testar localmente: `manage.py check` limpo, `runserver` sobe, `/admin/login/`
       responde 200, todos os 67 models aparecem registrados no admin. **Concluído 2026-08-06.**
-- [x] **6a.** Criar superusuário local (`Camf`, via script direto no ORM pra não expor senha em
+- [x] **6.** Criar superusuário local (`Camf`, via script direto no ORM pra não expor senha em
       comando de terminal). **Concluído 2026-08-06.**
-- [ ] **6b.** Cadastrar um registro de teste em cada tabela nova pelo admin (`meta`,
-      `rateio_planejado`, `regiao`, `instituicao_regiao`, `avaliacao_desempenho_ati`), conferir
-      relacionamentos funcionando na prática.
-- [ ] **7.** Refinar `admin.py`: `list_display`/filtros/busca nos models novos (hoje só
-      `admin.site.register(model)` genérico) — requisito transversal ("admin usável por gente
-      não-técnica desde já").
+- [ ] **7.** Testar cadastro manual e refinar admin — despriorizado, movido pro fim da lista
+      (depois do passo 10/11); não bloqueia o próximo passo real.
 - [x] **8.** Repositório GitHub criado pelo usuário
       (`https://github.com/paulolima-camf/monitoramento-ati-2025-2027`) — remote adicionado e
       primeiro commit (`a28353a`) enviado com sucesso pra `main`. **Concluído 2026-08-06.**
+- [x] **9.** Validar com scripts SQL reais de uma ATI (Guaicuy) — 8 de 12 scripts (4 de 6
+      tabelas: `fornecedor`, `funcionario`, `funcionario_cargo`, `funcionario_pagamento`)
+      rodaram sem edição além do nome do banco. Achado crítico corrigido (`db_default` em 66
+      campos). **Concluído 2026-08-07.** Detalhe completo na Decisão 4 abaixo.
+- [ ] 🎯 **10. PRÓXIMO PASSO**: fazer a parte financeira/timesheet (`lancamento`/`timesheet`)
+      funcionar de ponta a ponta contra `atividade`/`conta_bancaria` do **ciclo 2025-2027** (não
+      do ciclo antigo, que foi o que bloqueou esses 2 scripts). Usar o exemplo do `seed_demo`
+      (Guaicuy, Anexo I.1) como base; montar um script de exemplo seguindo o mesmo formato real
+      que a ATI usa hoje, apontando pra IDs do ciclo novo. Ver Decisão 4 pro detalhe.
+- [ ] 🎯 **11. Validar com Josi e Carlos** — quando o passo 10 estiver pronto, mostrar o protótipo
+      completo (schema + scripts reais rodando + parte financeira/timesheet) pra eles validarem
+      antes de qualquer coisa em direção à produção. **Este é o próximo marco combinado com o
+      usuário (2026-08-07)** — não pular pra produção sem essa validação.
+- [ ] Cadastrar um registro de teste em cada tabela nova pelo admin (`meta`, `rateio_planejado`,
+      `regiao`, `instituicao_regiao`, `avaliacao_desempenho_ati`) — pendente, baixa prioridade
+      frente ao passo 10/11.
+- [ ] Refinar `admin.py`: `list_display`/filtros/busca nos models novos (hoje só
+      `admin.site.register(model)` genérico) — pendente, baixa prioridade frente ao passo 10/11.
 
 **— A partir daqui, envolve produção. —**
 
-- [ ] 🛑 **9.** Validar com o usuário (protótipo) — **não prosseguir sem confirmação explícita.**
-- [ ] 🛑 **10.** Replicar em produção (criar o banco na VM, rodar as mesmas migrations lá, decidir
+- [ ] 🛑 **12.** Replicar em produção (criar o banco na VM, rodar as mesmas migrations lá, decidir
       forma de deploy — mesma VM/path novo/gunicorn separado, ainda não decidido — e trocar a
       conexão da Josi/financeiro no DBeaver pro banco novo) — **NUNCA fazer isso sem o usuário
       confirmar diretamente nesta conversa**, mesmo que os passos anteriores pareçam prontos.

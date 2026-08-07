@@ -251,55 +251,56 @@ pro tipo de plano; nenhum booleano paralelo foi portado.
 
 ## Estado da implementação (atualizado a cada sessão)
 
-- [x] Projeto Django scaffolded (`manage.py`, `ati/settings.py`, `.env`, `.gitignore`, `venv`).
-- [x] `models.py` escrito para os 4 apps (`ati_camf`, `ati_orc`, `ati_acomp`, `camf`), com corte
-      de cruft + campos novos da Fase 1 (ver "Apps e responsabilidades" acima).
-- [x] `admin.py` adaptado pros 4 apps (registro de todos os models, inclusive os novos; sem
-      customização de `list_display`/filtros pros models novos ainda — próxima melhoria).
-- [x] `makemigrations` + `migrate` rodados com sucesso no banco local `monitoramento_ati_2025_2027`
-      (2026-08-06) — uma migration `0001_initial` limpa por app, sem bugs de dependência.
-- [x] Smoke test local: `manage.py check` limpo, `runserver` sobe, `/admin/login/` responde 200,
-      todos os models aparecem registrados no admin (24+14+11+18 = 67 models).
-- [x] Superusuário local criado (`Camf`) via script Python direto no ORM (não via
-      `createsuperuser` interativo) — feito assim de propósito pra não deixar a senha em texto
-      puro num comando de terminal (mesma prática de segurança já usada no repo de referência).
-      Script temporário apagado logo depois de rodar.
-- [x] `gh` (GitHub CLI) instalado via `winget` (2026-08-06, v2.97.0) — falta autenticar
-      (`gh auth login`, interativo, deve ser feito pelo usuário) antes de usar comandos `gh` que
-      dependem de autenticação.
-- [ ] Testar cadastro manual em pelo menos uma tabela nova por app pelo admin (`meta`,
-      `rateio_planejado`, `regiao`, `instituicao_regiao`, `avaliacao_desempenho_ati`), conferindo
-      relacionamentos na prática.
-- [ ] Refinar `list_display`/filtros/busca nos models novos — ainda usando registro genérico
-      (`admin.site.register(model)`, sem `ModelAdmin` customizado).
-- [x] Repositório GitHub criado pelo usuário
-      (`https://github.com/paulolima-camf/monitoramento-ati-2025-2027`, privado). `git init` +
-      `.gitignore` revisado + primeiro commit (`a28353a`) enviados pra `main` com sucesso.
-      **Concluído 2026-08-06.**
-- [ ] 🛑 Validar protótipo com o usuário — **não prosseguir sem confirmação explícita**.
-- [ ] 🛑 Replicar em produção — **nunca sem confirmação explícita do usuário na conversa**, mesmo
-      que os passos acima estejam todos concluídos. Produção é dado real de uma fiscalização em
-      andamento.
+### Concluído
 
-- [x] Seed de demonstração criado (`python manage.py seed_demo`) — catálogo com valores reais
-      conferidos em produção + exemplo completo do Instituto Guaicuy (R4/R5), cobrindo todas as
-      adições da Fase 1. Idempotente. **Concluído 2026-08-07.**
-- [x] `apresentacao.md` escrito — material de apoio pra explicar o sistema/mudanças a
-      superiores, com roteiro de demonstração no admin. **Concluído 2026-08-07.**
-- [x] **Testado com scripts SQL reais de uma ATI (Guaicuy)** — usuário subiu um lote real de 12
-      scripts (2 remessas, set/2025). 8 deles (`fornecedor`, `funcionario`, `funcionario_cargo`,
-      `funcionario_pagamento`) rodaram com sucesso contra o banco novo sem editar nada além do
-      nome do banco no cabeçalho. **Concluído 2026-08-07.** Detalhe completo em `demandas.md`,
-      Decisão 4 — inclui 2 achados importantes (fields `default=` do Django não geram `DEFAULT`
-      real na coluna, corrigido com `db_default=` em 66 campos; cada ATI usa uma faixa de ID
-      própria, ex. Guaicuy = 4.000.000-4.999.999).
-- [ ] `timesheet`/`lancamento` ainda não testados — dependem de `atividade`/`conta_bancaria` do
-      ciclo 2023-2025 (anterior), que não trouxemos pro banco novo de propósito. Ver `demandas.md`.
-- [ ] Considerar conversar com a ATI (Guaicuy) sobre eventuais ajustes no formato do script —
-      usuário sinalizou abertura, mas não é urgente (formato atual já é quase 100% compatível).
+- [x] Projeto Django scaffolded, `models.py`/`admin.py` dos 4 apps com corte de cruft + campos
+      novos da Fase 1, migrations rodadas do zero sem bugs de dependência.
+- [x] Smoke test local (`check`/`runserver`/admin) e superusuário (`Camf`) funcionando.
+- [x] Repositório GitHub criado (`github.com/paulolima-camf/monitoramento-ati-2025-2027`,
+      privado), código versionado, histórico de commits documentando cada decisão.
+- [x] Seed de demonstração (`python manage.py seed_demo`) — catálogo com valores reais de
+      produção + exemplo completo do Instituto Guaicuy (R4/R5), cobrindo todas as adições da
+      Fase 1. Idempotente.
+- [x] `apresentacao.md` escrito — material de apoio pra explicar o sistema/mudanças a superiores.
+- [x] **Validado com scripts SQL reais de uma ATI (Guaicuy)** — usuário subiu um lote real de 12
+      scripts (2 remessas, set/2025, formato que a própria ATI já usa hoje contra produção). 8 de
+      12 (`fornecedor`, `funcionario`, `funcionario_cargo`, `funcionario_pagamento`) rodaram com
+      sucesso contra o banco novo **sem editar nada além do nome do banco** no cabeçalho.
+      **Concluído 2026-08-07.**
+- [x] **Achado crítico corrigido**: `default=` do Django não gerava `DEFAULT` real na coluna
+      MySQL — quebraria silenciosamente qualquer script real de ATI que omitisse uma coluna com
+      valor padrão (comportamento comum). Corrigido com `db_default=` (Django 5.1+) em 66 campos,
+      nos 4 apps (migrations `0002_*`). Confirmado corrigido re-rodando o script que tinha
+      falhado.
+- [x] **Achado**: cada ATI usa uma faixa de ID própria nos scripts que manda (não é
+      auto-increment comum) — Guaicuy usa 4.000.000-4.999.999, espalhado por várias tabelas.
+      Importa pra qualquer trabalho futuro de importação/tradução de script.
+- [x] Ao trazer dado real de produção pro banco de dev, usar só uma **amostra pequena** (não a
+      tabela inteira) — preferência confirmada do usuário, registrada na memória também.
 
-Ver `demandas.md` (checklist "Fase 1", seção final, e Decisão 4) para o detalhe passo a passo e
-o log de decisões completo por trás de cada escolha de schema acima.
+### 🎯 Próximo passo: parte financeira/timesheet do ciclo 2025-2027
+
+`timesheet` e `lancamento` são as únicas 2 das 6 tabelas testadas que **ainda não rodam** — não
+por incompatibilidade de schema (o `db_default` já foi corrigido pra elas também), mas porque os
+12 scripts reais que temos referenciam `atividade_id`/`conta_bancaria_id` do **ciclo anterior**
+(2023-2025), que decidimos não trazer pro banco novo. Como nenhuma ATI ainda cadastrou atividade
+formalmente sob o ciclo 2025-2027 em produção, não existe (ainda) um script real equivalente pro
+ciclo atual — a validação dessas duas tabelas precisa ser construída, não só testada com dado que
+já existe.
+
+**Objetivo concreto**: provar que `timesheet` e `lancamento` funcionam de ponta a ponta contra
+`atividade`/`conta_bancaria` do **ciclo 2025-2027** (não do ciclo antigo) — usando como base o
+exemplo já criado no `seed_demo` (Guaicuy, plano Anexo I.1, atividade "Reunião mensal do
+Conselho Regional R4"), e montando um script de exemplo que siga exatamente o mesmo formato que
+os scripts reais do Guaicuy usam hoje (mesmo padrão de `INSERT`/`DELETE+INSERT`/faixa de ID),
+só que apontando pra IDs do ciclo novo em vez do antigo.
+
+**Objetivo de prazo**: quando essa parte estiver pronta e validada localmente, **mostrar pra
+Josi e pro Carlos** pra eles validarem antes de qualquer passo em direção à produção. Essa
+validação com os dois é o próximo marco do projeto — não prosseguir pra produção sem ela.
+
+Ver `demandas.md` (checklist "Fase 1" e Decisão 4) para o passo a passo completo e o log de
+decisões por trás de cada escolha de schema.
 
 ## Como trabalhar neste projeto
 
