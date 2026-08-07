@@ -1,0 +1,161 @@
+# Perguntas pra reunião com Josi e Carlos — validação do banco novo
+
+Guia pra te ajudar a conduzir a reunião. Dividido por quem provavelmente sabe responder (Josi =
+regras de negócio/plano de trabalho; Carlos = processo operacional/scripts) — mas não precisa
+seguir à risca, pergunta pra quem estiver lá. Anota a resposta no campo **Resposta** de cada uma;
+depois eu incorporo tudo em `CLAUDE.md`/`demandas.md`.
+
+**Sugestão de ordem**: comece pelas perguntas do Carlos (ele sai dia 17, são as mais urgentes de
+capturar antes que ele vá embora) e só depois vá pras da Josi (menos urgentes, mas importantes
+pra validar se o schema faz sentido).
+
+---
+
+## Pro Carlos (prioridade — ele sai dia 17)
+
+### C1. Como você decide a faixa de ID de cada ATI?
+
+**Contexto**: reparamos que os scripts do Guaicuy usam IDs na faixa 4.000.000-4.999.999,
+espalhados por várias tabelas (funcionário, atividade, fornecedor, lançamento). Isso parece uma
+convenção deliberada, não acidente.
+
+**Pergunta simplificada**: Existe uma tabela/planilha em algum lugar com a faixa de ID de cada
+ATI (Guaicuy = 4M, NACAB = ?, Aedas = ?...)? Como você decide a próxima faixa livre quando uma
+ATI nova entra (ex.: IBGP, ADAI)? Isso precisa continuar existindo do jeito que é, ou dá pra
+simplificar (ex.: deixar o banco gerar o ID sozinho, e a ATI só referenciar por outro campo)?
+
+**Por que isso importa pro banco novo**: se esse controle só existe na sua cabeça, preciso
+capturar antes de você sair — senão ninguém mais sabe qual faixa é livre pra próxima ATI.
+
+**Status**: Pendente.
+
+**Resposta**:
+
+### C2. Que outras tabelas/scripts você recebe regularmente, além das 6 que testamos?
+
+**Contexto**: testamos `fornecedor`, `funcionário`, `funcionário_cargo`, `funcionário_pagamento`,
+`timesheet`, `lançamento` — vieram de um lote que o Guaicuy mandou. Mas o banco tem dezenas de
+outras tabelas (orçamento, atividade, conta bancária, indicador, produto...).
+
+**Pergunta simplificada**: Dessas outras tabelas, quais as ATIs realmente mandam script pra você
+rodar, com que frequência, e quais praticamente nunca usam? (isso ajuda a priorizar o que testar
+a seguir, em vez de eu adivinhar)
+
+**Status**: Pendente.
+
+**Resposta**:
+
+### C3. Alguma ATI já tem (ou está preparando) um script pro ciclo 2025-2027 — atividade, orçamento, conta bancária?
+
+**Contexto**: os scripts reais que testamos são do ciclo 2023-2025 (plano antigo). Simulamos um
+exemplo equivalente pro ciclo novo, mas seria muito melhor validar com um script real, se existir.
+
+**Pergunta simplificada**: Alguma ATI já mandou (ou sinalizou que vai mandar em breve) o primeiro
+script de atividade/orçamento já sob o Anexo I.1 ou Participação Informada do ciclo 2025-2027?
+
+**Status**: Pendente — se a resposta for sim, é o próximo teste real a fazer.
+
+### C4. Existe algum passo manual que você faz antes/depois de rodar o script, que não está no SQL?
+
+**Contexto**: queremos saber se "rodar o script" é literalmente só isso, ou se tem verificação
+manual, ajuste, comunicação com a ATI, etc. em volta.
+
+**Pergunta simplificada**: Quando um script chega, o que você faz antes de rodar (confere algo?
+pede ajuste pra ATI?) e depois de rodar (confirma no admin? avisa alguém?)? Tem algum checklist,
+mesmo informal?
+
+**Status**: Pendente — importante pra Fase 2 (telas de upload), não bloqueia validação de hoje.
+
+**Resposta**:
+
+---
+
+## Pra Josi
+
+### J1. O schema novo faz sentido pra você?
+
+**Contexto**: mudamos `tipo_plano` (Anexo I.1/Participação Informada/Processo) de booleano pra
+campo único, criamos `meta` com FK obrigatória em `atividade`, `rateio_planejado`, orçamento
+mensal, `finalidade` de conta bancária, `avaliacao_desempenho_ati`. Já é o que você via nos
+`/grill-me` anteriores, mas vale confirmar com a estrutura de verdade na tela.
+
+**Pergunta simplificada**: Olhando o admin com dado de exemplo (roteiro no `apresentacao.md`),
+alguma dessas tabelas/campos não bate com o que você esperava, ou falta algo óbvio?
+
+**Status**: Pendente.
+
+**Resposta**:
+
+### J2. As rubricas "Serviços Terceirizados" e "Despesas Intercorrentes" estão certas?
+
+**Contexto**: são as 2 rubricas que identificamos como faltando no catálogo original, criadas no
+banco novo. "Despesas Intercorrentes" — confirmamos que é o período de desmobilização/
+encerramento ("19º mês" informal). "Serviços Terceirizados" — só inferimos que é distinto de
+"Serviços" genérico, não confirmamos o uso exato.
+
+**Pergunta simplificada**: O nome e o uso pretendido dessas 2 rubricas estão certos? Falta mais
+alguma rubrica nova do ciclo 2025-2027 que ainda não pensamos?
+
+**Status**: Pendente.
+
+### J3. [Carregado do `reuniões/perguntas.md` do repo antigo] Rateio da NACAB — qual percentual usar?
+
+**Contexto**: NACAB tinha rateio aprovado 63%/20%/17% (Anexo I.1/Participação Informada/Processo)
+mas está praticando ~76%/24% sem autorização formal, segundo a CAMF — disputa em aberto, sem
+decisão das Instituições de Justiça ainda.
+
+**Pergunta simplificada**: Pro rateio da NACAB no banco novo, uso o percentual original aprovado
+ou o que estão praticando agora, já que a disputa não foi resolvida?
+
+**Status**: Pendente — não bloqueia o schema (comporta qualquer valor), mas precisa de resposta
+antes de cadastrar o dado real da NACAB.
+
+**Resposta**:
+
+### J4. [Carregado do repo antigo] "Plano do Processo" existe pras 4 ATIs, ou só pras 2 mais antigas?
+
+**Contexto**: confirmamos que NACAB e Guaicuy (vêm do Termo Aditivo 2023) têm um "Plano do
+Processo" à parte. Não confirmamos se IBGP e ADAI (Termo de Compromisso novo, 2026) também têm.
+
+**Pergunta simplificada**: IBGP e ADAI também têm "Plano do Processo", ou isso é só das ATIs mais
+antigas?
+
+**Status**: Pendente.
+
+**Resposta**:
+
+### J5. A fórmula de nota final tem uma divisão (÷2 ou ÷3) que não bate com o sistema do João?
+
+**Contexto**: [Carregado do repo antigo] no "Modelo de Avaliação e Orientações" (R3/4/5), os
+Quadros 7/8 parecem sugerir uma divisão adicional na fórmula que não aparece no sistema do João —
+pode ser erro de extração do PDF, não necessariamente erro real.
+
+**Pergunta simplificada**: No cálculo final da nota de uma meta, os pesos de prazo/qualidade/
+quantidade somam 100% direto, ou tem alguma divisão adicional?
+
+**Status**: Pendente — não bloqueia Fase 1 (é Fase 4, monitoramento de metas), mas boa
+oportunidade de perguntar já que ela estará na sala.
+
+**Resposta**:
+
+---
+
+## Pergunta pros dois juntos
+
+### G1. Esse resultado é suficiente pra vocês autorizarem seguir pro próximo passo (produção)?
+
+**Contexto**: é a pergunta mais importante da reunião. Tudo o mais é detalhe.
+
+**Pergunta simplificada**: Com o que viram hoje — schema novo, scripts reais rodando sem edição,
+exemplo do ciclo 2025-2027 funcionando — dá pra seguir pra criar o banco em produção e migrar a
+conexão de vocês pra lá, ou tem algo que precisa resolver antes?
+
+**Status**: Pendente — **esta resposta define o próximo passo real do projeto.**
+
+**Resposta**:
+
+---
+
+## Transcrição da reunião
+
+_(cole aqui a transcrição completa, se for gravar — pode colar bruta, sem formatar)_
