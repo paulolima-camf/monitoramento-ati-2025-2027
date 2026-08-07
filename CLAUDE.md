@@ -306,8 +306,15 @@ decisões por trás de cada escolha de schema.
 - [`demandas.md`](demandas.md) — escopo, ordem de construção (Fases 1-4) e o log completo de
   decisões de arquitetura (por que cada tabela/campo existe do jeito que existe). Checar antes
   de propor tabela/coluna nova — a decisão já pode ter sido tomada e registrada lá.
+- [`apresentacao.md`](apresentacao.md), [`perguntas.md`](perguntas.md), [`explicacao.md`](explicacao.md)
+  — trio de documentos de apoio pra reuniões com CAMF (superiores, Josi, Carlos). `apresentacao.md`
+  é o discurso pra apresentar o sistema; `perguntas.md` é o roteiro de perguntas pra descobrir o
+  que falta saber (prioriza o Carlos, que sai 17/08); `explicacao.md` é pro próprio usuário
+  entender o trabalho técnico em linguagem simples, não pra mostrar a terceiros. Atualizar os 3
+  conforme o projeto avança, não deixar ficarem desatualizados antes da próxima reunião.
 - Perguntas institucionais em aberto (que só o diretor do projeto pode responder) continuam em
-  `..\monitoramento-ati\reuniões\perguntas.md`, no repo de referência — não duplicadas aqui.
+  `..\monitoramento-ati\reuniões\perguntas.md`, no repo de referência — algumas foram carregadas
+  também pro `perguntas.md` deste projeto, específicas da reunião com Josi/Carlos.
 - Prioridade atual: deixar a **estrutura de banco** pronta pra virar o processo do Carlos
   (script SQL das ATIs → produção); refinar admin/UX vem depois.
 - **Nunca** rodar comando com senha em texto puro embutida (ver "Observações de segurança").
