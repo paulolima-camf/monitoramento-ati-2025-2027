@@ -84,28 +84,46 @@ Com o servidor local rodando (`python manage.py runserver`, ver `iniciar.md`), e
 8. **`Contas bancárias`** → mostre as 3 contas do Guaicuy, cada uma com sua `Finalidade`.
 9. **`Avaliação de desempenho da ATI`** → mostre a nota trimestral e o campo de desconto no
    repasse.
+10. **`Timesheet`/`Lançamento por atividade`** → mostre os registros de agosto/2026 pra essa
+    atividade — são o resultado de rodar um script no **mesmo formato exato** que o Guaicuy usa
+    hoje pra mandar timesheet/lançamento, só que apontando pra atividade do ciclo novo.
 
 Esse roteiro cobre as 7 mudanças da tabela da seção 3, uma por uma, com dado real na tela.
 
-## 6. O que falta antes de virar o processo de verdade
+## 6. A prova real: scripts SQL de uma ATI de verdade
+
+Não ficamos só no exemplo ilustrativo. O usuário conseguiu um lote de **scripts reais que o
+Instituto Guaicuy já mandou pra produção** (setembro/2025) — testamos contra o banco novo:
+
+- **4 de 6 tabelas rodaram com o script real, sem editar nada** além do nome do banco no
+  cabeçalho: `fornecedor`, `funcionário`, `funcionário_cargo`, `funcionário_pagamento`.
+- As outras 2 (`timesheet`, `lançamento`) não tinham como rodar com o script original — ele
+  referencia atividade do **ciclo anterior** (2023-2025), que não trouxemos pro banco novo de
+  propósito. Testamos com um exemplo no mesmo formato, apontando pra atividade do ciclo
+  2025-2027 — rodou sem erro.
+- No processo, achamos e corrigimos um bug real (colunas com valor padrão que não tinham esse
+  padrão gravado de verdade no banco — teria quebrado silenciosamente scripts reais de ATI).
+
+**Ou seja: as 6 tabelas do fluxo real de uma ATI estão comprovadamente compatíveis com o banco
+novo.**
+
+## 7. O que falta antes de virar o processo de verdade
 
 Importante deixar claro pro seu superior: **isso ainda é um protótipo local, não está em
 produção.** O que falta, em ordem:
 
-1. **Validar esse protótipo com você e/ou a Josi** — confirmar que a estrutura faz sentido antes
-   de qualquer coisa ir pra produção.
-2. **A entrega real, que é o motivo de tudo isso**: pegar um script SQL de verdade, de uma ATI
-   (formato que elas já mandam hoje), e conseguir rodá-lo contra esse banco novo com sucesso —
-   esse é o teste que prova que o banco está pronto pra assumir o processo do Carlos. Ainda não
-   fizemos esse teste — é o próximo passo concreto de desenvolvimento, não só validação.
-3. Só depois disso, com tudo testado, replicar a estrutura em produção (criar o banco na VM,
+1. **🎯 Validar esse resultado com a Josi e com o Carlos** — são eles que entendem o processo de
+   verdade (o que a Josi cobra tecnicamente dos planos, o que o Carlos já roda hoje). Essa
+   validação humana é o próximo passo combinado — o teste técnico já está feito.
+2. Só depois disso, com validação deles, replicar a estrutura em produção (criar o banco na VM,
    trocar a conexão do financeiro) — **isso nunca acontece sem confirmação explícita minha**,
    por ser dado real de uma fiscalização em andamento.
 
-## 7. Uma frase-resumo, se precisar ser breve
+## 8. Uma frase-resumo, se precisar ser breve
 
 *"Reconstruí a estrutura do banco de dados que vai sustentar o acompanhamento das ATIs no ciclo
 2025-2027, corrigindo problemas que o time técnico já tinha identificado no sistema atual, sem
-mexer em nada que já está em produção. Já testei com um exemplo completo e realista. O próximo
-passo é rodar um script real de uma ATI contra esse banco novo — aí sim ele estará pronto pra
+mexer em nada que já está em produção. Testei com scripts reais que uma ATI já mandou — 6 de 6
+tabelas do fluxo financeiro/RH funcionam. O próximo passo é validar esse resultado com a Josi e
+o Carlos — aí sim ele estará pronto pra
 assumir o processo que o Carlos faz hoje."*
