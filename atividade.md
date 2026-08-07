@@ -1,0 +1,107 @@
+# Atividade — Execução Financeira e de RH
+
+> Ver [`demandas.md`](demandas.md) pro histórico completo de decisões e [`CLAUDE.md`](CLAUDE.md)
+> pro contexto institucional. Este documento é sobre o que **de fato aconteceu** — pagamentos
+> reais, horas reais trabalhadas, extrato real da conta. O que foi **planejado** é
+> [`orcamento.md`](orcamento.md).
+
+## O que é esta parte do sistema
+
+Registra a execução financeira e de RH da ATI mês a mês: quanto cada funcionário efetivamente
+custou e recebeu, quanto foi pago a cada fornecedor, quantas horas cada funcionário trabalhou em
+cada atividade (timesheet), e o extrato real de cada conta bancária do plano. É o "realizado",
+em contraste com o "planejado" de `orcamento.md`.
+
+## Por que já está mais avançado que o orçamento
+
+Estas foram justamente as tabelas testadas com um lote real de scripts que o Instituto Guaicuy
+mandou em duas remessas (02/09 e 30/09/2025) — 12 arquivos, 6 tabelas. Ver Decisão 4 no
+`demandas.md` pro detalhe completo. Na reunião de validação (2026-08-07), o Carlos confirmou que
+essas tabelas **"vêm tranquilo depois"** — não são a prioridade imediata dele agora (isso mudou
+pro banco de orçamento, ver `orcamento.md`), mas já estão provadas funcionando.
+
+## App Django
+
+`ati_acomp` (+ `detalhe_atividade`/`detalhe_atividade_rubrica`, que tecnicamente vivem em
+`ati_orc` mas documentamos aqui por serem sobre execução, não planejamento).
+
+## Tabelas
+
+### `conta_bancaria` / `conta_bancaria_documento` / `conta_bancaria_extrato`
+`conta_bancaria`: uma por plano (ou mais — tem campo `finalidade`: Operacional / Fundo de
+Reserva / Reserva Trabalhista, novo neste ciclo), com `saldo_inicial_extrato`, datas de
+abertura/encerramento. `conta_bancaria_documento` guarda os anexos (XLS/PDF/CSV) por competência.
+`conta_bancaria_extrato` é o lançamento linha a linha do extrato bancário puro (sem ligação com
+atividade). **Confirmado baixa prioridade** na reunião com Josi: essas 2 satélites foram
+tentadas pelo Max (ex-TI) mas nunca usadas de verdade — o financeiro só usa a aba de `lancamento`
+mesmo, o extrato em PDF chega por fora e é lançado manualmente ali.
+
+### `fornecedor`
+`instituicao` + `cnpj` (único por instituição) + `nome`, `endereco`, `cidade`, `sigla_estado`,
+`cep`. Uma das 6 tabelas já validadas com script real.
+
+### `funcionario_cargo`
+Histórico de cargo mês a mês (diferente de `funcionario_custo`, que é o custo — este é só cargo,
+carga horária, chefia, CBO, classificação de RH, `perc_atuacao_acordo`). Único por
+`(funcionario, ano, mes)`. Validada com script real.
+
+### `funcionario_pagamento` / `funcionario_pagamento_detalhe`
+O que de fato foi pago a cada funcionário, mês a mês — dezenas de campos de folha (proventos
+brutos/líquidos, encargos, 13º, férias, rescisão, saldos usados de períodos anteriores).
+`funcionario_pagamento` é o resumo mensal; `funcionario_pagamento_detalhe` replica praticamente
+os mesmos campos em maior detalhe. Ambas validadas com script real (8 dos 12 arquivos do lote
+Guaicuy rodaram sem editar nada além do nome do banco).
+
+### `lancamento`
+Cada despesa lançada contra uma conta bancária, ligada a uma **atividade** e a um **fornecedor**:
+`descricao`, `dt_lancamento`, `competencia`, `num_documento`, `valor_lancamento`,
+`indica_dispendio`, `rubrica_ati` (texto livre, como a ATI chama a rubrica) +
+`rubrica_padrao` (FK opcional, pro nosso catálogo), `valor_atividade`. **Testada com exemplo
+equivalente** — os scripts originais (ciclo 2023-2025) não rodaram por apontar pro plano/conta
+antigos, não por incompatibilidade de schema; um exemplo no mesmo formato, apontando pro ciclo
+novo, rodou sem erro.
+
+### `timesheet`
+Horas trabalhadas por funcionário, por dia, numa atividade específica, associadas a um
+`produto_padrao`. **Deixou de ser opcional neste ciclo** — exigência formal da CAMF (não
+modelado como obrigatoriedade no schema, é regra de processo). Mesma situação de teste do
+`lancamento`: script original bloqueado por FK do ciclo antigo, exemplo equivalente no ciclo
+novo rodou sem erro.
+
+### `detalhe_atividade` / `detalhe_atividade_rubrica` (`ati_orc`)
+Detalhamento por período de uma atividade: nome, datas, público-alvo, instrumentos
+metodológicos, número de reuniões (virtual/presencial/híbrida) e número de pessoas (presencial/
+virtual/atingidas). `detalhe_atividade_rubrica` distribui o orçamento desse detalhamento por
+rubrica. Granularidade mais agregada que `espaco_participativo` (que é uma linha por reunião
+individual, não um rollup de período) — ver `espacoparticipativo.md`.
+
+### `detalhe_atividade_comunidade` / `detalhe_atividade_grupo_social`
+Vínculo M:N entre um `detalhe_atividade` e as comunidades/grupos sociais abrangidos.
+
+### Avaliação da CAMF sobre a execução
+
+`atividade_avaliacao` (app `camf`): avaliação qualitativa (Cumpriu totalmente / parcialmente /
+Não cumpriu) de objetivo, cronograma e orçamento de uma atividade específica, numa data. `plano_avaliacao`:
+mesma lógica em nível de plano, com campos de satisfação do beneficiário e qualidade do trabalho.
+
+## Catálogos de apoio (`ati_camf`)
+
+`cargo_padrao`, `cbo`, `classificacao_rh`, `tipo_demissao`, `estados` (lista fixa de UFs),
+`bancos` (lista fixa dos bancos mais usados), `competencias` (lista fixa AAAAMM, gerada de
+2025-01 a 2027-12), `tipo_documento_conta_bancaria`.
+
+## Status atual
+
+- ✅ Schema implementado (2026-08-06).
+- ✅ **6 tabelas validadas com script SQL real do Guaicuy** (2026-08-07): `fornecedor`,
+  `funcionario` (ati_orc), `funcionario_cargo`, `funcionario_pagamento` rodaram sem editar nada
+  além do nome do banco; `timesheet` e `lancamento` testados com exemplo equivalente (mesmo
+  formato real, apontando pro ciclo novo).
+- ✅ Achado crítico corrigido: `default=` do Django não gerava `DEFAULT` real na coluna MySQL —
+  corrigido com `db_default=` em 66 campos, nos 4 apps.
+- ✅ Regra de faixa de ID por ATI confirmada: cada instituição usa um bloco de milhão inteiro
+  reservado (Guaicuy = bloco 4, NACAB = bloco 2), consistente nessas mesmas tabelas.
+- 🔜 Falta confirmar o bloco de ID reservado pra IBGP e ADAI (ATIs novas do ciclo, ainda sem
+  dado real em produção).
+- ⏸️ `conta_bancaria_extrato`/`conta_bancaria_documento` mantidas no schema mas sem prioridade
+  de refinamento (confirmado nunca usadas de verdade).
