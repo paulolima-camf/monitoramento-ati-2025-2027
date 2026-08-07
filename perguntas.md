@@ -147,7 +147,28 @@ pode ser erro de extração do PDF, não necessariamente erro real.
 quantidade somam 100% direto, ou tem alguma divisão adicional?
 
 **Status**: Pendente — não bloqueia Fase 1 (é Fase 4, monitoramento de metas), mas boa
-oportunidade de perguntar já que ela estará na sala.
+oportunidade de perguntar já que ela estará na sala. **Atualização (2026-08-07)**: implementamos
+o schema real de monitoramento com base no sistema do João (`monitoramento.md`) e achamos 2
+inconsistências reais na fonte dele mesmo (meta '14' e '18' do grupo PADRAO, sobre serem ou não
+quantitativas) — vale perguntar sobre isso também, pode ser a mesma raiz da dúvida do J5.
+
+**Resposta**:
+
+### J6. Estrutura de governança paralela — quantos níveis tem o Anexo I.1?
+
+**Contexto**: `demandas.md` (baseado nos planos de trabalho lidos) descreve a governança do
+Anexo I.1 como `conselho`/`setor` com 2 níveis (local, regional). Mas o resumo em `CLAUDE.md`
+(baseado em outra leitura/reunião) fala em 4 níveis (Local, Regional, Inter-regional, Assembleia
+Geral). Não temos o regimento oficial lido linha a linha pra decidir com segurança — por isso
+esse pedaço do schema (conselho/setor/conselheiro do Anexo I.1, comissão/instância da
+Participação Informada) ainda não foi implementado (ver `demandas.md`, Decisão 2, item 1).
+
+**Pergunta simplificada**: A estrutura de governança do Anexo I.1 tem 2 níveis (local, regional)
+ou 4 (Local, Regional, Inter-regional, Assembleia Geral)? Existe um regimento/documento único que
+descreve isso formalmente, ou precisamos montar a partir de vários ofícios?
+
+**Status**: Pendente — não bloqueia Fase 1. Fazer com a Josi (ou a Bárbara, se fizer mais sentido
+institucionalmente) quando surgir oportunidade — não é assunto pra levar pro Carlos.
 
 **Resposta**:
 

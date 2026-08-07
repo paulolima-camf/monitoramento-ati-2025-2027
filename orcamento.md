@@ -21,8 +21,64 @@ inverteu a prioridade que a gente supunha: as tabelas deste documento, e não as
 `atividade.md`, são o gate de verdade da Fase 1 agora.
 
 **Diferente de `atividade.md`, nenhuma tabela deste documento foi testada com script real de
-ATI ainda.** É isso que a sessão prática com o Carlos (terça-feira de manhã) deve resolver — ver
-`perguntas.md`, pergunta C2.
+ATI ainda.** Não existe nenhum script de orçamento real neste computador — procurei em todo lugar
+acessível (repositório de referência, zips recebidos das ATIs, Downloads, Desktop) e só existem
+os 12 scripts do lote de execução/RH do Guaicuy (já testados, ver `atividade.md`). É isso que a
+sessão prática com o Carlos (terça-feira de manhã) deve resolver — ver `perguntas.md`, pergunta
+C2, e o novo `reuniao_carlos_perguntas.md`.
+
+## Comparação com o schema de produção (2026-08-07)
+
+Como não há script real de orçamento pra testar ainda, comparei nossas tabelas `ati_orc`
+diretamente contra o dump real de produção (`Downloads\monitoramento_ati_dump.sql`, 90MB,
+schema completo do banco que roda hoje). Isso mostra exatamente o que vai quebrar ou precisar de
+atenção quando um script real chegar — sem precisar do script em mãos.
+
+### 🚨 Achado crítico: catálogos pequenos com ID diferente de produção
+
+**Isso é mais sério que a mudança semestre→mês abaixo, porque é silencioso.** Os catálogos
+pequenos deste projeto (`cargo_padrao`, `cbo`, `classificacao_rh`, `categoria_atividade`,
+`classificacao_atividade`, `situacao_atividade`, `atividade_padrao`, `rubrica_padrao` etc.) foram
+semeados pelo `seed_demo` com `get_or_create` **sem IDs explícitos** — cada um ficou com uma
+numeração própria, sem relação com a numeração real de produção.
+
+Um script real de ATI referencia essas tabelas **pelo número** (`cargo_padrao_id=7`), não pelo
+nome — porque quem escreve o script normalmente copia de uma consulta contra o banco de
+produção. Se o número 7 significa "Chefe" em produção mas outra coisa no nosso banco, o `INSERT`
+não dá erro nenhum (o ID existe) — só grava o dado **errado, silenciosamente**.
+
+**Prova concreta, não é hipótese**: no script real `20250930 - ati_acomp_funcionario_cargo (1).sql`
+(lote real do Guaicuy), a linha do "CHEFE ADMINISTRATIVO" tem `cargo_padrao_id=7`. Em produção,
+id=7 é "Chefe" (bate). No nosso banco, id=7 é "Assistente administrativo" (**não bate**). Isso
+pode já ter acontecido sem ninguém perceber quando validamos `funcionario_cargo` antes — a
+validação só checou "rodou sem erro", nunca "os dados batem com o que a ATI quis dizer".
+
+**Correção já preparada, não aplicada ainda** (precisa de decisão sua — envolve apagar dado
+fictício de teste, ver conversa): comando `python manage.py import_catalogo_producao
+"caminho\do\dump.sql"` — recarrega os catálogos pequenos com os IDs reais de produção, extraindo
+via staging table no próprio MySQL (não regex frágil em cima do texto do dump).
+
+### Tabela por tabela — diferenças reais encontradas
+
+| Tabela | Diferença encontrada | Impacto num script real |
+|---|---|---|
+| `atividade` | Removidos os 4 booleanos `indica_anexo_i1/i2/i3_i4/ii` e `indica_organizacao_social`/`indica_reconhecimento` (cruft, já documentado). **Adicionado `meta_id`, obrigatório, sem equivalente em produção.** | Script real vai ter colunas a menos (falha se INSERT citar as removidas) e precisa de uma coluna nova que não existia — **como a ATI vai saber qual meta usar?** Pergunta central de terça. |
+| `orcamento_atividade` | Campo `semestre` virou `mes` (decisão consciente, orçamento mensal). | **Todo script real de orçamento por atividade vai falhar** — a coluna `semestre` não existe mais. Não tem como rodar "como está": precisa decidir como a ATI vai reportar (12 linhas por rubrica em vez de 2? conversão automática?). |
+| `orcamento_rubrica` | Mesma mudança `semestre`→`mes`. | Mesmo impacto do item acima. |
+| `indicador` | Campo se chama `meta_valor` aqui, mas **`meta` em produção**. Não encontrei nenhum comentário explicando o motivo do rename — parece não intencional. | Script real com `INSERT INTO ati_orc_indicador (...,meta,...)` falha (coluna não existe). Vale decidir: renomear de volta pra `meta` (compatibilidade) ou manter e documentar como decisão deliberada. |
+| `detalhe_atividade` / `detalhe_atividade_rubrica` | Nenhuma — colunas idênticas às de produção. | 100% compatível. |
+| `funcionario` (ati_orc) | Nenhuma — já validado com script real. | 100% compatível (confirmado). |
+| `funcionario_custo` | Nenhuma — mesmas colunas de produção. | Provavelmente compatível (não testado ainda, mas mesmo formato de `funcionario_pagamento`, que já validamos). |
+| `indicador_atividade` / `produto_atividade` / `produto` | Nenhuma. | 100% compatível. |
+| `planejamento_atividade` | Nenhuma — produção já usava `mes`, não `semestre`, aqui. | 100% compatível. |
+| `meta` / `rateio_planejado` | Não existem em produção — 100% novas. | Não há "script antigo" pra comparar — é conceito novo do ciclo 2025-2027. |
+| **Catálogos pequenos** (`cargo_padrao`, `cbo`, `classificacao_rh`, `categoria_atividade`, `classificacao_atividade`, `situacao_atividade`, `atividade_padrao`, `rubrica_padrao`) | **IDs não batem com produção** (achado crítico acima). | Risco de dado errado gravado silenciosamente, ou falha de FK se o ID nem existir aqui. |
+
+**Resumo pra terça**: mesmo sem ter um script real de orçamento em mãos, já sabemos que `semestre`
+→`mes` vai quebrar 100% dos scripts de `orcamento_atividade`/`orcamento_rubrica` como estão hoje,
+que `meta_id` obrigatório em `atividade` é uma pergunta em aberto sobre processo, e que os
+catálogos pequenos precisam ser realinhados com produção antes de qualquer script real rodar de
+verdade (não só "sem erro", mas com dado correto).
 
 ## App Django
 

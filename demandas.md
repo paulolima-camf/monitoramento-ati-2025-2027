@@ -393,8 +393,10 @@ produção, sempre.
 
 **— A partir daqui, envolve produção. —**
 
-- [ ] 🛑 **19.** Levar o banco pra VM de produção — **último passo de uma sequência, não algo
-      isolado**: (a) estrutura validada aqui em localhost (em andamento), (b) validada com o
+- [ ] 🛑 **19. Subir o projeto pra VM de produção** (não é "replicar o banco" — é subir o projeto
+      Django inteiro, banco incluso; termo corrigido em 2026-08-07 a pedido do usuário) —
+      **último passo de uma sequência, não algo isolado**: (a) estrutura validada aqui em
+      localhost (em andamento), (b) validada com o
       time (Josi/Carlos — reunião de 2026-08-07 já foi uma rodada disso, terça-feira é a
       próxima), (c) só então criar o banco na mesma VM que já roda o sistema atual, rodar as
       mesmas migrations lá, decidir forma de deploy (mesma VM/path novo/gunicorn separado, ainda
