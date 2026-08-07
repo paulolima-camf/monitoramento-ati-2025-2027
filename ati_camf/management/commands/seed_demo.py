@@ -12,7 +12,18 @@ Idempotente — usa get_or_create em tudo, pode rodar de novo sem duplicar nada.
 IMPORTANTE: valores financeiros, número de conta bancária, CNPJ de fornecedor e nomes de
 comunidade são ILUSTRATIVOS — não são dados reais de produção. Os nomes de catálogo (rubricas,
 cargos, CBOs, tipos de evento etc.) sim vieram de produção, pra deixar a demonstração realista.
+
+IMPORTANTE (ID): cada ATI usa uma faixa de ID própria em produção pra várias tabelas ao mesmo
+tempo (funcionário, atividade, lançamento...) — ex. Guaicuy = 4.000.000-4.999.999, NACAB =
+2.000.000-2.999.999 (achado em 2026-08-07, ver demandas.md). Os funcionários fictícios deste
+seed usam a faixa FUNCIONARIO_DEMO_ID_BASE (9.000.000+), de propósito fora de qualquer bloco
+real conhecido ou plausível — NUNCA deixar o Django auto-incrementar um ID de funcionário pra
+uma instituição que tem (ou pode vir a ter) bloco reservado, porque o auto_increment continua de
+onde parou o último ID explícito inserido (isso já causou um bug real: dois funcionários
+fictícios acabaram dentro do bloco do Guaicuy sem querer — corrigido, mas não repetir).
 """
+
+FUNCIONARIO_DEMO_ID_BASE = 9000001
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -448,11 +459,17 @@ class Command(BaseCommand):
         return out
 
     def seed_funcionarios(self, guaicuy):
-        dados = [('GYC-001', date(2025, 8, 1)), ('GYC-002', date(2025, 9, 15))]
+        # IDs explícitos (FUNCIONARIO_DEMO_ID_BASE+) de propósito — NUNCA deixar isso cair no
+        # auto_increment padrão, que poderia avançar pra dentro de um bloco de ID real reservado
+        # de alguma ATI (ver nota no topo do arquivo).
+        dados = [
+            (FUNCIONARIO_DEMO_ID_BASE, 'GYC-001', date(2025, 8, 1)),
+            (FUNCIONARIO_DEMO_ID_BASE + 1, 'GYC-002', date(2025, 9, 15)),
+        ]
         out = {}
-        for identificador, dt_contratacao in dados:
+        for id_, identificador, dt_contratacao in dados:
             obj, _ = funcionario.objects.get_or_create(
-                instituicao=guaicuy, identificador=identificador, defaults={'dt_contratacao': dt_contratacao}
+                id=id_, defaults={'instituicao': guaicuy, 'identificador': identificador, 'dt_contratacao': dt_contratacao}
             )
             out[identificador] = obj
         return out
