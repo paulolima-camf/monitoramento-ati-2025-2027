@@ -272,15 +272,33 @@ pro tipo de plano; nenhum booleano paralelo foi portado.
       valor padrão (comportamento comum). Corrigido com `db_default=` (Django 5.1+) em 66 campos,
       nos 4 apps (migrations `0002_*`). Confirmado corrigido re-rodando o script que tinha
       falhado.
-- [x] **Achado, confirmado empiricamente**: cada ATI usa uma faixa de ID própria (não é
-      auto-increment comum) — confirmado consultando o espelho local de produção (só leitura):
-      Aedas sem bloco (~1-999999), NACAB = 2.000.000-2.999.999, Guaicuy = 4.000.000-4.999.999.
-      Sem fórmula simples ligando bloco a `instituicao_id`. IBGP/ADAI (ATIs novas) ainda sem
-      faixa conhecida — não inventar, perguntar pro Carlos (ver `perguntas.md`, C1).
+- [x] **Regra de separação de IDs por ATI — confirmada por completo (2026-08-07)**. Perguntamos
+      pro usuário (pergunta C1 do `perguntas.md`) e ele confirmou: a regra existe e está *dentro*
+      do próprio banco de produção — não como uma tabela de configuração separada (procuramos,
+      não existe nenhuma tabela do tipo "faixa_id"/"config"), mas como um **padrão consistente
+      embutido nos IDs de verdade**, em 5 tabelas diferentes que a ATI popula via script
+      (confirmado consultando o espelho local de produção, só leitura):
+
+      | Instituição | `atividade` | `fornecedor` | `funcionario` | `lancamento` | `timesheet` |
+      |---|---|---|---|---|---|
+      | Aedas (id=1, fora do ciclo 2025-2027) | 1-2999 | 1-999999 | 1-299 | 1-18404 | (não usava) |
+      | NACAB (id=3) | 2.000.001-2.003.999 | 2.000.001-2.999.999 | 2.000.001-2.010.001 | 2.000.001-2.009.151 | 2.000.001-2.120.478 |
+      | Guaicuy (id=2) | 4.000.001-4.005.999 | 4.000.035-4.999.999 | 4.000.001-4.200.387 | 4.054.376-4.108.513 | 4.000.001-4.089.158 |
+
+      Ou seja: cada ATI tem um **bloco de milhão inteiro reservado** (NACAB = bloco 2, Guaicuy =
+      bloco 4, sem fórmula simples ligando o bloco ao `instituicao_id`), usado em todas as
+      tabelas onde ela é quem manda dado via script. Tabelas que a própria CAMF cria diretamente
+      (`plano`, `conta_bancaria` — poucas linhas, baixo volume) **não** seguem esse padrão, usam
+      auto-increment comum. **IBGP/ADAI (ATIs novas do ciclo 2025-2027) ainda não têm bloco
+      conhecido** — não existe dado delas em produção ainda pra derivar da mesma forma; só o
+      Carlos provavelmente sabe se já reservou algo (esse ponto específico da C1 continua em
+      aberto — perguntar na reunião se possível).
+
       **Bug real corrigido**: os funcionários fictícios do `seed_demo` tinham caído sem querer
       dentro do bloco real do Guaicuy (auto_increment continuou de onde parei a importação real)
       — corrigido com IDs explícitos numa faixa dedicada (9.000.000+), fora de qualquer bloco
-      real. Importa pra qualquer trabalho futuro de importação/tradução de script.
+      real conhecido. Importa pra qualquer trabalho futuro de importação/tradução de script:
+      **nunca deixar dado de uma ATI (real ou fictício/demo) cair em auto-increment comum**.
 - [x] Ao trazer dado real de produção pro banco de dev, usar só uma **amostra pequena** (não a
       tabela inteira) — preferência confirmada do usuário, registrada na memória também.
 

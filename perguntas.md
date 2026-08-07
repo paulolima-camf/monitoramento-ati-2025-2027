@@ -27,7 +27,14 @@ simplificar (ex.: deixar o banco gerar o ID sozinho, e a ATI só referenciar por
 **Por que isso importa pro banco novo**: se esse controle só existe na sua cabeça, preciso
 capturar antes de você sair — senão ninguém mais sabe qual faixa é livre pra próxima ATI.
 
-**Status**: Pendente.
+**Status**: **Parcialmente resolvida (2026-08-07)** — confirmamos que a regra existe de verdade
+(não é imaginação nossa) e está embutida nos IDs reais de produção: cada ATI usa um bloco de
+milhão inteiro (Aedas sem bloco, NACAB = bloco 2, Guaicuy = bloco 4), consistente em 5 tabelas
+diferentes (atividade, fornecedor, funcionário, lançamento, timesheet). Detalhe completo em
+`CLAUDE.md`. **Ainda falta perguntar pro Carlos**: qual bloco (se algum) já foi reservado pra
+IBGP e ADAI (ATIs novas — não tem dado delas em produção pra gente derivar sozinho), e se existe
+algum registro formal em algum lugar (planilha, documento) além do próprio padrão nos dados, ou
+se é só na cabeça dele mesmo.
 
 **Resposta**:
 
@@ -85,18 +92,6 @@ alguma dessas tabelas/campos não bate com o que você esperava, ou falta algo �
 **Status**: Pendente.
 
 **Resposta**:
-
-### J2. As rubricas "Serviços Terceirizados" e "Despesas Intercorrentes" estão certas?
-
-**Contexto**: são as 2 rubricas que identificamos como faltando no catálogo original, criadas no
-banco novo. "Despesas Intercorrentes" — confirmamos que é o período de desmobilização/
-encerramento ("19º mês" informal). "Serviços Terceirizados" — só inferimos que é distinto de
-"Serviços" genérico, não confirmamos o uso exato.
-
-**Pergunta simplificada**: O nome e o uso pretendido dessas 2 rubricas estão certos? Falta mais
-alguma rubrica nova do ciclo 2025-2027 que ainda não pensamos?
-
-**Status**: Pendente.
 
 ### J3. [Carregado do `reuniões/perguntas.md` do repo antigo] Rateio da NACAB — qual percentual usar?
 
