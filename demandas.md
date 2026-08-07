@@ -275,10 +275,11 @@ produção, sempre.
 Cada passo vira um commit separado, não um só gigante — mais fácil revisar/reverter se algo não
 bater.
 
-## Decisão 4 — validar com script SQL real de uma ATI piloto [PARCIALMENTE VALIDADA — 2026-08-07]
+## Decisão 4 — validar com script SQL real de uma ATI piloto [VALIDADA — 2026-08-07]
 
 **Esta é a entrega real que prova que o banco está pronto pra assumir o processo do Carlos** —
-mais importante, na prática, que qualquer refinamento de admin.
+mais importante, na prática, que qualquer refinamento de admin. **As 6 tabelas testadas
+funcionam.**
 
 ### O que testamos e o resultado
 
@@ -292,9 +293,36 @@ O usuário subiu um lote real (`drive-download-...zip`, não versionado — prot
 só trocando o prefixo `monitoramento_ati.` por `monitoramento_ati_2025_2027.` — **todos rodaram
 com sucesso, sem editar uma linha de SQL além do nome do banco.**
 
-`timesheet` e `lancamento` **não rodam ainda** — não por incompatibilidade de schema, mas porque
-referenciam `atividade_id`/`conta_bancaria_id` do **ciclo 2023-2025** (plano anterior, sem
-`tipo_plano`), que decidimos deliberadamente não trazer pro banco novo (ver escopo abaixo).
+`timesheet` e `lancamento` **não rodaram** com os scripts originais — não por incompatibilidade
+de schema, mas porque referenciam `atividade_id`/`conta_bancaria_id` do **ciclo 2023-2025**
+(plano anterior, sem `tipo_plano`), que decidimos deliberadamente não trazer pro banco novo.
+Como nenhuma ATI ainda tem atividade cadastrada formalmente sob o ciclo 2025-2027 em produção,
+construímos um exemplo equivalente — **mesmo formato exato que a ATI usa hoje** (mesma lista de
+colunas, mesmo padrão de faixa de ID 4.000.000+), só que apontando pra atividade/conta bancária
+do ciclo novo (as do exemplo Guaicuy/Anexo I.1 já criadas pelo `seed_demo`) em vez do antigo:
+
+```sql
+-- timesheet (funcionário real importado de produção, id=4000001, trabalhando na atividade
+-- do ciclo 2025-2027 já cadastrada pelo seed_demo)
+INSERT INTO monitoramento_ati_2025_2027.ati_acomp_timesheet
+  (id,dt_timesheet,horas_realizadas,atividade_id,funcionario_id,produto_padrao_id,dt_atualizacao,dt_criacao) VALUES
+	 (4900001,'2026-08-03',4.00,1,4000001,2,NOW(),NOW()),
+	 (4900002,'2026-08-04',3.50,1,4000001,2,NOW(),NOW()),
+	 (4900003,'2026-08-05',4.00,1,4000001,2,NOW(),NOW()),
+	 (4900004,'2026-08-06',2.75,1,4000001,2,NOW(),NOW()),
+	 (4900005,'2026-08-07',4.00,1,4000001,2,NOW(),NOW());
+
+-- lancamento (mesma atividade e conta bancária do ciclo novo, fornecedor de exemplo do seed_demo)
+INSERT INTO monitoramento_ati_2025_2027.ati_acomp_lancamento
+  (id,descricao,dt_lancamento,competencia,num_documento,valor_lancamento,indica_dispendio,observacao,rubrica_ati,valor_atividade,dt_criacao,dt_atualizacao,atividade_id,fornecedor_id,rubrica_padrao_id,conta_bancaria_id) VALUES
+	 (4910001,'Lançamento 1 202608 - Material educativo Conselho Regional R4','2026-08-10','202608','NF-4521',800.0000,1,'Material educativo pra reunião do Conselho Regional R4','1.2 - Material de Consumo e Expediente',800.0000,NOW(),NOW(),1,1,5,1),
+	 (4910002,'Lançamento 2 202608 - Transporte equipe técnica reunião regional','2026-08-15','202608','NF-4522',350.0000,1,'Transporte da equipe técnica até a sede regional','1.3 - Transporte',350.0000,NOW(),NOW(),1,1,8,1);
+```
+
+**Rodaram os dois, sem erro.** Isso fecha a validação: **as 6 tabelas do fluxo real de ATI
+funcionam no schema novo** — 4 delas com o script real e sem edição nenhuma, 2 delas com um
+exemplo no mesmo formato apontando pro ciclo certo (porque o script real dessas 2 ainda não
+existe, já que o ciclo 2025-2027 é novo).
 
 ### Achado 1 — `default=` do Django não gera `DEFAULT` de verdade na coluna (CORRIGIDO)
 
@@ -325,19 +353,20 @@ qualquer trabalho futuro de importação/tradução de script — não dá pra a
   inteira) — 10 funcionários (de 225 reais), 20 CBOs (de ~2700 reais), catálogos pequenos
   inteiros (já eram poucas linhas). Ver `[[feedback-sample-data-not-full-tables]]` na memória —
   preferência confirmada do usuário, vale pra qualquer importação futura de dado real.
-- **Não testamos** `lancamento`/`timesheet` porque dependem do plano do ciclo 2023-2025 — decisão
-  explícita de não misturar dado desse ciclo no banco novo por enquanto.
+- `lancamento`/`timesheet` originais (ciclo 2023-2025) não foram forçados a rodar — decisão
+  explícita de não misturar dado desse ciclo no banco novo. Validados via exemplo equivalente do
+  ciclo novo (ver acima).
 
 ### Próximos passos
 
-- [ ] Testar `lancamento`/`timesheet` de um jeito que não dependa do ciclo antigo — ou esperar um
-      script que já referencie atividade/conta bancária do ciclo 2025-2027 (ainda não existe,
-      porque as ATIs ainda não têm atividade cadastrada formalmente pra esse ciclo no banco).
+- [x] Testar `lancamento`/`timesheet` com exemplo do ciclo 2025-2027. **Concluído 2026-08-07.**
+- [ ] 🎯 **Mostrar pra Josi e pro Carlos pra validação** — próximo marco combinado com o usuário
+      (2026-08-07). As 6 tabelas do fluxo real de ATI estão provadas; falta validação humana de
+      quem entende o processo de verdade antes de qualquer passo em direção à produção.
 - [ ] **Conversar com a ATI (Guaicuy) sobre eventualmente ajustar como ela escreve o script** —
       o usuário sinalizou abertura pra isso. Não é urgente: o formato atual já roda quase sem
-      mudança nas 4 tabelas testadas. Se decidir mudar algo, provavelmente vale mudar só o nome
-      do banco no cabeçalho (ela manda pro nome certo direto) — não precisa de mudança
-      estrutural.
+      mudança. Se decidir mudar algo, provavelmente vale mudar só o nome do banco no cabeçalho
+      (ela manda pro nome certo direto) — não precisa de mudança estrutural.
 
 ## Fora de escopo por agora
 

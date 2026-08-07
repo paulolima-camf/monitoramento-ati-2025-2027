@@ -278,26 +278,25 @@ pro tipo de plano; nenhum booleano paralelo foi portado.
 - [x] Ao trazer dado real de produção pro banco de dev, usar só uma **amostra pequena** (não a
       tabela inteira) — preferência confirmada do usuário, registrada na memória também.
 
-### 🎯 Próximo passo: parte financeira/timesheet do ciclo 2025-2027
+- [x] **`timesheet`/`lancamento` do ciclo 2025-2027 validados** — os scripts reais originais
+      (ciclo 2023-2025) não rodavam por causa de FK pro plano antigo, não por schema. Construímos
+      um exemplo no mesmo formato exato que a ATI usa (mesmas colunas, mesma faixa de ID
+      4.000.000+), apontando pra atividade/conta bancária do ciclo novo (Guaicuy/Anexo I.1, já
+      criadas pelo `seed_demo`) — rodou sem erro. **As 6 tabelas do fluxo real de ATI estão
+      provadas.** **Concluído 2026-08-07.** SQL de exemplo documentado em `demandas.md`, Decisão 4.
 
-`timesheet` e `lancamento` são as únicas 2 das 6 tabelas testadas que **ainda não rodam** — não
-por incompatibilidade de schema (o `db_default` já foi corrigido pra elas também), mas porque os
-12 scripts reais que temos referenciam `atividade_id`/`conta_bancaria_id` do **ciclo anterior**
-(2023-2025), que decidimos não trazer pro banco novo. Como nenhuma ATI ainda cadastrou atividade
-formalmente sob o ciclo 2025-2027 em produção, não existe (ainda) um script real equivalente pro
-ciclo atual — a validação dessas duas tabelas precisa ser construída, não só testada com dado que
-já existe.
+### 🎯 Próximo passo: validação com Josi e Carlos
 
-**Objetivo concreto**: provar que `timesheet` e `lancamento` funcionam de ponta a ponta contra
-`atividade`/`conta_bancaria` do **ciclo 2025-2027** (não do ciclo antigo) — usando como base o
-exemplo já criado no `seed_demo` (Guaicuy, plano Anexo I.1, atividade "Reunião mensal do
-Conselho Regional R4"), e montando um script de exemplo que siga exatamente o mesmo formato que
-os scripts reais do Guaicuy usam hoje (mesmo padrão de `INSERT`/`DELETE+INSERT`/faixa de ID),
-só que apontando pra IDs do ciclo novo em vez do antigo.
+As 6 tabelas do fluxo real de ATI (`fornecedor`, `funcionario`, `funcionario_cargo`,
+`funcionario_pagamento`, `timesheet`, `lancamento`) estão comprovadamente compatíveis com o
+schema novo — 4 delas testadas com script real sem edição, 2 delas com exemplo equivalente no
+mesmo formato (porque o ciclo 2025-2027 ainda não tem script real dessas 2, nenhuma ATI cadastrou
+atividade formalmente sob o ciclo novo ainda).
 
-**Objetivo de prazo**: quando essa parte estiver pronta e validada localmente, **mostrar pra
-Josi e pro Carlos** pra eles validarem antes de qualquer passo em direção à produção. Essa
-validação com os dois é o próximo marco do projeto — não prosseguir pra produção sem ela.
+**Próximo marco combinado com o usuário (2026-08-07): mostrar esse resultado pra Josi e pro
+Carlos, pra validação deles antes de qualquer passo em direção à produção.** Eles entendem o
+processo de verdade (o que a Josi cobra tecnicamente dos planos, o que o Carlos já roda hoje) —
+essa validação humana é o que efetivamente autoriza seguir adiante, não só o teste técnico.
 
 Ver `demandas.md` (checklist "Fase 1" e Decisão 4) para o passo a passo completo e o log de
 decisões por trás de cada escolha de schema.
