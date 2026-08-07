@@ -265,6 +265,76 @@ class detalhe_atividade_grupo_social(models.Model):
         unique_together = (('detalhe_atividade', 'grupo_social'),)
         ordering = ['detalhe_atividade', 'grupo_social']
 
+######################################
+# Espaços participativos (Fase 3, ciclo 2025-2027)
+#
+# Modelo oficial: Apêndice B do "Modelo de Avaliação e Orientações — CAMF" (nunca implementado
+# antes — nem no Apps Script do João, nem em nenhum sistema, ver demandas.md Fase 3). Não é o
+# mesmo conceito de `camf.evento`: esclarecido por João (WhatsApp, 2026-08-06) que boa parte dos
+# eventos que a CAMF acompanha SÃO espaços participativos, mas `evento` é só o subconjunto que a
+# CAMF efetivamente presenciou (qualificação por amostragem) — não a fonte completa de "quantos
+# espaços participativos a ATI realizou". Ver demandas.md, Fase 3, pro detalhe da relação.
+
+MODALIDADE_ESPACO_PARTICIPATIVO_CHOICES = [
+    ('presencial', 'Presencial'),
+    ('virtual', 'Virtual'),
+    ('hibrida', 'Híbrida'),
+]
+
+class espaco_participativo(models.Model):
+    """Uma linha por espaço participativo realizado (reunião de conselho, comissão, visita
+    técnica etc.) — granularidade abaixo de `atividade`. `comunidade` é opcional porque nem todo
+    espaço é territorializado numa comunidade específica (ex.: reunião de instância regional)."""
+    id = models.AutoField(primary_key=True)
+    atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade')
+    categoria_espaco_participativo = models.ForeignKey(categoria_espaco_participativo, models.PROTECT, verbose_name='Categoria')
+    modalidade = models.CharField(max_length=10, choices=MODALIDADE_ESPACO_PARTICIPATIVO_CHOICES, verbose_name='Modalidade')
+    regiao = models.ForeignKey(regiao, models.PROTECT, verbose_name='Região')
+    comunidade = models.ForeignKey(comunidade, models.PROTECT, blank=True, null=True, verbose_name='Comunidade')
+    dt_hora = models.DateTimeField(verbose_name='Data/Hora')
+    num_participantes = models.IntegerField(verbose_name='Número de participantes')
+    num_profissionais_ati = models.IntegerField(verbose_name='Número de profissionais da ATI')
+    pauta = models.TextField(verbose_name='Pauta')
+    observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.atividade} - {self.categoria_espaco_participativo} - {self.dt_hora}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Espaço participativo', 'Espaços participativos'
+        ordering = ['-dt_hora']
+
+class participante(models.Model):
+    """ID único de participante/pessoa atingida (Decisão 2, item 2 — demandas.md): as ATIs já
+    mantêm esse identificador internamente. Guardamos só o ID, não nome — não há necessidade de
+    dado pessoal identificável pra cruzar presença em espaços participativos."""
+    id = models.AutoField(primary_key=True)
+    instituicao = models.ForeignKey(instituicao, models.PROTECT, verbose_name='Instituição')
+    id_externo = models.CharField(max_length=50, verbose_name='ID (definido pela ATI)')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.instituicao} - {self.id_externo}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Participante', 'Participantes'
+        unique_together = (('instituicao', 'id_externo'),)
+        ordering = ['instituicao', 'id_externo']
+
+class espaco_participativo_participante(models.Model):
+    """Implementa a coluna 'ID Participantes' do Apêndice B (lista de IDs separados por vírgula)
+    de forma normalizada — uma linha por pessoa/espaço, em vez de string."""
+    id = models.AutoField(primary_key=True)
+    espaco_participativo = models.ForeignKey(espaco_participativo, models.CASCADE, verbose_name='Espaço participativo')
+    participante = models.ForeignKey(participante, models.PROTECT, verbose_name='Participante')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.espaco_participativo} - {self.participante}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Espaço participativo - Participante', 'Espaços participativos - Participantes'
+        unique_together = (('espaco_participativo', 'participante'),)
+        ordering = ['espaco_participativo', 'participante']
+
 # Nota (2026-08-06): atividade202301 / lancamento202301 / atividade_ati202301 do projeto de
 # referência (padrão de versionamento por sufixo de ciclo) foram cortados de propósito — eram
 # específicos de um ciclo anterior e não fazem sentido nesse projeto novo, que já nasce escopado

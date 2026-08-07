@@ -37,17 +37,34 @@ pré-popular ou duplicar via script. Motivo institucional: se a CAMF pré-popula
 errado, a responsabilidade cai pra CAMF; deixando a ATI preencher, o banco continua sendo "delas"
 também.
 
-### Fase 3 — Espaços participativos
-Não existe implementação real hoje — nem no Apps Script do João nem em script nenhum. Existe só
-um **modelo oficial de planilha** (Apêndice B do "Modelo de Avaliação e Orientações — CAMF"),
-nunca implementado. Colunas do modelo oficial: `ID, Nome da atividade, Categoria da atividade,
-Modalidade (Presencial/Virtual/Híbrida), Região, Data/Hora, Número de Participantes, Número de
-profissionais da ATI, Pauta, ID Participantes` (lista de IDs únicos separados por vírgula). É
-construir do zero a partir do desenho oficial, não migrar algo existente. Candidatas a tabela:
-- `espaco_participativo`: atividade macro, categoria, **modalidade**, região, data/hora,
-  num_participantes, num_profissionais_ati, pauta.
-- `participante` + `espaco_participativo_participante` (M:N): implementa o "ID Participantes" do
-  Apêndice B de forma normalizada (uma linha por pessoa/espaço), em vez de string por vírgula.
+### Fase 3 — Espaços participativos [IMPLEMENTADO — 2026-08-07]
+Não existia implementação real em lugar nenhum — nem no Apps Script do João, nem em script
+nenhum. Existe só um **modelo oficial de planilha** (Apêndice B do "Modelo de Avaliação e
+Orientações — CAMF"), nunca implementado até agora. Colunas do modelo oficial: `ID, Nome da
+atividade, Categoria da atividade, Modalidade (Presencial/Virtual/Híbrida), Região, Data/Hora,
+Número de Participantes, Número de profissionais da ATI, Pauta, ID Participantes` (lista de IDs
+únicos separados por vírgula). Construído do zero a partir do desenho oficial, sem migrar nada
+existente. Implementado em `ati_acomp` (execução, dado reportado pela ATI — mesmo app de
+`detalhe_atividade_comunidade`/`detalhe_atividade_grupo_social`, que seguem o mesmo padrão de
+satélite de execução) + catálogo `categoria_espaco_participativo` em `ati_camf`:
+- `espaco_participativo`: `atividade` (FK, a "atividade macro" do modelo oficial),
+  `categoria_espaco_participativo` (FK, catálogo novo — não é o mesmo conceito de
+  `categoria_atividade`, que classifica a atividade orçamentária), `modalidade` (choices:
+  Presencial/Virtual/Híbrida), `regiao` (FK), `comunidade` (FK, **opcional** — nem todo espaço é
+  territorializado numa comunidade específica, ex. reunião de instância regional; quando
+  preenchido, dispensa campo próprio de município — `comunidade.municipio` já existe), `dt_hora`,
+  `num_participantes`, `num_profissionais_ati`, `pauta`.
+- `participante`: implementa o "participante único" do item 2 abaixo — `instituicao` + `id_externo`
+  (definido pela própria ATI), **sem nome** (não há necessidade de dado pessoal identificável só
+  pra cruzar presença).
+- `espaco_participativo_participante` (M:N, só como inline — sem tela própria, mesmo padrão de
+  `indicador_atividade`/`produto_atividade`): implementa a coluna "ID Participantes" do Apêndice B
+  de forma normalizada (uma linha por pessoa/espaço, em vez de string separada por vírgula).
+
+Testado ponta a ponta pelo admin (`Client` de teste do Django, autenticado como `Camf`): criar
+categoria → criar participante → criar espaço participativo com participante vinculado via
+inline → editar. Sem bugs. Smoke-test amplo depois (74 models, changelist + add de cada um)
+confirmou que nada mais quebrou com as migrations novas.
 
 **Relação `evento` (app `camf`, já implementado) ↔ `espaço participativo` (esclarecido por João,
 WhatsApp 2026-08-06 — ele ainda vai confirmar com a Bárbara se o entendimento se mantém)**: não
@@ -150,13 +167,13 @@ identificadas). Achados relevantes pra este projeto:
 ## Decisão 2 — modelagem das entidades novas [Fase 1 IMPLEMENTADA — 2026-08-06]
 
 Candidatas identificadas na leitura dos planos (Participação Informada rev8 e Anexo I.1 rev08,
-IBGP/Região 1) e refinadas em reunião com João/Josi. **Itens 5, 6, 7, 8, 10, 11, 12 abaixo já
-estão implementados no schema deste projeto** (ver `CLAUDE.md`, seção "Apps e
-responsabilidades"). Itens 1, 2, 3, 4, 9 (governança, participante único, Entidade Gestora,
-indicador/meta enriquecido, espaço participativo) ficam pra Fase 3/4 — não bloqueiam a transição
-do Carlos.
+IBGP/Região 1) e refinadas em reunião com João/Josi. **Itens 2, 3, 5, 6, 7, 8, 9, 10, 11, 12
+abaixo já estão implementados no schema deste projeto** (ver `CLAUDE.md`, seção "Apps e
+responsabilidades"). Item 1 (governança) e item 4 (indicador/meta enriquecido) continuam em
+aberto — ver justificativa em cada um.
 
-1. **[Fase 3/4] Duas estruturas de governança paralelas, não uma**:
+1. **[Fase 3/4, EM ABERTO — deliberadamente não implementado ainda, avaliado e adiado em
+   2026-08-07]** Duas estruturas de governança paralelas, não uma:
    - **Anexo I.1 → "estrutura de governança"**: `conselho`/`setor` (níveis: local, regional;
      setores nomeados: PCT, Zona Quente, Familiares de Vítimas Fatais, com Mulheres e Pessoas com
      Deficiência previstos) e `conselheiro`.
@@ -164,10 +181,19 @@ do Carlos.
      `instancia_regional` — estrutura mais antiga/orgânica.
    - Uma pessoa pode ser conselheiro **e** membro de comissão/instância ao mesmo tempo — sugere
      um conceito comum de "pessoa/representante" com vínculos não-exclusivos às duas hierarquias.
-2. **[Fase 3] Participante único**: as ATIs mantêm internamente um ID único por pessoa
-   atingida/beneficiária, hoje não capturado no banco (só `num_pessoas` agregado em `evento`).
-   Candidata a nova entidade `participante`/`pessoa_atingida` com ID externo (definido pela ATI,
-   chave composta `instituicao` + `id_externo`) + vínculos.
+   - **Por que ainda não implementado**: diferente do espaço participativo (item 9, que tinha o
+     Apêndice B como fonte oficial completa), aqui as fontes disponíveis se contradizem — este
+     item fala em 2 níveis (local, regional), mas o resumo em `CLAUDE.md` (seção "O que o ciclo
+     2025-2027 muda") fala em 4 (Local, Regional, Inter-regional, Assembleia Geral), e não há
+     regimento/estatuto lido linha a linha pra decidir com segurança. Implementar assim seria
+     chutar estrutura institucional formal — o tipo de decisão que este projeto normalmente
+     estressa via `/grill-me` antes de codificar (ver cabeçalho deste documento). Melhor avaliar
+     com Josi/Bárbara (quem entende de governança) do que adivinhar sozinho.
+2. **[Fase 3, IMPLEMENTADO — 2026-08-07] Participante único**: as ATIs mantêm internamente um ID
+   único por pessoa atingida/beneficiária, antes não capturado no banco (só `num_pessoas`
+   agregado em `evento`). Implementado como `ati_acomp.participante` (`instituicao` +
+   `id_externo`, sem nome) — ver Fase 3 acima pro detalhe completo, junto com
+   `espaco_participativo`.
 3. **[Fase 3/4] Entidade Gestora (EG)**: terceira instituição envolvida na execução do Anexo I.1,
    com "entregas correspondentes" vinculadas às metas da ATI. **Decidido**: campo `tipo` em
    `instituicao` (não tabela própria) — já implementado.
@@ -201,15 +227,15 @@ do Carlos.
    de 7 valores de eixo (Anexo I.1, Anexo I.2, Anexo I.3, Anexo I.3 e I.4, Gestão, Participação
    Informada, PCT) — referência caso precise expandir os 3 valores atuais no futuro. **Decidido
    com Josi**: não usar a numeração "7"/"8" em lugar nenhum do schema.
-9. **[Fase 3] Espaço participativo**: categoria de reunião/encontro (conselho, comissão, visita
-   técnica...), com atividade vinculada, data, **modalidade** (Presencial/Virtual/Híbrida —
-   campo do modelo oficial), município, comunidade, número de participantes e o ID único de
-   participante do item 2. `evento`/`evento_atividade`/`evento_comunidade` (app `camf`) já
-   cobrem boa parte disso — avaliar extensão vs. tabela nova dedicada quando chegar a Fase 3.
-   **Não são a mesma coisa** (esclarecido por João, ver Fase 3 acima): `evento` é o subconjunto
-   de espaços que a CAMF efetivamente acompanhou (qualificação por amostragem), não a fonte
-   completa de espaços participativos realizados pela ATI — `espaco_participativo` continua
-   necessário como tabela própria, com `evento` referenciando/complementando quando aplicável.
+9. **[Fase 3, IMPLEMENTADO — 2026-08-07] Espaço participativo**: categoria de reunião/encontro
+   (conselho, comissão, visita técnica...), com atividade vinculada, data, **modalidade**
+   (Presencial/Virtual/Híbrida — campo do modelo oficial), comunidade (município vem de
+   `comunidade.municipio`, sem campo duplicado), número de participantes e o ID único de
+   participante do item 2. **Decisão tomada**: tabela nova dedicada (`ati_acomp.espaco_participativo`
+   + catálogo `ati_camf.categoria_espaco_participativo`), não extensão de `evento` — confirmado
+   por João (ver Fase 3 acima) que `evento` é só o subconjunto que a CAMF efetivamente acompanhou
+   (qualificação por amostragem), não a fonte completa de espaços realizados pela ATI. Ver Fase 3
+   acima pro detalhe completo do schema.
 10. **[Fase 1, IMPLEMENTADO] Atividade pertence a uma única meta**: exigência da CAMF desde a
     revisão de agosto/2025 (Guaicuy/NACAB tinham atividades compartilhadas entre metas e isso
     impedia calcular custo por meta). `atividade` tem FK direta (obrigatória) pra `meta`, não M:N

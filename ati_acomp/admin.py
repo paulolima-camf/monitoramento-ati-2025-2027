@@ -119,3 +119,30 @@ class DetalheAtividadeGrupoSocialAdmin(BaseAdmin):
     list_filter = [('grupo_social', RelatedDropdownFilter)]
     autocomplete_fields = ['detalhe_atividade', 'grupo_social']
 admin.site.register(detalhe_atividade_grupo_social, DetalheAtividadeGrupoSocialAdmin)
+
+######################################
+# Espaços participativos (Fase 3, ciclo 2025-2027)
+
+class EspacoParticipativoParticipanteInline(admin.TabularInline):
+    model = espaco_participativo_participante
+    extra = 0
+    autocomplete_fields = ['participante']
+
+class EspacoParticipativoAdmin(BaseAdmin):
+    list_display = ('atividade', 'categoria_espaco_participativo', 'modalidade', 'regiao', 'comunidade', 'dt_hora', 'num_participantes')
+    list_filter = [
+        ('categoria_espaco_participativo', RelatedDropdownFilter), ('modalidade', DropdownFilter),
+        ('regiao', RelatedDropdownFilter), ('comunidade', RelatedDropdownFilter),
+    ]
+    search_fields = ['atividade__descricao', 'pauta']
+    date_hierarchy = 'dt_hora'
+    autocomplete_fields = ['atividade', 'categoria_espaco_participativo', 'regiao', 'comunidade']
+    inlines = [EspacoParticipativoParticipanteInline]
+admin.site.register(espaco_participativo, EspacoParticipativoAdmin)
+
+class ParticipanteAdmin(BaseAdmin):
+    list_display = ('instituicao', 'id_externo')
+    list_filter = [('instituicao', RelatedDropdownFilter)]
+    search_fields = ['id_externo']
+    autocomplete_fields = ['instituicao']
+admin.site.register(participante, ParticipanteAdmin)

@@ -174,6 +174,11 @@ class SituacaoAtividadeAdmin(BaseAdmin):
     search_fields = ['nome']
 admin.site.register(situacao_atividade, SituacaoAtividadeAdmin)
 
+class CategoriaEspacoParticipativoAdmin(BaseAdmin):
+    list_display = ('nome',)
+    search_fields = ['nome']
+admin.site.register(categoria_espaco_participativo, CategoriaEspacoParticipativoAdmin)
+
 class ProdutoPadraoAdmin(BaseAdmin):
     list_display = ('nome', 'indica_organizacao_social', 'indica_reconhecimento')
     list_filter = [('indica_organizacao_social', BooleanFieldListFilter), ('indica_reconhecimento', BooleanFieldListFilter)]

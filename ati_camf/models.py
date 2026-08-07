@@ -208,6 +208,21 @@ class situacao_atividade(models.Model):
         managed, verbose_name, verbose_name_plural = True, 'Atividades - Situação', 'Atividades - Situações'
         ordering = ['nome']
 
+class categoria_espaco_participativo(models.Model):
+    """Fase 3 (ciclo 2025-2027) — categoria de reunião/encontro do espaço participativo
+    (Apêndice B do "Modelo de Avaliação e Orientações — CAMF"), ex.: Conselho, Comissão,
+    Instância Local, Visita Técnica. Catálogo próprio — não é o mesmo conceito de
+    `categoria_atividade` (que classifica a atividade orçamentária macro)."""
+    id = models.AutoField(primary_key=True)
+    nome = models.CharField(unique=True, max_length=100, verbose_name='Nome')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.nome}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Espaço participativo - Categoria', 'Espaço participativo - Categorias'
+        ordering = ['nome']
+
 class tipo_documento_conta_bancaria(models.Model):
     id = models.AutoField(primary_key=True)
     nome = models.CharField(unique=True, max_length=50)

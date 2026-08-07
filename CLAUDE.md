@@ -114,7 +114,9 @@ views/relatórios novos quando fizer sentido, não antes.
   Gestora/Outro), `regiao` (**novo**, catálogo fixo R1-R5), `instituicao_regiao` (**novo**,
   vínculo instituição↔região com vigência `dt_inicio`/`dt_fim`), `plano` (+ novo campo
   `tipo_plano`: Anexo I.1/Participação Informada/Processo), `plano_parcela`, `atividade_padrao`,
-  `categoria_atividade`, `classificacao_atividade`, `situacao_atividade`, `indicador_padrao`,
+  `categoria_atividade`, `classificacao_atividade`, `situacao_atividade`, `categoria_espaco_participativo`
+  (**novo**, Fase 3 — catálogo de categoria de espaço participativo: Conselho, Comissão, Visita
+  Técnica etc., distinto de `categoria_atividade`), `indicador_padrao`,
   `produto_padrao` (**sem** os 4 booleanos `indica_anexo_i1/i2/i3_i4/ii` do schema herdado —
   cortados de propósito, ver "Crítica ao schema herdado" abaixo), `rubrica_padrao`, `cargo_padrao`,
   `cbo`, `classificacao_rh`, `tipo_evento`, `classificacao_evento`, `tipo_documento_evento`,
@@ -132,10 +134,13 @@ views/relatórios novos quando fizer sentido, não antes.
   operacional/fundo de reserva/reserva trabalhista) + `conta_bancaria_documento` +
   `conta_bancaria_extrato`, `fornecedor`, `funcionario_pagamento`/`funcionario_pagamento_detalhe`,
   `funcionario_cargo`, `lancamento`, `timesheet` (deixou de ser opcional nesse ciclo — exigência
-  formal da CAMF), `detalhe_atividade_comunidade`, `detalhe_atividade_grupo_social`. **As
-  tabelas `atividade202301`/`lancamento202301`/`atividade_ati202301` do repo de referência
-  (padrão de versionamento por sufixo de ciclo) foram cortadas** — específicas de um ciclo
-  anterior, sem sentido num projeto que já nasce escopado ao 2025-2027.
+  formal da CAMF), `detalhe_atividade_comunidade`, `detalhe_atividade_grupo_social`,
+  `espaco_participativo` + `participante` + `espaco_participativo_participante` (**novo, Fase 3,
+  2026-08-07** — modelo oficial do Apêndice B do "Modelo de Avaliação e Orientações — CAMF",
+  nunca implementado antes; ver `demandas.md`, Fase 3, pro detalhe e pra relação com `camf.evento`,
+  que não é a mesma coisa). **As tabelas `atividade202301`/`lancamento202301`/`atividade_ati202301`
+  do repo de referência (padrão de versionamento por sufixo de ciclo) foram cortadas** —
+  específicas de um ciclo anterior, sem sentido num projeto que já nasce escopado ao 2025-2027.
 - **`camf`** — o que a própria CAMF registra ao acompanhar as ATIs: `comunidade`, `grupo_social`
   + `classificacao_grupo_social`, `evento` (+ documentos, ocorrências, instituições/funcionários
   participantes), `atividade_avaliacao`, `plano_avaliacao`, `avaliacao_desempenho_ati`
@@ -342,6 +347,26 @@ registrado como requisito futuro (Fase 2/3, não implementar ainda).
 
 Ver `demandas.md` (checklist "Fase 1", itens 13-18) para o detalhe completo de cada achado da
 reunião.
+
+### Trabalho autônomo enquanto o Carlos não confirma o resto (2026-08-07, usuário fora)
+
+Usuário pediu pra avançar sozinho no que não depende da confirmação dele nem do Carlos, sem parar
+pra perguntar. Feito nessa sessão (cada passo em commit separado):
+- Cadastro manual pelo admin testado nas 5 tabelas novas da Fase 1 (`meta`, `rateio_planejado`,
+  `regiao`, `instituicao_regiao`, `avaliacao_desempenho_ati`) — só tinham dado do `seed_demo`
+  antes. Sem bugs.
+- **Fase 3 (espaços participativos) implementada**: `ati_acomp.espaco_participativo` +
+  `ati_acomp.participante` + `ati_acomp.espaco_participativo_participante` +
+  `ati_camf.categoria_espaco_participativo` — modelo oficial do Apêndice B, nunca implementado
+  antes. Testado ponta a ponta pelo admin. Ver `demandas.md`, Fase 3, pro schema completo.
+- Smoke-test amplo: os 74 models registrados no admin (changelist + tela de adicionar) retornam
+  200 — nada quebrou com as migrations novas.
+- **Deliberadamente NÃO implementado**: a estrutura de governança paralela (Decisão 2, item 1 —
+  conselho/setor/conselheiro do Anexo I.1, comissão/instância da Participação Informada). As
+  fontes disponíveis se contradizem sobre quantos níveis tem a hierarquia do Anexo I.1 (2 ou 4,
+  dependendo do documento) e não há regimento lido linha a linha — implementar seria chutar
+  estrutura institucional formal. Precisa de Josi/Bárbara ou do regimento oficial antes de
+  codificar, não é elegível pra decisão autônoma. Ver `demandas.md`, Decisão 2 item 1.
 
 ## Como trabalhar neste projeto
 
