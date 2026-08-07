@@ -68,6 +68,18 @@ atividade específica). Único por `(plano, ano, mes, nivel_3)`.
 Mesma lógica do indicador: `produto` (`nome` único + `produto_padrao`) e `produto_atividade`
 (M:N com `valor` associado — quanto daquele produto uma atividade específica entrega).
 
+### `detalhe_atividade` / `detalhe_atividade_rubrica`
+Tecnicamente vivem no app `ati_orc` (junto com todo o resto deste documento), por isso completam
+a explicação aqui — mesmo sendo mais sobre execução do que planejamento em espírito. Detalhamento
+por período de uma atividade: `nome`, `dt_inicio`/`dt_fim`, `publico_alvo`,
+`instrumentos_metodologicos`, número de reuniões (virtual/presencial/híbrida) e número de pessoas
+(presencial/virtual/atingidas). `detalhe_atividade_rubrica` distribui o orçamento desse
+detalhamento por rubrica (`valor` por `rubrica_padrao`). Único por `(atividade, nome)`.
+Granularidade **mais agregada** que `espaco_participativo` (que é uma linha por reunião
+individual, não um rollup de período — ver `espacoparticipativo.md`). Os satélites
+`detalhe_atividade_comunidade`/`detalhe_atividade_grupo_social` (vínculo M:N com comunidades e
+grupos sociais abrangidos) ficam documentados em `atividade.md`, junto com o resto da execução.
+
 ### `rateio_planejado`
 Percentual de rateio de RH de um **funcionário** entre os planos que ele atende — fixo pra todo
 o plano (não varia mês a mês), editável direto se mudar. Campos: `funcionario`, `plano`,

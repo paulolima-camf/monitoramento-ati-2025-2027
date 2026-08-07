@@ -36,6 +36,18 @@ IBGP e ADAI (ATIs novas — não tem dado delas em produção pra gente derivar 
 algum registro formal em algum lugar (planilha, documento) além do próprio padrão nos dados, ou
 se é só na cabeça dele mesmo.
 
+**Sugestão nossa pra levar pronta na conversa (2026-08-07)**: os blocos usados hoje são 2
+(NACAB) e 4 (Guaicuy) — não existe fórmula ligando o bloco ao `instituicao_id` (Guaicuy tem
+`id=2` mas bloco 4; NACAB tem `id=3` mas bloco 2), então não dá pra derivar os blocos livres por
+lógica, só por eliminação. Os blocos 1, 3, 5, 6... nunca apareceram em nenhuma tabela real
+consultada (inclusive o bloco 1: os IDs da Aedas, apesar de não seguirem o padrão de bloco,
+nunca passam de ~1 milhão em nenhuma tabela — `fornecedor` chega a 999.999 mas não ultrapassa).
+**Sugestão**: IBGP = bloco 1 (1.000.001–1.999.999), ADAI = bloco 3 (3.000.001–3.999.999) — os
+dois blocos livres mais baixos, sem qualquer risco de colisão com dado real existente. Ainda
+assim, **confirmar com o Carlos antes de usar de verdade** — ele pode ter outro critério em
+mente que a gente não tem visibilidade (ex.: ordem de entrada da ATI no sistema, alguma
+convenção documentada em outro lugar).
+
 **Resposta**:
 
 ### C2. Que outras tabelas/scripts você recebe regularmente, além das 6 que testamos? [🎯 MAIS URGENTE — confirmar terça]

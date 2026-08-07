@@ -62,11 +62,9 @@ Informada", "Processo" — ver `tipo_plano` em `ati_camf.plano`).
 ## Prazo crítico
 
 Segundo Poeri (repassado por João): **o banco de dados precisa estar resolvido até o dia em que
-o Carlos sai da CAMF (dia 17 — mês a confirmar, mas dado que hoje é 2026-08-06, provavelmente
-17/08/2026)**. Depois disso, a responsabilidade de rodar os scripts SQL das ATIs em produção
-passa a ser sua. Isso é o principal driver de prioridade agora — mais que qualquer refinamento
-de UX do admin. Confirmar a data exata é uma das perguntas urgentes (ver
-`..\monitoramento-ati\reuniões\perguntas.md`).
+o Carlos sai da CAMF — confirmado pelo usuário em 2026-08-07: 17/08/2026**. Depois disso, a
+responsabilidade de rodar os scripts SQL das ATIs em produção passa a ser sua. Isso é o principal
+driver de prioridade agora — mais que qualquer refinamento de UX do admin.
 
 ## Como este projeto nasceu (pivô importante, 2026-08-06)
 

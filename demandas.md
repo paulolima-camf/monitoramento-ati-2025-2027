@@ -6,14 +6,12 @@ documento). Histórico de descoberta (reuniões, leitura de ofícios/planos) foi
 referência `..\monitoramento-ati\` — este documento é a versão já **decidida**, não o processo de
 descoberta em si.
 
-## 🚨 Prazo crítico (confirmado em reunião, 2026-08-05)
+## 🚨 Prazo crítico (confirmado em reunião, 2026-08-05; data exata confirmada 2026-08-07)
 
 O Carlos (hoje responsável por rodar manualmente os scripts SQL das ATIs em produção) **sai da
-CAMF no dia 17** (mês a confirmar — provavelmente 17/08/2026, dado que hoje é 06/08/2026).
-Combinado com Poeri (liderança CAMF): você assume essa responsabilidade. Isso é o driver real de
-prioridade agora, mais até que qualquer decisão de arquitetura "perfeita" — precisamos de algo
-funcional pra essa transição antes dessa data. Confirmar a data exata é a pergunta mais urgente
-em `..\monitoramento-ati\reuniões\perguntas.md`.
+CAMF em 17/08/2026** (confirmado pelo usuário). Combinado com Poeri (liderança CAMF): você assume
+essa responsabilidade. Isso é o driver real de prioridade agora, mais até que qualquer decisão de
+arquitetura "perfeita" — precisamos de algo funcional pra essa transição antes dessa data.
 
 ## Fases do projeto (detalhado com você, 2026-08-05)
 
@@ -162,7 +160,9 @@ identificadas). Achados relevantes pra este projeto:
 - Duas rubricas dos planos 2025-2027 não existem no catálogo herdado: "Serviços Terceirizados" e
   "Despesas Intercorrentes" (custos do período de desmobilização/encerramento, "19º mês"
   informal, pós os 18 meses formais) — precisam ser cadastradas manualmente neste banco novo (não
-  são criadas automaticamente por nenhuma migration, são dado de catálogo).
+  são criadas automaticamente por nenhuma migration, são dado de catálogo). **Confirmado
+  cadastradas (2026-08-07)**: já estão no `seed_demo` (`rubrica_padrao` ids 7 e 10) — checado
+  direto no banco local, nenhuma ação pendente.
 
 ## Decisão 2 — modelagem das entidades novas [Fase 1 IMPLEMENTADA — 2026-08-06]
 
@@ -393,11 +393,16 @@ produção, sempre.
 
 **— A partir daqui, envolve produção. —**
 
-- [ ] 🛑 **19.** Replicar em produção (criar o banco na VM, rodar as mesmas migrations lá, decidir
-      forma de deploy — mesma VM/path novo/gunicorn separado, ainda não decidido — e trocar a
-      conexão da Josi/financeiro no DBeaver pro banco novo) — **NUNCA fazer isso sem o usuário
-      confirmar diretamente nesta conversa**, mesmo que os passos anteriores pareçam prontos.
-      Produção é dado real de uma fiscalização em andamento.
+- [ ] 🛑 **19.** Levar o banco pra VM de produção — **último passo de uma sequência, não algo
+      isolado**: (a) estrutura validada aqui em localhost (em andamento), (b) validada com o
+      time (Josi/Carlos — reunião de 2026-08-07 já foi uma rodada disso, terça-feira é a
+      próxima), (c) só então criar o banco na mesma VM que já roda o sistema atual, rodar as
+      mesmas migrations lá, decidir forma de deploy (mesma VM/path novo/gunicorn separado, ainda
+      não decidido) e trocar a conexão da Josi/financeiro no DBeaver pro banco novo. **NUNCA
+      fazer isso sem o usuário confirmar diretamente nesta conversa**, mesmo que os passos
+      anteriores pareçam prontos — produção é dado real de uma fiscalização em andamento, e a
+      VM de produção é a mesma que já roda o sistema `monitoramento-ati` atual (não é uma VM
+      nova nem um banco desconhecido — ver `CLAUDE.md`, "Infraestrutura de produção").
 
 Cada passo vira um commit separado, não um só gigante — mais fácil revisar/reverter se algo não
 bater.

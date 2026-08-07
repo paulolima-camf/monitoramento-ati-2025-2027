@@ -68,12 +68,10 @@ modelado como obrigatoriedade no schema, é regra de processo). Mesma situação
 `lancamento`: script original bloqueado por FK do ciclo antigo, exemplo equivalente no ciclo
 novo rodou sem erro.
 
-### `detalhe_atividade` / `detalhe_atividade_rubrica` (`ati_orc`)
-Detalhamento por período de uma atividade: nome, datas, público-alvo, instrumentos
-metodológicos, número de reuniões (virtual/presencial/híbrida) e número de pessoas (presencial/
-virtual/atingidas). `detalhe_atividade_rubrica` distribui o orçamento desse detalhamento por
-rubrica. Granularidade mais agregada que `espaco_participativo` (que é uma linha por reunião
-individual, não um rollup de período) — ver `espacoparticipativo.md`.
+### `detalhe_atividade` / `detalhe_atividade_rubrica`
+Tecnicamente vivem no app `ati_orc`, não `ati_acomp` — documentação completa está em
+`orcamento.md` (que reúne todo o app `ati_orc` num só lugar). Resumo: detalhamento por período
+de uma atividade (datas, público-alvo, número de reuniões e de pessoas por modalidade).
 
 ### `detalhe_atividade_comunidade` / `detalhe_atividade_grupo_social`
 Vínculo M:N entre um `detalhe_atividade` e as comunidades/grupos sociais abrangidos.
