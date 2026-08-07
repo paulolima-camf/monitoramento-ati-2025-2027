@@ -262,10 +262,24 @@ produção, sempre.
 Cada passo vira um commit separado, não um só gigante — mais fácil revisar/reverter se algo não
 bater.
 
-## Decisão 4 — validar com script SQL real de uma ATI piloto [DEPOIS do passo 8]
+## Decisão 4 — validar com script SQL real de uma ATI piloto [BLOQUEADA — aguardando script do Carlos]
 
-Testar o novo schema recebendo um script SQL real (ou simulado) de uma ATI para o ciclo
-2025-2027, já que esse é o fluxo de entrada de dados atual.
+**Esta é a entrega real que prova que o banco está pronto pra assumir o processo do Carlos** —
+mais importante, na prática, que qualquer refinamento de admin. Testar o novo schema recebendo
+um script SQL real de uma ATI (ou o que o Carlos já roda hoje em produção) e conseguir aplicá-lo
+com sucesso contra `monitoramento_ati_2025_2027`.
+
+**Status (2026-08-07)**: combinado com o usuário que ele vai pedir esse script real pro Carlos
+antes dele sair (prazo 17/08). **Não construir uma versão simulada/hipotética disso sem esse
+script real em mãos** — o formato real do script (nomes de coluna, ordem de operações, se
+referencia IDs fixos ou insere junto com o catálogo) muda completamente o que precisa ser
+desenvolvido, e simular errado desperdiça trabalho. Quando o script chegar, os passos são:
+1. Ler o script e mapear cada tabela/coluna que ele toca pro schema novo.
+2. Identificar o que já existe 1:1, o que mudou de nome/formato (ex.: `orcamento_rubrica` agora
+   é mês, não semestre) e o que não existe mais (`atividade202301` etc.).
+3. Decidir se o script roda direto (com ajustes manuais pontuais) ou se precisa de uma camada de
+   tradução/validação antes — isso conecta com a Fase 2 (telas de upload) do `demandas.md`, mas
+   pode começar mais simples, só pra validar o schema.
 
 ## Fora de escopo por agora
 

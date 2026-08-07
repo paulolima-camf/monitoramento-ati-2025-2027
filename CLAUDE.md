@@ -281,8 +281,18 @@ pro tipo de plano; nenhum booleano paralelo foi portado.
       que os passos acima estejam todos concluídos. Produção é dado real de uma fiscalização em
       andamento.
 
-Ver `demandas.md` (checklist "Fase 1", seção final) para o detalhe passo a passo e o log de
-decisões completo por trás de cada escolha de schema acima.
+- [x] Seed de demonstração criado (`python manage.py seed_demo`) — catálogo com valores reais
+      conferidos em produção + exemplo completo do Instituto Guaicuy (R4/R5), cobrindo todas as
+      adições da Fase 1. Idempotente. **Concluído 2026-08-07.**
+- [x] `apresentacao.md` escrito — material de apoio pra explicar o sistema/mudanças a
+      superiores, com roteiro de demonstração no admin. **Concluído 2026-08-07.**
+- [ ] 🚧 **Próximo passo real (bloqueante)**: rodar um script SQL real de uma ATI contra esse
+      banco novo. **Aguardando o usuário conseguir esse script com o Carlos** (que sai da CAMF
+      em 17/08) — não construir uma versão simulada disso sem o script real em mãos, o formato
+      real muda o que precisa ser desenvolvido. Ver `demandas.md`, Decisão 4.
+
+Ver `demandas.md` (checklist "Fase 1", seção final, e Decisão 4) para o detalhe passo a passo e
+o log de decisões completo por trás de cada escolha de schema acima.
 
 ## Como trabalhar neste projeto
 
