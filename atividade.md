@@ -20,6 +20,11 @@ mandou em duas remessas (02/09 e 30/09/2025) — 12 arquivos, 6 tabelas. Ver Dec
 essas tabelas **"vêm tranquilo depois"** — não são a prioridade imediata dele agora (isso mudou
 pro banco de orçamento, ver `orcamento.md`), mas já estão provadas funcionando.
 
+**[`exemplo_envio/`](exemplo_envio/)** tem um arquivo real por tabela (dado real de produção —
+gitignored, nunca sobe pro GitHub) — é a referência oficial de "isso é o que a ATI manda de
+verdade", usada como base pro protótipo de tela de upload (`portal_ati_prototipo`, publicado à
+parte) e pra qualquer trabalho futuro de importação.
+
 ## App Django
 
 `ati_acomp` (+ `detalhe_atividade`/`detalhe_atividade_rubrica`, que tecnicamente vivem em

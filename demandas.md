@@ -422,6 +422,16 @@ O usuário subiu um lote real (`drive-download-...zip`, não versionado — prot
 (02/09/2025 e 30/09/2025), cobrindo 6 tabelas: `fornecedor`, `funcionario` (ati_orc),
 `funcionario_cargo`, `funcionario_pagamento`, `timesheet`, `lancamento`.
 
+**Referência permanente (2026-08-08)**: os 6 arquivos representativos desse lote (um por tabela)
+foram extraídos e organizados em [`exemplo_envio/`](exemplo_envio/), na raiz deste projeto —
+**dado real** (CNPJ, salário, nomes de fornecedor), por isso a pasta inteira está coberta pelo
+`*.sql` já existente no `.gitignore` (nunca vai pro GitHub). É a referência oficial de "isso é
+literalmente o que uma ATI manda" — usar como base pra qualquer trabalho futuro de importação,
+protótipo de tela de upload, ou dúvida sobre formato real de script (colunas, nomes de tabela,
+convenção de ID). Essas são exatamente as 6 tabelas já validadas nesta seção — as candidatas de
+orçamento (`atividade`, `meta`, `orcamento_atividade`, `orcamento_rubrica`) ainda não têm
+equivalente real nessa pasta (ninguém mandou ainda, ver `orcamento.md`).
+
 **Rodamos de verdade** (não simulado) os scripts de `fornecedor`, `funcionario`,
 `funcionario_cargo` e `funcionario_pagamento` (8 arquivos) contra `monitoramento_ati_2025_2027`,
 só trocando o prefixo `monitoramento_ati.` por `monitoramento_ati_2025_2027.` — **todos rodaram
