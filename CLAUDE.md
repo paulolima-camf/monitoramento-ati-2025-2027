@@ -330,21 +330,42 @@ agora ("isso vem tranquilo depois"). As tabelas de **orçamento** (`atividade`, 
 `orcamento_atividade`, `orcamento_rubrica` — candidatas, não confirmadas) ainda não foram
 testadas com script real nenhum.
 
-### 🎯 Próximo passo real: sessão prática com o Carlos, terça-feira de manhã
+### ✅ Sessão prática com o Carlos — aconteceu (2026-08-08), síntese em `resultado_reuniao_carlos.md`
 
-Combinado na reunião: terça-feira (~9h, antes de outra reunião às 10h), Paulo e Carlos rodam os
-scripts de orçamento de exemplo juntos, ao vivo — e confirmam ali qual é a lista exata das 5-6
-tabelas de ORC que as ATIs de fato mandam (nem o Carlos sabia de cabeça na hora). Ver
-`perguntas.md`, pergunta C2 (marcada como mais urgente).
+A sessão prática combinada na reunião de 2026-08-07 aconteceu de verdade (transcrição completa em
+`reuniao_carlos_paulo.md`, síntese processada em `resultado_reuniao_carlos.md`). Confirmou a
+lista final de tabelas ORC (`atividade`, `meta`, `orcamento_atividade`, `orcamento_rubrica`,
+`rateio_planejado`, `funcionario`, `funcionario_custo`, `planejamento_atividade` — `indicador`/
+`indicador_atividade` confirmados não usados), e trouxe um achado estrutural real: `Participação
+Informada` referencia anexos específicos (1.2/1.3/1.3+1.4), e `plano.tipo_plano` sozinho não
+bastava. **Implementado**: campo novo `atividade.eixo` (catálogo de 7 valores, opcional) — ver
+`demandas.md`, Decisão 5. Blocos de ID pra IBGP (6) e ADAI (8) decididos ao vivo pelo Carlos,
+substituindo a sugestão anterior (bloco 1/3).
 
-Outros resultados da reunião já processados: dump do banco enviado pro Carlos testar localmente
-(pedido dele); página visual publicada explicando meta↔atividade pro Guaicuy (confirmado como a
-maior dúvida das ATIs); `conta_bancaria_extrato`/`conta_bancaria_documento` confirmadas como
-baixa prioridade (nunca usadas de verdade, Max tentou e desistiu); controle de acesso por ATI
-registrado como requisito futuro (Fase 2/3, não implementar ainda).
+**Achado importante sobre o processo real**: as ATIs mantêm um espelho do banco da CAMF (só com
+dado da própria instituição) e consultam ele pra saber que ID usar ao montar um script — confirma
+que a correção dos catálogos pequenos (realinhar IDs com produção) era necessária de verdade.
 
-Ver `demandas.md` (checklist "Fase 1", itens 13-18) para o detalhe completo de cada achado da
-reunião.
+**Confirmado que ainda não existe nenhum script real de orçamento** — nenhuma ATI mandou um
+ainda, então o schema (incluindo o campo `eixo` novo) segue sem teste prático.
+
+### 🎯 Próximo passo real: reunião com o Rodrigo (NACAB), 2026-08-09 9h
+
+Primeira validação com quem de fato escreve o script numa ATI — não só com o Carlos (que roda o
+script pra CAMF, mas não é quem monta). Perguntas específicas em `perguntas.md`, seção "Pro
+Rodrigo" (marcada como mais urgente): o que exatamente o espelho de banco da NACAB contém, se a
+lista de tabelas bate do lado de quem escreve, e se já existe algum rascunho de script de
+orçamento pro ciclo novo.
+
+Outros resultados já processados: dump do banco enviado pro Carlos testar localmente (pedido
+dele); página visual publicada explicando meta↔atividade pro Guaicuy (confirmado como a maior
+dúvida das ATIs); `conta_bancaria_extrato`/`conta_bancaria_documento` confirmadas como baixa
+prioridade (nunca usadas de verdade, Max tentou e desistiu); controle de acesso por ATI preparado
+no schema (`usuario_instituicao`, grupos de permissão — ver `system_design.md`), telas de fato
+ainda não (Fase 2).
+
+Ver `demandas.md` (checklist "Fase 1", itens 13-24 e Decisão 5) para o detalhe completo de cada
+achado.
 
 ### Trabalho autônomo enquanto o Carlos não confirma o resto (2026-08-07, usuário fora)
 
@@ -371,15 +392,31 @@ pra perguntar. Feito nessa sessão (cada passo em commit separado):
 - [`demandas.md`](demandas.md) — escopo, ordem de construção (Fases 1-4) e o log completo de
   decisões de arquitetura (por que cada tabela/campo existe do jeito que existe). Checar antes
   de propor tabela/coluna nova — a decisão já pode ter sido tomada e registrada lá.
+- [`system_design.md`](system_design.md) — convenções técnicas que se repetem pelo projeto
+  (`on_delete`, `db_default`, blocos de ID, alinhamento de catálogo com produção, fronteiras
+  entre apps). Complementa `demandas.md`: lá é "o que decidimos construir", aqui é "como
+  construímos". Checar antes de repetir um padrão já estabelecido.
+- **Documentação por domínio** (o que cada tabela representa, campos, relações — com mapa visual
+  publicado como Artifact linkado no topo de cada um): [`orcamento.md`](orcamento.md) (`ati_orc` —
+  o que a ATI planeja), [`atividade.md`](atividade.md) (`ati_acomp` — o que de fato aconteceu),
+  [`espacoparticipativo.md`](espacoparticipativo.md) (Fase 3), [`monitoramento.md`](monitoramento.md)
+  (Fase 4, não implementada).
 - [`apresentacao.md`](apresentacao.md), [`perguntas.md`](perguntas.md), [`explicacao.md`](explicacao.md)
-  — trio de documentos de apoio pra reuniões com CAMF (superiores, Josi, Carlos). `apresentacao.md`
-  é o discurso pra apresentar o sistema; `perguntas.md` é o roteiro de perguntas pra descobrir o
-  que falta saber (prioriza o Carlos, que sai 17/08); `explicacao.md` é pro próprio usuário
-  entender o trabalho técnico em linguagem simples, não pra mostrar a terceiros. Atualizar os 3
-  conforme o projeto avança, não deixar ficarem desatualizados antes da próxima reunião.
+  — trio de documentos de apoio pra reuniões com CAMF (superiores, Josi, Carlos, ATIs).
+  `apresentacao.md` é o discurso pra apresentar o sistema; `perguntas.md` é o roteiro de perguntas
+  pra descobrir o que falta saber (prioriza quem tem reunião marcada — ver seção do topo);
+  `explicacao.md` é pro próprio usuário entender o trabalho técnico em linguagem simples, não pra
+  mostrar a terceiros. Atualizar os 3 conforme o projeto avança, não deixar ficarem desatualizados
+  antes da próxima reunião.
+- **Reuniões realizadas**: transcrição bruta em `reuniao_<pessoa>_<contexto>.md` (ex.:
+  `reuniao_carlos_paulo.md`), síntese processada em `resultado_reuniao_<pessoa>.md` (ex.:
+  `resultado_reuniao_carlos.md`) — a síntese é o que vale ler primeiro, a transcrição é referência
+  se precisar do detalhe/citação exata.
+- [`exemplo_envio/`](exemplo_envio/) — scripts SQL **reais** que uma ATI já mandou (dado real,
+  gitignored por `*.sql`, nunca sobe pro GitHub) — referência de formato real, não fictício.
 - Perguntas institucionais em aberto (que só o diretor do projeto pode responder) continuam em
   `..\monitoramento-ati\reuniões\perguntas.md`, no repo de referência — algumas foram carregadas
-  também pro `perguntas.md` deste projeto, específicas da reunião com Josi/Carlos.
+  também pro `perguntas.md` deste projeto, específicas das reuniões com Josi/Carlos/ATIs.
 - Prioridade atual: deixar a **estrutura de banco** pronta pra virar o processo do Carlos
   (script SQL das ATIs → produção); refinar admin/UX vem depois.
 - **Nunca** rodar comando com senha em texto puro embutida (ver "Observações de segurança").

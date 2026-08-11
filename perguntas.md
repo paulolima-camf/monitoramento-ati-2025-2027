@@ -1,17 +1,100 @@
-# Perguntas pra reunião com Josi e Carlos — validação do banco novo
+# Perguntas pra reunião com Josi, Carlos e as ATIs — validação do banco novo
 
-Guia pra te ajudar a conduzir a reunião. Dividido por quem provavelmente sabe responder (Josi =
-regras de negócio/plano de trabalho; Carlos = processo operacional/scripts) — mas não precisa
-seguir à risca, pergunta pra quem estiver lá. Anota a resposta no campo **Resposta** de cada uma;
-depois eu incorporo tudo em `CLAUDE.md`/`demandas.md`.
+Guia pra te ajudar a conduzir a reunião. Dividido por quem provavelmente sabe responder (Rodrigo/
+ATIs = como o script é escrito de verdade, na ponta; Josi = regras de negócio/plano de trabalho;
+Carlos = processo operacional/scripts, já respondido em 2026-08-08) — mas não precisa seguir à
+risca, pergunta pra quem estiver lá. Anota a resposta no campo **Resposta** de cada uma; depois eu
+incorporo tudo em `CLAUDE.md`/`demandas.md`.
 
-**Sugestão de ordem**: comece pelas perguntas do Carlos (ele sai dia 17, são as mais urgentes de
-capturar antes que ele vá embora) e só depois vá pras da Josi (menos urgentes, mas importantes
-pra validar se o schema faz sentido).
+**Sugestão de ordem**: comece pelas perguntas do Rodrigo (reunião de amanhã, 2026-08-09 9h — é a
+mais urgente agora) e só depois vá pras da Josi (menos urgentes, mas importantes pra validar se o
+schema faz sentido). O bloco do Carlos já foi todo respondido — ver
+[`resultado_reuniao_carlos.md`](resultado_reuniao_carlos.md).
 
 ---
 
-## Pro Carlos (prioridade — ele sai dia 17)
+## Pro Rodrigo (NACAB) — reunião 2026-08-09, 9h [🎯 mais urgente]
+
+Primeira validação com quem de fato escreve o script numa ATI — o Carlos roda o script pra CAMF,
+mas não é ele quem monta. Contexto completo em `resultado_reuniao_carlos.md`.
+
+### R1. O que exatamente tem no "espelho" do nosso banco que vocês mantêm?
+
+**Contexto**: o Carlos revelou que cada ATI mantém uma cópia (espelho) do banco de dados da CAMF,
+só com os dados da própria instituição, e é aí que vocês consultam os IDs antes de montar um
+script (ex.: `rubrica_padrao_id=7`). Ele não sabia dizer exatamente o que esse espelho contém.
+
+**Pergunta simplificada**: Quais tabelas esse espelho de vocês tem? Com que frequência sincroniza
+com o banco da CAMF? É manual (vocês pedem um dump) ou automático? Isso é importante pra gente
+saber: quando o banco novo entrar em produção, o espelho de vocês precisa ser recriado apontando
+pra ele — queremos entender o processo antes de esse dia chegar.
+
+**Resposta**:
+
+### R2. A lista de tabelas de orçamento bate com o que vocês realmente mandam?
+
+**Contexto**: confirmamos com o Carlos que as tabelas de orçamento usadas de verdade são
+`atividade`, `meta`, `orcamento_atividade`, `orcamento_rubrica`, `rateio_planejado`,
+`funcionario`, `funcionario_custo`, `planejamento_atividade` — e que `indicador`/
+`indicador_atividade` não são usadas (só a NACAB preencheu uma vez, em 2023).
+
+**Pergunta simplificada**: Do seu lado, escrevendo o script, essa lista bate? Falta alguma tabela
+que vocês mandam e a gente não sabe? Sobre `indicador_atividade` especificamente — foi vocês que
+preencheram em 2023, lembra por quê? Ainda faz sentido, ou pode ficar de fora mesmo?
+
+**Resposta**:
+
+### R3. A NACAB já tem algum rascunho de script de orçamento pro ciclo 2025-2027?
+
+**Contexto**: o Carlos confirmou que nenhuma ATI mandou ainda um script real de orçamento
+(`atividade`/`meta`/`orcamento_atividade`/`orcamento_rubrica`) pro ciclo novo — só temos exemplos
+que nós mesmos montamos.
+
+**Pergunta simplificada**: Vocês já têm algo montado, mesmo que rascunho ou incompleto? Se tiver,
+seria muito útil testar contra o banco novo agora, antes de qualquer coisa ir pra produção.
+
+**Resposta**:
+
+### R4. Como vocês decidem hoje a qual anexo uma atividade de Participação Informada se refere?
+
+**Contexto**: implementamos um campo novo (`atividade.eixo`) depois que o Carlos explicou que
+atividades de Participação Informada podem se referir a um anexo específico (1.2, 1.3, 1.3+1.4).
+Usamos um catálogo de 7 valores (Anexo I.1, I.2, I.3, I.3 e I.4, Gestão, Participação Informada,
+PCT) de uma Nota Técnica — mas não confirmamos com quem escreve o script de verdade.
+
+**Pergunta simplificada**: Na prática, quando vocês registram uma atividade de Participação
+Informada, vocês já sabem/anotam a qual anexo específico ela se refere? Esse catálogo de 7
+valores faz sentido pro que vocês usam, ou falta/sobra alguma coisa?
+
+**Resposta**:
+
+### R5. Faixa de ID da NACAB — é só o bloco 2, ou vai até o bloco 4?
+
+**Contexto**: o Carlos descreveu o intervalo da NACAB como "de 2.000.000 até 4.000.000" (dois
+blocos), mas os dados reais que vimos só usavam o bloco 2 (2.000.001-2.999.999).
+
+**Pergunta simplificada**: A faixa reservada pra NACAB é só o bloco 2, ou tem mais espaço
+reservado (bloco 3) pra crescer? Isso importa pra gente não reaproveitar esse bloco por engano
+com outra ATI no futuro.
+
+**Resposta**:
+
+### R6. O que mais incomoda no processo atual de mandar script pra CAMF?
+
+**Contexto**: estamos desenhando uma Fase 2 (portal de upload self-service) pensada
+principalmente pras ATIs novas (IBGP), mas o Carlos sugeriu que ATIs como a NACAB, que já têm
+processo rodando, devem continuar podendo mandar script.
+
+**Pergunta simplificada**: Existe algum ponto de atrito real no processo de hoje que vocês
+gostariam que fosse resolvido (mesmo continuando com script)? E se a gente mostrasse um portal
+alternativo (temos um protótipo), faria sentido pra vocês usarem, ou preferem continuar como
+está?
+
+**Resposta**:
+
+---
+
+## Pro Carlos (✅ respondido em 2026-08-08 — ver `resultado_reuniao_carlos.md`)
 
 ### C1. Como você decide a faixa de ID de cada ATI?
 

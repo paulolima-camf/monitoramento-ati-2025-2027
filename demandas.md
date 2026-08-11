@@ -312,8 +312,10 @@ produção, sempre.
       responde 200, todos os 67 models aparecem registrados no admin. **Concluído 2026-08-06.**
 - [x] **6.** Criar superusuário local (`Camf`, via script direto no ORM pra não expor senha em
       comando de terminal). **Concluído 2026-08-06.**
-- [ ] **7.** Testar cadastro manual e refinar admin — despriorizado, movido pro fim da lista
-      (depois do passo 10/11); não bloqueia o próximo passo real.
+- [x] **7.** Testar cadastro manual e refinar admin — item ficou obsoleto/duplicado, superado
+      pelos itens 12 (cadastro manual testado nas 5 tabelas novas) e 13 (refinamento completo do
+      admin.py nos 4 apps), ambos já concluídos. Marcando como fechado aqui só pra não deixar um
+      `[ ]` órfão no meio do checklist.
 - [x] **8.** Repositório GitHub criado pelo usuário
       (`https://github.com/paulolima-camf/monitoramento-ati-2025-2027`) — remote adicionado e
       primeiro commit (`a28353a`) enviado com sucesso pra `main`. **Concluído 2026-08-06.**
@@ -378,14 +380,17 @@ produção, sempre.
       o porquê de `atividade` ter duas colunas de vínculo (`plano_id` e `meta_id`) e perguntas
       comuns. Escopo: só Guaicuy por ora (não genérico pras 4 ATIs ainda) — replicar quando
       surgir a mesma dúvida nas outras.
-- [ ] **17. Requisito futuro (Fase 2/3, não implementar ainda): controle de acesso por ATI.**
+- [~] **17. Requisito futuro (Fase 2/3): controle de acesso por ATI — schema preparado
+      (2026-08-07), aplicação nas telas ainda não.**
       Levantado pela Josi na reunião de 2026-08-07: cada ATI só deveria ver/editar o próprio
       dado, nunca de outra — inclusive por preocupação de privacidade (mesmo sem nome, dá pra
       inferir quem é quem cruzando cargo+salário dentro da mesma instituição). Hoje só existe o
       usuário `Camf` (superusuário, vê tudo) porque é a CAMF quem roda os scripts pelas ATIs — não
-      é urgente enquanto isso continuar assim. Quando as ATIs começarem a usar o admin
-      diretamente (Fase 2), vai precisar de permissão/queryset filtrado por `instituicao` pra
-      usuários não-CAMF.
+      é urgente enquanto isso continuar assim. **Já implementado**: modelo `usuario_instituicao`
+      (M:N, vários usuários por ATI), grupos "CAMF"/"ATI" com permissões base, e uma mixin de
+      admin (`InstituicaoScopedAdminMixin`) pronta pra filtrar queryset por instituição — ver
+      `system_design.md`. **Falta**: aplicar a mixin modelo a modelo nos `ModelAdmin` relevantes —
+      só faz sentido fazer isso quando as ATIs começarem a usar o admin diretamente (Fase 2).
 - [x] **18. `conta_bancaria_extrato`/`conta_bancaria_documento` — confirmado baixa prioridade.**
       Josi confirmou na reunião: essas 2 tabelas foram tentadas pelo Max (ex-TI) mas nunca usadas
       de verdade — hoje o financeiro só usa a aba de `lancamento` mesmo; extrato bancário chega
