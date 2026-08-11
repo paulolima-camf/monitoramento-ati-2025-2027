@@ -5,6 +5,11 @@
 > **planeja fazer** e **quanto planeja gastar** — não o que de fato já aconteceu (isso é
 > [`atividade.md`](atividade.md)).
 
+> 🗺️ **Mapa visual das 14 tabelas de `ati_orc`** (o que cada uma representa, como se relacionam,
+> e exatamente o que é novo/removido/renomeado frente à produção): publicado como página à parte
+> — https://claude.ai/code/artifact/0376f2b6-b4cd-4dfb-b345-a07ef0ae18e3. O conteúdo detalhado
+> abaixo é a fonte de verdade; a página é a visão de conjunto pra quem prefere ver antes de ler.
+
 ## O que é esta parte do sistema
 
 Cada ATI, dentro de cada plano de trabalho (Anexo I.1 ou Participação Informada), define um

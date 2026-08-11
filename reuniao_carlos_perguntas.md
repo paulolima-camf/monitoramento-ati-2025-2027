@@ -18,6 +18,7 @@ Já em `perguntas.md` (C2). Candidatas: `atividade`, `meta`, `orcamento_atividad
 `indicador_atividade`. **Confirmar a lista exata.**
 
 **Resposta:**
+os scripts que a ATI envia estão em exemplo_envio
 
 ### 2. Como a ATI escreve `meta_id` em `atividade`? (achado novo, 2026-08-07)
 
@@ -32,6 +33,7 @@ resto?
 
 **Resposta:**
 
+
 ### 3. Orçamento mensal (`mes`) em vez de semestral (`semestre`) — como isso muda o script?
 
 **Contexto**: `orcamento_atividade` e `orcamento_rubrica` trocaram `semestre` por `mes` neste
@@ -45,6 +47,7 @@ uma mudança de processo que ainda precisa ser combinada com as ATIs? Existe alg
 exemplo, mesmo que rascunho, no formato novo?
 
 **Resposta:**
+Isso é um processo que vai ser combinado com as ATIs
 
 ### 4. Catálogos pequenos (cargo, CBO, categoria de atividade, rubrica...) — ✅ já corrigido, mas confirmar processo
 
@@ -75,6 +78,7 @@ mudar algo em produção, precisamos re-sincronizar).
 motivo forte, provavelmente vamos renomear de volta pra `meta` (compatibilidade).
 
 **Resposta:**
+Foi escolha
 
 ### 6. Bloco de ID pra IBGP e ADAI
 
