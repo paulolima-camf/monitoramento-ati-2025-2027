@@ -19,6 +19,16 @@ class meta(models.Model):
         unique_together = (('plano', 'codigo_local'),)
         ordering = ['plano', 'codigo_local']
 
+EIXO_CHOICES = [
+    ('anexo_i1', 'Anexo I.1'),
+    ('anexo_i2', 'Anexo I.2'),
+    ('anexo_i3', 'Anexo I.3'),
+    ('anexo_i3_i4', 'Anexo I.3 e I.4'),
+    ('gestao', 'Gestão'),
+    ('participacao_informada', 'Participação Informada'),
+    ('pct', 'PCT'),
+]
+
 class atividade(models.Model):
     id = models.AutoField(primary_key=True)
     plano = models.ForeignKey(plano, models.PROTECT, verbose_name='Plano')
@@ -32,6 +42,7 @@ class atividade(models.Model):
     situacao_atividade = models.ForeignKey(situacao_atividade, models.PROTECT, verbose_name='Situação')
     categoria_atividade = models.ForeignKey(categoria_atividade, models.PROTECT, verbose_name='Categoria')
     classificacao_atividade = models.ForeignKey(classificacao_atividade, models.PROTECT, verbose_name='Classificação')
+    eixo = models.CharField(max_length=30, choices=EIXO_CHOICES, blank=True, null=True, verbose_name='Eixo (anexo específico)', db_comment='Adicionado em 2026-08-08, confirmado com o Carlos: plano.tipo_plano não basta — uma atividade de Participação Informada pode se referenciar a um anexo específico (1.2, 1.3, 1.3+1.4), e a CAMF faz análise trimestral de orçamento por anexo mesmo dentro de Participação Informada. Catálogo de 7 valores da Nota Técnica 001/2024 (já referenciado em demandas.md desde 2026-08-06 como expansão futura). Opcional — atividades de Anexo I.1 normalmente não precisam preencher, já que o plano inteiro já é esse anexo.')
     indica_ausencia_produto = models.BooleanField(default=0, db_default=0, verbose_name='Não gera produto')
     indica_ausencia_indicador = models.BooleanField(default=0, db_default=0, blank=True, null=True, verbose_name='Não possui indicador')
     indica_gestao = models.BooleanField(default=0, db_default=0, verbose_name='Gestão')
@@ -47,7 +58,9 @@ class atividade(models.Model):
     # Nota (2026-08-06): as flags indica_anexo_i1/i2/i3_i4/ii do projeto de referência foram
     # removidas de propósito — o próprio João (que viu o schema original ser desenhado) confirmou
     # que isso foi um erro de modelagem do Max. O tipo de plano (Anexo I.1/Participação
-    # Informada/Processo) já vem de `atividade.plano.tipo_plano`, não precisa duplicar aqui.
+    # Informada/Processo) já vem de `atividade.plano.tipo_plano`. O campo `eixo` acima (2026-08-08)
+    # não é uma volta atrás dessa decisão — continua sendo um campo único (não 4 booleanos), só
+    # que granular o bastante pra cobrir o caso real que o Carlos trouxe.
 
 class rateio_planejado(models.Model):
     """Percentual de rateio de RH de um funcionário entre planos — fixo pro plano inteiro,

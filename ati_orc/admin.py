@@ -36,9 +36,9 @@ class OrcamentoAtividadeInline(admin.TabularInline):
     autocomplete_fields = ['rubrica_padrao']
 
 class AtividadeAdmin(BaseAdmin):
-    list_display = ('plano', 'descricao', 'meta', 'dt_inicio', 'dt_fim', 'situacao_atividade')
+    list_display = ('plano', 'descricao', 'meta', 'eixo', 'dt_inicio', 'dt_fim', 'situacao_atividade')
     list_filter = [
-        ('plano', RelatedDropdownFilter), ('meta', RelatedDropdownFilter),
+        ('plano', RelatedDropdownFilter), ('meta', RelatedDropdownFilter), ('eixo', DropdownFilter),
         ('situacao_atividade', RelatedDropdownFilter), ('categoria_atividade', RelatedDropdownFilter),
         ('classificacao_atividade', RelatedDropdownFilter), ('indica_gestao', BooleanFieldListFilter),
     ]
