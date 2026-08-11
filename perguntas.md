@@ -48,7 +48,18 @@ assim, **confirmar com o Carlos antes de usar de verdade** — ele pode ter outr
 mente que a gente não tem visibilidade (ex.: ordem de entrada da ATI no sistema, alguma
 convenção documentada em outro lugar).
 
-**Resposta**:
+**✅ RESOLVIDA (reunião de 2026-08-08, ver `reuniao_carlos_paulo.md`)**: nossa sugestão **não foi
+usada** — Carlos decidiu ao vivo, na hora: **IBGP = bloco 6, ADAI = bloco 8** ("Posso pular a IBGP
+de 6 a 8, e a outra de 8 a 10? [...] Isso é arbitrário, né? A pessoa que cria ali na hora."). Achado
+complementar: os blocos existentes são ligados à **região** de cada ATI, não à ordem de entrada
+("Por que a Aedas ficou com o primeiro? Porque ela é R1 e R2. Por que a NACAB ficou com a segunda
+faixa? Porque é R3... o Guaicuy é R4 e R5"). Carlos também descreveu o intervalo da NACAB como
+"de 2.000.000 até 4.000.000" (dois blocos, não um) — diferente do que documentamos (bloco 2
+sozinho); não é urgente reconciliar, só registrar que a regra é menos rígida do que pensávamos.
+Confirmado também: cada novo ciclo zera a contagem dentro do bloco (Guaicuy 2025-2027 começa em
+`4.000.001`, não continua de onde o ciclo antigo parou).
+
+**Resposta**: bloco 6 (IBGP), bloco 8 (ADAI) — confirmado por Carlos em 2026-08-08.
 
 ### C2. Que outras tabelas/scripts você recebe regularmente, além das 6 que testamos? [🎯 MAIS URGENTE — confirmar terça]
 
@@ -60,15 +71,17 @@ outras tabelas (orçamento, atividade, conta bancária, indicador, produto...).
 rodar, com que frequência, e quais praticamente nunca usam? (isso ajuda a priorizar o que testar
 a seguir, em vez de eu adivinhar)
 
-**Status**: **Parcialmente resolvida (reunião de 2026-08-07)** — o Poeri quer **só o banco de
-orçamento primeiro**, não tudo. Carlos confirmou que das tabelas de `ati_orc` (ORC), só **5-6**
-são as que as ATIs de fato mandam script — mas **não sabia de cabeça quais exatamente** ("não
-sei se orc produto eles mandam, acho que não"). **Isso vira a pergunta mais urgente pra terça**:
-qual a lista exata das 5-6 tabelas de ORC. Nossas candidatas, a confirmar: `atividade`, `meta`,
-`orcamento_atividade`, `orcamento_rubrica` — prováveis "não": `produto`, `produto_atividade`,
-`indicador`, `indicador_atividade` (Carlos deu sinal que não).
+**Status**: **✅ Resolvida (reunião de 2026-08-08)** — indo tabela por tabela no admin com o
+Carlos. Confirmado **usadas de verdade**: `atividade`, `meta` (nova), `orcamento_atividade`,
+`orcamento_rubrica`, `rateio_planejado` (nova, só controle), `funcionario` (ati_orc),
+`funcionario_custo`, `planejamento_atividade` (achado novo — não estava na nossa lista de
+candidatas, mas Carlos confirmou que é enviada pra popular o banco). **Confirmado não usadas**:
+`indicador`, `indicador_atividade` ("hoje em dia eles não usam" — só a NACAB preencheu uma vez, em
+2023, "não é obrigatório"). `produto`/`produto_atividade`: uso incerto, mantidas no schema por
+segurança, baixa prioridade. Detalhe completo em `reuniao_carlos_perguntas.md`.
 
-**Resposta**:
+**Resposta**: atividade, meta, orcamento_atividade, orcamento_rubrica, rateio_planejado,
+funcionario, funcionario_custo, planejamento_atividade — confirmado por Carlos em 2026-08-08.
 
 ### C3. Alguma ATI já tem (ou está preparando) um script pro ciclo 2025-2027 — atividade, orçamento, conta bancária?
 
@@ -78,7 +91,11 @@ exemplo equivalente pro ciclo novo, mas seria muito melhor validar com um script
 **Pergunta simplificada**: Alguma ATI já mandou (ou sinalizou que vai mandar em breve) o primeiro
 script de atividade/orçamento já sob o Anexo I.1 ou Participação Informada do ciclo 2025-2027?
 
-**Status**: Pendente — se a resposta for sim, é o próximo teste real a fazer.
+**Status**: **✅ Resolvida (2026-08-08)** — não, nenhuma ATI mandou ainda ("Não, não mandaram
+nada"). Confirma que não existe script real de orçamento em lugar nenhum ainda — segue sendo o
+próximo teste real a fazer, assim que existir.
+
+**Resposta**: não, nenhuma ATI mandou script de orçamento do ciclo novo ainda.
 
 ### C4. Existe algum passo manual que você faz antes/depois de rodar o script, que não está no SQL?
 
@@ -89,9 +106,15 @@ manual, ajuste, comunicação com a ATI, etc. em volta.
 pede ajuste pra ATI?) e depois de rodar (confirma no admin? avisa alguém?)? Tem algum checklist,
 mesmo informal?
 
-**Status**: Pendente — importante pra Fase 2 (telas de upload), não bloqueia validação de hoje.
+**Status**: **✅ Resolvida (2026-08-08)** — rodar o script é só isso, sem verificação manual antes.
+Depois de rodar, Carlos atualiza manualmente tabelas do Excel vinculadas ao banco (via views) —
+"vou lá no Excel, abro tabela por tabela e atualizo, só dá aquele comando atualizar". Quando o
+banco novo for pra produção, esse vínculo Excel↔banco precisa ser recriado apontando pro banco
+novo — o próprio Carlos notou isso ("a gente vai ter que criar as mesmas tabelas que a gente tem,
+mas agora pra esse plano novo").
 
 **Resposta**:
+Vincular tabelas de exceL
 
 ---
 

@@ -361,9 +361,11 @@ produção, sempre.
       **orçamento** (`atividade`, `meta`, `orcamento_atividade`, `orcamento_rubrica` — candidatas,
       a confirmar exatamente quais com o Carlos) ainda **não foram testadas com script real
       nenhum** — é isso que vira o gate de verdade da Fase 1, não o que já testamos.
-- [ ] 🎯 **14. Sessão prática com o Carlos — terça-feira de manhã (~9h, combinado em reunião)**:
-      rodar os scripts de orçamento de exemplo juntos, ao vivo, e confirmar com ele exatamente
-      quais 5-6 tabelas de ORC as ATIs mandam. **Esse é o próximo passo real do projeto agora.**
+- [x] **14. Sessão prática com o Carlos — realizada em 2026-08-08.** Transcrição completa em
+      `reuniao_carlos_paulo.md`. Foi além do combinado: confirmou a lista final de tabelas ORC,
+      resolveu 8 das 9 perguntas do roteiro (`reuniao_carlos_perguntas.md`), e trouxe um achado
+      estrutural novo que virou a **Decisão 5** (campo `eixo` em `atividade`) — ver detalhe lá e
+      no bloco "🎯 Próximos passos — entrega de ORC" logo abaixo do checklist.
 - [x] **15. Dump do banco enviado pro Carlos testar localmente** — pedido dele na reunião
       (`Se você quiser me mandar depois o dump, só pra eu testar, rodar aqui`). Gerado em
       2026-08-07 (`mysqldump --single-transaction --routines --triggers`, 78 tabelas), guardado
@@ -390,21 +392,50 @@ produção, sempre.
       em PDF por fora e é lançado manualmente ali. **Decisão**: manter as 2 tabelas no schema (não
       custa nada, remover exigiria migration por pouco ganho), mas não investir tempo refinando
       admin/testes nelas — não são o caminho real usado.
+- [x] **19. Correção dos catálogos pequenos com IDs de produção** — aplicada em 2026-08-07/08 com
+      autorização do usuário (`import_catalogo_producao`, 11 catálogos). Confirmado necessária na
+      reunião de 2026-08-08: as ATIs consultam um **espelho do nosso banco** (só com dado da
+      própria instituição) pra saber que ID usar ao escrever script — ver Decisão 4, achado 2.
+- [x] **20. Campo `eixo` em `atividade` — implementado 2026-08-08.** Achado da sessão prática com
+      o Carlos: `plano.tipo_plano` não é granular o suficiente pra Participação Informada, que
+      referencia anexos específicos (1.2/1.3/1.3+1.4). Ver **Decisão 5** abaixo pro detalhe
+      completo.
+- [x] **21. Lista final de tabelas ORC confirmada (2026-08-08)** — `atividade`, `meta`,
+      `orcamento_atividade`, `orcamento_rubrica`, `rateio_planejado`, `funcionario`,
+      `funcionario_custo`, `planejamento_atividade` (achado — não estava na lista de candidatas
+      antes). Não usadas: `indicador`, `indicador_atividade`. Ver bloco "🎯 Próximos passos —
+      entrega de ORC" abaixo.
+- [x] **22. Bloco de ID pra IBGP e ADAI — decidido pelo Carlos (2026-08-08): bloco 6 (IBGP), bloco
+      8 (ADAI)**. Substitui a sugestão anterior (bloco 1/3) — nunca usada de fato. Atualizado em
+      `perguntas.md`, C1.
+- [ ] 🎯 **23. Reunião com o Rodrigo (NACAB) — amanhã, 2026-08-09, 9h.** Primeira validação com
+      quem de fato escreve o script numa ATI (não só com o Carlos). Pauta: confirmar o conteúdo do
+      espelho de banco que a ATI usa pra montar script (item 19), e validar a lista de tabelas ORC
+      (item 21) do ponto de vista de quem escreve. **Esse é o próximo passo real do projeto
+      agora.**
+- [ ] **24. Requisitos novos pra Fase 2 (portal de upload), do feedback do Carlos sobre o
+      protótipo (`portal_ati_prototipo`)** — não implementar ainda, só registrar: (a) ATIs antigas
+      (Guaicuy, NACAB) mantêm o caminho de script, não forçar migração; (b) ATIs novas (IBGP
+      principalmente) usam o portal self-service; (c) validação em tempo real obrigatória, erro
+      visível na hora; (d) fluxo de correção restrito — só alguns campos editáveis (descrição,
+      fornecedor, valor, rubrica), nunca a data de pagamento/competência, hoje travada pelo prazo
+      de envio (dia 25 do mês seguinte). Detalhe completo em `reuniao_carlos_perguntas.md`.
 
 **— A partir daqui, envolve produção. —**
 
-- [ ] 🛑 **19. Subir o projeto pra VM de produção** (não é "replicar o banco" — é subir o projeto
+- [ ] 🛑 **25. Subir o projeto pra VM de produção** (não é "replicar o banco" — é subir o projeto
       Django inteiro, banco incluso; termo corrigido em 2026-08-07 a pedido do usuário) —
       **último passo de uma sequência, não algo isolado**: (a) estrutura validada aqui em
       localhost (em andamento), (b) validada com o
-      time (Josi/Carlos — reunião de 2026-08-07 já foi uma rodada disso, terça-feira é a
-      próxima), (c) só então criar o banco na mesma VM que já roda o sistema atual, rodar as
-      mesmas migrations lá, decidir forma de deploy (mesma VM/path novo/gunicorn separado, ainda
-      não decidido) e trocar a conexão da Josi/financeiro no DBeaver pro banco novo. **NUNCA
-      fazer isso sem o usuário confirmar diretamente nesta conversa**, mesmo que os passos
-      anteriores pareçam prontos — produção é dado real de uma fiscalização em andamento, e a
-      VM de produção é a mesma que já roda o sistema `monitoramento-ati` atual (não é uma VM
-      nova nem um banco desconhecido — ver `CLAUDE.md`, "Infraestrutura de produção").
+      time (Josi/Carlos — reuniões de 2026-08-07 e 2026-08-08 já foram rodadas disso, a de
+      amanhã com o Rodrigo é a próxima), (c) só então criar o banco na mesma VM que já roda o
+      sistema atual, rodar as mesmas migrations lá, decidir forma de deploy (mesma VM/path
+      novo/gunicorn separado, ainda não decidido) e trocar a conexão da Josi/financeiro no
+      DBeaver pro banco novo. **NUNCA fazer isso sem o usuário confirmar diretamente nesta
+      conversa**, mesmo que os passos anteriores pareçam prontos — produção é dado real de uma
+      fiscalização em andamento, e a VM de produção é a mesma que já roda o sistema
+      `monitoramento-ati` atual (não é uma VM nova nem um banco desconhecido — ver `CLAUDE.md`,
+      "Infraestrutura de produção").
 
 Cada passo vira um commit separado, não um só gigante — mais fácil revisar/reverter se algo não
 bater.
@@ -522,16 +553,95 @@ migrado pra essa faixa nova (cascata em 6 tabelas que referenciavam o funcionár
   explícita de não misturar dado desse ciclo no banco novo. Validados via exemplo equivalente do
   ciclo novo (ver acima).
 
-### Próximos passos
+### Próximos passos [status em 2026-08-08 — ver bloco "🎯 Próximos passos — entrega de ORC" abaixo]
 
 - [x] Testar `lancamento`/`timesheet` com exemplo do ciclo 2025-2027. **Concluído 2026-08-07.**
-- [ ] 🎯 **Mostrar pra Josi e pro Carlos pra validação** — próximo marco combinado com o usuário
-      (2026-08-07). As 6 tabelas do fluxo real de ATI estão provadas; falta validação humana de
-      quem entende o processo de verdade antes de qualquer passo em direção à produção.
+- [x] **Mostrar pra Josi e pro Carlos pra validação** — aconteceu em 2026-08-07 (Josi/Carlos) e
+      2026-08-08 (sessão prática com o Carlos). As 6 tabelas de execução seguem provadas; o foco
+      virou orçamento (ver Decisão 5 e o bloco de próximos passos logo abaixo).
 - [ ] **Conversar com a ATI (Guaicuy) sobre eventualmente ajustar como ela escreve o script** —
       o usuário sinalizou abertura pra isso. Não é urgente: o formato atual já roda quase sem
       mudança. Se decidir mudar algo, provavelmente vale mudar só o nome do banco no cabeçalho
       (ela manda pro nome certo direto) — não precisa de mudança estrutural.
+
+## Decisão 5 — campo `eixo` em `atividade` [IMPLEMENTADA — 2026-08-08]
+
+### O problema
+
+Explicando pro Carlos, numa sessão prática, por que cortamos os 4 booleanos `indica_anexo_*` de
+`atividade` (ver Decisão 2, item 8), ele apontou uma lacuna real: **"Participação Informada" não é
+uma categoria monolítica** — ela referencia anexos específicos. Citação direta (transcrição
+completa em `reuniao_carlos_paulo.md`):
+
+> "vai ter atividade da participação informada que é vinculada ao anexo 1.2. Vai ter atividade da
+> participação informada que é vinculada a 1.3 e 1.4."
+
+E o motivo de isso importar de verdade, não só semântica:
+
+> "eu acho importante a gente ter essa separação, porque tem uma análise que a gente faz
+> trimestral... falando da parte de orçamento, a gente olha por anexo também... no participação
+> informada a gente vai olhar com quais recursos foram gastos com quais atividades... foi pra o
+> anexo 1.2, 1.3 e tal."
+
+Ou seja: `plano.tipo_plano` (Anexo I.1 / Participação Informada / Processo — 3 valores) resolve a
+separação de banco/orçamento no nível do **plano inteiro**, mas a CAMF precisa filtrar orçamento
+por anexo **dentro** de um plano de Participação Informada, atividade por atividade. Com só 3
+valores em `tipo_plano`, essa pergunta não tem como ser respondida pelo banco.
+
+### A decisão
+
+**Campo novo, único, não uma volta aos 4 booleanos** — mantém a correção original (Decisão 2, item
+8), só que granular o bastante: `atividade.eixo`, `CharField` com `choices`, **opcional**
+(atividades de Anexo I.1 normalmente não precisam preencher, já que o plano inteiro já é esse
+anexo — só relevante pra atividades de Participação Informada que precisam apontar o anexo
+específico). Catálogo de 7 valores, reaproveitando a Nota Técnica 001/2024 que já estava
+documentada desde 2026-08-06 como "referência caso precise expandir":
+
+```python
+EIXO_CHOICES = [
+    ('anexo_i1', 'Anexo I.1'),
+    ('anexo_i2', 'Anexo I.2'),
+    ('anexo_i3', 'Anexo I.3'),
+    ('anexo_i3_i4', 'Anexo I.3 e I.4'),
+    ('gestao', 'Gestão'),
+    ('participacao_informada', 'Participação Informada'),
+    ('pct', 'PCT'),
+]
+```
+
+Implementado em `ati_orc/models.py`, migration `0004_atividade_eixo`, testado no admin
+(changelist + tela de adicionar, campo aparece corretamente). Ver `orcamento.md` e o mapa visual
+de `ati_orc` (Artifact) pro detalhe de campo.
+
+### O que ainda não está resolvido
+
+- Não confirmamos com a Josi se o catálogo de 7 valores está completo/correto pro uso real — ele
+  veio de uma Nota Técnica, não de uma validação direta com quem escreve os planos. Ainda é a
+  pergunta J1 em `perguntas.md` (schema faz sentido pra você?).
+- Não decidimos se `eixo` deveria também aparecer em `orcamento_atividade`/`orcamento_rubrica`
+  diretamente (pra facilitar a consulta trimestral "quanto foi gasto no anexo X") ou se um filtro
+  via `atividade.eixo` já resolve o caso de uso do Carlos. Por ora, ficou só em `atividade`
+  (mais simples, expande depois se a consulta trimestral precisar).
+
+## 🎯 Próximos passos — entrega de ORC (atualizado 2026-08-08)
+
+O que falta, em ordem, pra fechar a Fase 1 (banco de orçamento pronto pra assumir o processo do
+Carlos):
+
+1. **Reunião com o Rodrigo (NACAB), amanhã 2026-08-09 9h** — validar com quem escreve o script de
+   verdade numa ATI (não só com o Carlos). Confirmar o conteúdo do espelho de banco da ATI
+   (pergunta em aberto — nem o Carlos sabe exatamente o que tem lá) e a lista final de tabelas ORC.
+2. **Confirmar com a Josi** o catálogo de 7 valores de `eixo` e se a estrutura geral de `meta`
+   ainda faz sentido pra ela (perguntas J1, `perguntas.md`) — pendente desde 2026-08-05.
+3. **Confirmar o processo de população de `ati_orc.meta`** — quem cadastra (provavelmente Josi, a
+   partir do plano de trabalho oficial) e quando, já que precisa existir **antes** da ATI
+   referenciar `meta_id` num script de `atividade`.
+4. **Testar as 8 tabelas ORC confirmadas com script real**, assim que alguma ATI mandar um (item
+   23 do checklist — nenhuma mandou ainda, confirmado pelo Carlos em 2026-08-08).
+5. **Decidir se `eixo` precisa se propagar pra `orcamento_atividade`/`orcamento_rubrica`** (ver
+   Decisão 5, "o que ainda não está resolvido") — só depois que a consulta trimestral por anexo
+   for desenhada de verdade com a CAMF.
+6. Só depois disso, considerar produção (item 25 do checklist — nunca sem confirmação explícita).
 
 ## Fora de escopo por agora
 
@@ -579,3 +689,18 @@ versão completa do Modelo de Avaliação R1/R2, fórmula de nota, etc.) continu
   e adições da Fase 1, `makemigrations`/`migrate` rodados com sucesso (zero bugs de dependência,
   diferente do repo de referência), smoke test local (`check`/`runserver`/admin) passando. Ver
   checklist acima pro que falta antes de produção.
+- 2026-08-07 — Validado com scripts SQL reais do Guaicuy (Decisão 4), `db_default` corrigido em
+  66 campos, blocos de ID por ATI confirmados empiricamente, catálogos pequenos realinhados com
+  produção (achado crítico — ver Decisão 4, achado 2, e `orcamento.md`), Fase 3 (espaços
+  participativos) implementada, `usuario_instituicao`/grupos de permissão preparados
+  (`system_design.md`), reunião de validação com Josi/Carlos trouxe a correção de escopo (Poeri
+  quer banco de orçamento primeiro).
+- 2026-08-08 — **Sessão prática com o Carlos** (transcrição em `reuniao_carlos_paulo.md`).
+  Resolveu 8 das 9 perguntas do roteiro (`reuniao_carlos_perguntas.md`) e confirmou a lista final
+  de tabelas ORC (`atividade`, `meta`, `orcamento_atividade`, `orcamento_rubrica`,
+  `rateio_planejado`, `funcionario`, `funcionario_custo`, `planejamento_atividade` — `indicador`/
+  `indicador_atividade` confirmados não usados). Trouxe um achado estrutural real: `Participação
+  Informada` referencia anexos específicos, `plano.tipo_plano` não é granular o suficiente —
+  **Decisão 5**, campo `atividade.eixo` implementado. Blocos de ID pra IBGP (6) e ADAI (8)
+  decididos ao vivo com o Carlos, substituindo nossa sugestão anterior. Reunião de validação com
+  uma ATI de verdade (Rodrigo, NACAB) marcada pra 2026-08-09 9h — próximo passo real.

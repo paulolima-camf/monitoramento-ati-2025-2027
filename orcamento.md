@@ -81,22 +81,22 @@ novo se mais catálogos precisarem do mesmo tratamento.
 
 | Tabela | Diferença encontrada | Impacto num script real |
 |---|---|---|
-| `atividade` | Removidos os 4 booleanos `indica_anexo_i1/i2/i3_i4/ii` e `indica_organizacao_social`/`indica_reconhecimento` (cruft, já documentado). **Adicionado `meta_id`, obrigatório, sem equivalente em produção.** | Script real vai ter colunas a menos (falha se INSERT citar as removidas) e precisa de uma coluna nova que não existia — **como a ATI vai saber qual meta usar?** Pergunta central de terça. |
-| `orcamento_atividade` | Campo `semestre` virou `mes` (decisão consciente, orçamento mensal). | **Todo script real de orçamento por atividade vai falhar** — a coluna `semestre` não existe mais. Não tem como rodar "como está": precisa decidir como a ATI vai reportar (12 linhas por rubrica em vez de 2? conversão automática?). |
-| `orcamento_rubrica` | Mesma mudança `semestre`→`mes`. | Mesmo impacto do item acima. |
-| `indicador` | Campo se chama `meta_valor` aqui, mas **`meta` em produção**. Não encontrei nenhum comentário explicando o motivo do rename — parece não intencional. | Script real com `INSERT INTO ati_orc_indicador (...,meta,...)` falha (coluna não existe). Vale decidir: renomear de volta pra `meta` (compatibilidade) ou manter e documentar como decisão deliberada. |
+| `atividade` | Removidos os 4 booleanos `indica_anexo_i1/i2/i3_i4/ii` e `indica_organizacao_social`/`indica_reconhecimento` (cruft, já documentado). **Adicionado `meta_id`** (obrigatório) **e `eixo`** (opcional, novo em 2026-08-08). | ✅ Resolvido — meta vem do plano de trabalho, não é a ATI quem cria (ver reunião com Carlos). `eixo` cobre o caso de Participação Informada referenciar anexo específico (1.2/1.3/1.3+1.4), achado na mesma reunião. |
+| `orcamento_atividade` | Campo `semestre` virou `mes` (decisão consciente, orçamento mensal). | ✅ Resolvido — Carlos confirmou que o orçamento das ATIs já é mensal internamente, não é mudança de processo, só de formato do script. |
+| `orcamento_rubrica` | Mesma mudança `semestre`→`mes`. | Mesmo — resolvido. |
+| `indicador` | Campo se chama `meta_valor` aqui, `meta` em produção. | ✅ **Confirmado proposital** (reunião de 2026-08-08) — nome escolhido pra não colidir conceitualmente com a nova tabela `meta`. Não é bug, não será revertido. |
 | `detalhe_atividade` / `detalhe_atividade_rubrica` | Nenhuma — colunas idênticas às de produção. | 100% compatível. |
-| `funcionario` (ati_orc) | Nenhuma — já validado com script real. | 100% compatível (confirmado). |
-| `funcionario_custo` | Nenhuma — mesmas colunas de produção. | Provavelmente compatível (não testado ainda, mas mesmo formato de `funcionario_pagamento`, que já validamos). |
-| `indicador_atividade` / `produto_atividade` / `produto` | Nenhuma. | 100% compatível. |
-| `planejamento_atividade` | Nenhuma — produção já usava `mes`, não `semestre`, aqui. | 100% compatível. |
-| `meta` / `rateio_planejado` | Não existem em produção — 100% novas. | Não há "script antigo" pra comparar — é conceito novo do ciclo 2025-2027. |
-| **Catálogos pequenos** (`cargo_padrao`, `cbo`, `classificacao_rh`, `categoria_atividade`, `classificacao_atividade`, `situacao_atividade`, `atividade_padrao`, `rubrica_padrao`) | **IDs não batiam com produção** (achado crítico acima). | ✅ Corrigido — os 11 catálogos foram realinhados com os IDs reais de produção em 2026-08-07. |
+| `funcionario` (ati_orc) | Nenhuma — já validado com script real. | 100% compatível (confirmado), e confirmado usado pelas ATIs. |
+| `funcionario_custo` | Nenhuma — mesmas colunas de produção. | Confirmado usado (reunião 2026-08-08), mesmo formato de `funcionario_pagamento`, que já validamos. |
+| `indicador_atividade` / `produto_atividade` / `produto` | Nenhuma. | **`indicador`/`indicador_atividade` confirmados NÃO usados** pelas ATIs hoje (reunião 2026-08-08) — só a NACAB preencheu uma vez, em 2023, não é obrigatório. `produto`/`produto_atividade`: uso incerto, mantidas por segurança. |
+| `planejamento_atividade` | Nenhuma — produção já usava `mes`, não `semestre`, aqui. | **Confirmado usado** pelas ATIs pra popular o banco (achado na reunião — não estava na nossa lista de candidatas antes). |
+| `meta` / `rateio_planejado` | Não existem em produção — 100% novas. | Confirmado: metas vêm prontas do plano de trabalho, ATI só aloca atividade à meta — não cria meta nova. `rateio_planejado` confirmado como só controle (não influencia cálculo automático ainda). |
+| **Catálogos pequenos** (`cargo_padrao`, `cbo`, `classificacao_rh`, `categoria_atividade`, `classificacao_atividade`, `situacao_atividade`, `atividade_padrao`, `rubrica_padrao`) | **IDs não batiam com produção** (achado crítico acima). | ✅ Corrigido — os 11 catálogos foram realinhados com os IDs reais de produção em 2026-08-07. **Confirmado necessário** (reunião 2026-08-08): as ATIs têm um espelho do nosso banco, só com dado da própria instituição, e consultam esse espelho pra saber que ID usar. |
 
-**Resumo pra terça**: mesmo sem ter um script real de orçamento em mãos, já sabemos que `semestre`
-→`mes` vai quebrar 100% dos scripts de `orcamento_atividade`/`orcamento_rubrica` como estão hoje,
-e que `meta_id` obrigatório em `atividade` é uma pergunta em aberto sobre processo. Os catálogos
-pequenos já foram realinhados com produção — não é mais bloqueio.
+**Lista final de tabelas ORC usadas de verdade** (confirmada por Carlos em 2026-08-08, ver
+`reuniao_carlos_perguntas.md`): `atividade`, `meta`, `orcamento_atividade`, `orcamento_rubrica`,
+`rateio_planejado`, `funcionario`, `funcionario_custo`, `planejamento_atividade`. Não usadas:
+`indicador`, `indicador_atividade`. Incerto: `produto`, `produto_atividade`.
 
 ## App Django
 
@@ -107,19 +107,35 @@ pequenos já foram realinhados com produção — não é mais bloqueio.
 ### `atividade`
 A tabela central deste domínio. Cada atividade pertence a **um único plano** e a **uma única
 meta** (regra da Josi, 2026-08-06 — antes uma atividade podia estar em mais de uma meta, o que
-impedia calcular custo por meta). Campos principais: `plano`, `meta`, `codigo`, `dt_inicio`,
-`dt_fim`, `descricao` (única por plano), `descricao_metodologica`, `atividade_padrao` (catálogo),
-`situacao_atividade`, `categoria_atividade`, `classificacao_atividade`, três flags
-(`indica_ausencia_produto`, `indica_ausencia_indicador`, `indica_gestao`), `observacao`.
+impedia calcular custo por meta). Campos principais: `plano`, `meta`, `eixo` (opcional, ver
+abaixo), `codigo`, `dt_inicio`, `dt_fim`, `descricao` (única por plano), `descricao_metodologica`,
+`atividade_padrao` (catálogo), `situacao_atividade`, `categoria_atividade`,
+`classificacao_atividade`, três flags (`indica_ausencia_produto`, `indica_ausencia_indicador`,
+`indica_gestao`), `observacao`.
 
 Nota de schema: os 4 booleanos `indica_anexo_i1/i2/i3_i4/ii` do banco antigo **foram cortados de
 propósito** — João confirmou que foi erro de modelagem do Max (ver "Crítica ao schema herdado"
 no `CLAUDE.md`). O tipo de plano já vem de `atividade.plano.tipo_plano`.
 
+**`eixo` — campo novo, adicionado em 2026-08-08.** `plano.tipo_plano` (3 valores) não é granular o
+suficiente: o Carlos explicou, numa sessão prática com ele, que atividades de **Participação
+Informada** frequentemente referenciam um **anexo específico** (1.2, 1.3, 1.3+1.4), e a CAMF faz
+**análise trimestral de orçamento por anexo** — inclusive dentro de Participação Informada. Campo
+único (não voltamos a 4 booleanos — isso continua sendo erro de modelagem), com os 7 valores da
+Nota Técnica 001/2024 (Anexo I.1, I.2, I.3, I.3 e I.4, Gestão, Participação Informada, PCT),
+**opcional** (atividades de Anexo I.1 normalmente não precisam preencher, já que o plano inteiro
+já é esse anexo). Ver `demandas.md` pro detalhe completo da decisão e a transcrição da conversa.
+
 ### `meta`
 Versão mínima da Fase 1 — só `plano` + `codigo_local` (numeração conforme o próprio plano da
 ATI, único por plano) + `descricao` + `observacao`. Sem comparação entre ATIs, sem peso, sem
-critério de qualidade — isso tudo é `monitoramento.md` (Fase 4).
+critério de qualidade — isso tudo é `monitoramento.md` (Fase 4). **Confirmado (reunião
+2026-08-08)**: as metas não são criadas pela ATI — vêm prontas do plano de trabalho oficial, a ATI
+só aloca atividades a metas já existentes. `codigo_local` único **por plano** (não global) está
+certo: o próprio Carlos confirmou que a "meta 7" de uma ATI não é necessariamente a mesma "meta 7"
+de outra. Pendência real: `meta` precisa estar populada (pela CAMF, a partir do plano de trabalho)
+**antes** da ATI escrever o script de `atividade` que a referencia — falta confirmar o processo
+exato de quando isso acontece.
 
 ### `orcamento_atividade`
 Orçamento de uma atividade específica, por rubrica, **mês a mês** (`ano` + `mes` — migrado de
@@ -134,13 +150,19 @@ níveis (`nivel_1`, `nivel_2`, `nivel_3` — só o nível 3 é obrigatório) + `
 atividade específica). Único por `(plano, ano, mes, nivel_3)`.
 
 ### `indicador` / `indicador_atividade`
-`indicador`: `nome` (único), `classificacao_indicador` (0=processo, 1=resultado), `meta_valor`,
-`indicador_padrao` (catálogo). `indicador_atividade` é o vínculo M:N entre indicador e atividade
-(uma atividade pode ter vários indicadores, um indicador pode servir várias atividades).
+`indicador`: `nome` (único), `classificacao_indicador` (0=processo, 1=resultado), `meta_valor`
+(campo se chamava `meta` em produção — **renomeado de propósito**, confirmado com o Carlos em
+2026-08-08, pra não colidir conceitualmente com a nova tabela `ati_orc.meta`; não é bug, não vai
+ser revertido), `indicador_padrao` (catálogo). `indicador_atividade` é o vínculo M:N entre
+indicador e atividade. **Confirmado (2026-08-08): nenhuma das duas é usada pelas ATIs hoje** — só
+a NACAB preencheu `indicador_atividade` uma vez, em 2023, e não é obrigatório. Baixa prioridade
+de teste/refinamento.
 
 ### `produto` / `produto_atividade`
 Mesma lógica do indicador: `produto` (`nome` único + `produto_padrao`) e `produto_atividade`
-(M:N com `valor` associado — quanto daquele produto uma atividade específica entrega).
+(M:N com `valor` associado — quanto daquele produto uma atividade específica entrega). Uso pelas
+ATIs incerto (não confirmado nem negado na reunião de 2026-08-08) — mantidas no schema por
+segurança, sem prioridade.
 
 ### `detalhe_atividade` / `detalhe_atividade_rubrica`
 Tecnicamente vivem no app `ati_orc` (junto com todo o resto deste documento), por isso completam
