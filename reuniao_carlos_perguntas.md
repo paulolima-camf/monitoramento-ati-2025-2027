@@ -101,6 +101,18 @@ Já em `perguntas.md` (C4) — menos urgente, mas ajuda a desenhar a Fase 2 (tel
 
 **Resposta:**
 
+### 9. Timesheet — `indica_rateio_padrao` com default invertido — ✅ já corrigido, mas confirmar o significado
+
+**Contexto**: comparando `ati_acomp.timesheet` com produção, o campo `indica_rateio_padrao` tinha
+`DEFAULT 1` aqui contra `DEFAULT 0` em produção. Confirmei com o script real do Guaicuy
+(`exemplo_envio/`) que ele não preenche essa coluna — então era um bug real, não hipótese.
+**Corrigido em 2026-08-08** (`default=0`, migration aplicada).
+
+**Pergunta (só pra confirmar entendimento, não trava mais nada)**: o que esse campo significa na
+prática — o que muda quando um timesheet "é rateio padrão" vs. quando não é?
+
+**Resposta:**
+
 ---
 
 ## Depois da reunião

@@ -5,6 +5,12 @@
 > reais, horas reais trabalhadas, extrato real da conta. O que foi **planejado** é
 > [`orcamento.md`](orcamento.md).
 
+> 🗺️ **Mapa visual das 14 tabelas de `ati_acomp`** (o que cada uma representa, como se
+> relacionam, e exatamente o que é novo/removido/alterado frente à produção): publicado como
+> página à parte — https://claude.ai/code/artifact/2bf2e49c-90df-4672-b365-24d436f90857. Inclui
+> um achado novo (ver abaixo, seção "Timesheet"): o *default* de `indica_rateio_padrao` está
+> invertido em relação a produção.
+
 ## O que é esta parte do sistema
 
 Registra a execução financeira e de RH da ATI mês a mês: quanto cada funcionário efetivamente
@@ -72,6 +78,12 @@ Horas trabalhadas por funcionário, por dia, numa atividade específica, associa
 modelado como obrigatoriedade no schema, é regra de processo). Mesma situação de teste do
 `lancamento`: script original bloqueado por FK do ciclo antigo, exemplo equivalente no ciclo
 novo rodou sem erro.
+
+**Achado e corrigido (2026-08-08)**: o campo `indica_rateio_padrao` tinha `DEFAULT 1` neste banco,
+mas produção usa `DEFAULT 0` — valor padrão invertido. Confirmado como bug real, não hipotético:
+o script real do Guaicuy em `exemplo_envio/` não preenche essa coluna, então gravaria o sentido
+oposto do que grava em produção. Corrigido direto no model (`default=0, db_default=0`), migration
+aplicada.
 
 ### `detalhe_atividade` / `detalhe_atividade_rubrica`
 Tecnicamente vivem no app `ati_orc`, não `ati_acomp` — documentação completa está em

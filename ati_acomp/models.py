@@ -226,7 +226,7 @@ class timesheet(models.Model):
     produto_padrao = models.ForeignKey(produto_padrao, models.PROTECT, verbose_name='Produto')
     dt_timesheet = models.DateField(verbose_name='Data')
     horas_realizadas = models.DecimalField(max_digits=5, decimal_places=2, verbose_name='Horas realizadas')
-    indica_rateio_padrao = models.BooleanField(default=1, db_default=1, verbose_name='Indica rateio padrão')
+    indica_rateio_padrao = models.BooleanField(default=0, db_default=0, verbose_name='Indica rateio padrão', db_comment='Corrigido em 2026-08-08 — estava default=1, produção usa default=0. Script real do Guaicuy (exemplo_envio/) não preenche essa coluna, confirmando que o default importa de verdade.')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):
