@@ -1,0 +1,72 @@
+{% extends 'portal/_base_app.html' %}
+{% load static %}
+{% block titulo %}Grade — {{ tabela.nome }}{% endblock %}
+{% block titulo_pagina %}Grade — {{ tabela.nome }}{% endblock %}
+{% block subtitulo_pagina %}Preencher várias linhas de uma vez{% endblock %}
+
+{% block conteudo %}
+<div class="page-head">
+  <div>
+    <h2>{{ tabela.nome }} — grade</h2>
+    <p>Funciona como uma planilha: preencha várias linhas e salve tudo de uma vez, numa transação
+      só. Dá pra <strong>copiar um bloco do Excel e colar aqui</strong> — clique na primeira
+      célula e Ctrl+V. Só é gravado se <em>todas</em> as linhas estiverem certas.
+      {% if tabela.ajuda %}<br>{{ tabela.ajuda }}{% endif %}</p>
+  </div>
+  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+    <a class="btn btn-ghost btn-sm" href="{% url 'portal:rh_tabela' tabela.slug %}">Ver o que já está salvo</a>
+    <a class="btn btn-ghost btn-sm" href="{% url 'portal:upload' tabela.slug %}">↑ Enviar planilha ou script</a>
+  </div>
+</div>
+
+{% if total_erros %}
+<div class="erro-box">
+  <h4>{{ total_erros }} problema(s) — nada foi salvo. Cada erro está marcado na própria célula.</h4>
+</div>
+{% endif %}
+
+<form method="post" class="grade-form" id="grade-form">
+  {% csrf_token %}
+  <input type="hidden" name="num_linhas" id="num-linhas" value="{{ num_linhas }}">
+
+  <div class="grade-barra">
+    <button type="button" class="btn btn-secondary btn-sm" data-acao="add" data-qtd="1">+ 1 linha</button>
+    <button type="button" class="btn btn-secondary btn-sm" data-acao="add" data-qtd="10">+ 10 linhas</button>
+    <span class="grade-dica">Colar do Excel: selecione o bloco lá, clique na célula inicial aqui e Ctrl+V.</span>
+  </div>
+
+  <div class="grade-wrap">
+    <table class="grade" id="grade">
+      <thead>
+        <tr>
+          <th class="gcol-num">#</th>
+          {% for c in colunas %}
+          <th class="{{ c.classe_css }}">{{ c.rotulo }}{% if c.obrigatorio %} <span class="obrig">*</span>{% endif %}
+            {% if c.aviso %}<span class="gcol-aviso">{{ c.aviso }}</span>{% endif %}</th>
+          {% endfor %}
+          <th class="gcol-acao"></th>
+        </tr>
+      </thead>
+      <tbody id="grade-corpo">
+        {% for linha in linhas_grade %}
+        <tr class="glinha" data-idx="{{ linha.idx }}">
+          <td class="gcol-num"><span class="gnum">{{ forloop.counter }}</span></td>
+          {% for celula in linha.celulas %}{% include 'portal/_celula_grade.html' with celula=celula idx=linha.idx %}{% endfor %}
+          <td class="gcol-acao"><button type="button" class="gbtn-remover" data-acao="remover" title="Remover linha">✕</button></td>
+        </tr>
+        {% if linha.erros_gerais %}
+        <tr class="glinha-erro"><td colspan="99">{% for e in linha.erros_gerais %}{{ e }} {% endfor %}</td></tr>
+        {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="form-actions">
+    <a class="btn btn-ghost" href="{% url 'portal:rh_tabela' tabela.slug %}">Cancelar</a>
+    <button type="submit" class="btn btn-primary">Salvar tudo</button>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}<script src="{% static 'portal/grade.js' %}"></script>{% endblock %}

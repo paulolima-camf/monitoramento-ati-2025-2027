@@ -1,0 +1,65 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Atividades & orçamento{% endblock %}
+{% block titulo_pagina %}Atividades & orçamento{% endblock %}
+{% block subtitulo_pagina %}Planejamento por atividade, meta e região{% endblock %}
+
+{% block conteudo %}
+<div class="page-head">
+  <div>
+    <h2>Atividades</h2>
+    <p>Cada atividade pertence a um plano e a uma única meta, com região própria. Dado
+      populado pela CAMF a partir do plano de trabalho oficial — ver observação de cada linha.</p>
+  </div>
+</div>
+<div class="panel">
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr><th>Código</th><th>Atividade</th><th>Plano</th><th>Meta</th><th>Região</th><th>Situação</th></tr>
+      </thead>
+      <tbody>
+        {% for a in atividades %}
+        <tr>
+          <td class="cell-muted">{{ a.codigo|default:"—" }}</td>
+          <td class="cell-primary">{{ a.descricao }}</td>
+          <td class="cell-muted">{{ a.plano.get_tipo_plano_display }}</td>
+          <td class="cell-muted">{{ a.meta.codigo_local }} — {{ a.meta.descricao|truncatechars:40 }}</td>
+          <td class="cell-muted">{{ a.regiao.nome|default:"—" }}</td>
+          <td><span class="pill pill-good">{{ a.situacao_atividade.nome }}</span></td>
+        </tr>
+        {% empty %}
+        <tr class="empty-row"><td colspan="6">Nenhuma atividade cadastrada ainda.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="page-head" style="margin-top:32px;">
+  <div>
+    <h2>Orçamento por rubrica</h2>
+    <p>Soma de todos os meses do ciclo por rubrica orçamentária, agrupado por plano de trabalho.</p>
+  </div>
+</div>
+{% regroup linhas_orcamento by plano__nome as grupos_plano %}
+{% for grupo in grupos_plano %}
+<div class="panel">
+  <div class="panel-head"><h3>{{ grupo.grouper }}</h3></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Rubrica</th><th style="text-align:right">Total (22 meses)</th></tr></thead>
+      <tbody>
+        {% for linha in grupo.list %}
+        <tr>
+          <td class="cell-primary">{{ linha.rubrica_padrao__nome }}</td>
+          <td style="text-align:right">R$ {{ linha.total|floatformat:2 }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% empty %}
+<div class="panel"><div class="panel-body"><table class="data"><tbody><tr class="empty-row"><td>Nenhum orçamento cadastrado ainda.</td></tr></tbody></table></div></div>
+{% endfor %}
+{% endblock %}

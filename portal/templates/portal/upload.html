@@ -1,0 +1,82 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Enviar dados — {{ tabela.nome }}{% endblock %}
+{% block titulo_pagina %}Enviar dados — {{ tabela.nome }}{% endblock %}
+{% block subtitulo_pagina %}Planilha CSV ou script SQL{% endblock %}
+
+{% block conteudo %}
+<div class="page-head">
+  <div>
+    <h2>Enviar {{ tabela.nome|lower }}</h2>
+    <p>Prefira preencher pela tela quando possível. Pra lotes maiores, envie o mesmo script SQL
+      que vocês já montam, ou uma planilha CSV. As duas formas passam pela mesma checagem de
+      segurança antes de gravar qualquer coisa.</p>
+  </div>
+</div>
+
+{% if erros %}
+<div class="erro-box">
+  <h4>{{ erros|length }} problema(s) encontrado(s) — nada foi salvo:</h4>
+  <ul>{% for e in erros %}<li>{{ e }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<div class="tab-bar">
+  <a class="tab-link {% if aba_ativa == 'csv' %}active{% endif %}" href="?aba=csv">Planilha (CSV)</a>
+  <a class="tab-link {% if aba_ativa == 'sql' %}active{% endif %}" href="?aba=sql">Script SQL</a>
+</div>
+
+{% if aba_ativa == 'sql' %}
+<div class="panel">
+  <div class="panel-body" style="padding:20px;">
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      <input type="hidden" name="aba" value="sql">
+      <div class="dropzone-static">
+        <div class="ic">🗄</div>
+        <strong>Escolha o arquivo .sql</strong>
+        <p class="field-hint">O mesmo script que vocês já montam pra rodar contra o banco da CAMF — só INSERT em {{ tabela.tabela_sql }}.</p>
+        <input type="file" name="arquivo" accept=".sql,text/plain" required style="margin-top:14px;">
+      </div>
+      <div class="safety-note">
+        <span class="ic">⚑</span>
+        <div>
+          O sistema só aceita <strong>INSERT</strong> em <code>{{ tabela.tabela_sql }}</code> — qualquer
+          outro comando (DELETE, UPDATE, DROP, TRUNCATE etc.) derruba o envio inteiro sem gravar nada.
+          Também confere se cada linha pertence à sua instituição e se não é duplicata (de ID, ou dos
+          campos que precisam ser únicos) antes de aceitar.
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">Enviar script</button>
+      </div>
+    </form>
+    <div class="form-section-title" style="margin-top:24px; font-size:11.5px; text-transform:uppercase; color:var(--muted); font-weight:700;">Exemplo de script</div>
+    <p class="field-hint">Baixe e use como modelo — os valores (inclusive os IDs) são só ilustrativos, troque pelos da sua instituição.</p>
+    <pre class="code-box" style="white-space:pre-wrap;">{{ exemplo_sql }}</pre>
+    <a class="btn btn-secondary btn-sm" style="margin-top:10px;" href="{% url 'portal:exemplo' tabela.slug 'sql' %}">↓ Baixar exemplo_{{ tabela.slug }}.sql</a>
+  </div>
+</div>
+{% else %}
+<div class="panel">
+  <div class="panel-body" style="padding:20px;">
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      <input type="hidden" name="aba" value="csv">
+      <div class="dropzone-static">
+        <div class="ic">↑</div>
+        <strong>Escolha o arquivo .csv</strong>
+        <p class="field-hint">Cabeçalho com os nomes de coluna abaixo — separador vírgula ou ponto-e-vírgula.</p>
+        <input type="file" name="arquivo" accept=".csv,text/csv" required style="margin-top:14px;">
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">Enviar planilha</button>
+      </div>
+    </form>
+    <div class="form-section-title" style="margin-top:24px; font-size:11.5px; text-transform:uppercase; color:var(--muted); font-weight:700;">Exemplo de planilha</div>
+    <p class="field-hint">Baixe e use como modelo — não precisa incluir instituição, é sempre a sua.</p>
+    <pre class="code-box" style="white-space:pre-wrap;">{{ exemplo_csv }}</pre>
+    <a class="btn btn-secondary btn-sm" style="margin-top:10px;" href="{% url 'portal:exemplo' tabela.slug 'csv' %}">↓ Baixar exemplo_{{ tabela.slug }}.csv</a>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

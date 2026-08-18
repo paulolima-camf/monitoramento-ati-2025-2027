@@ -172,11 +172,6 @@ class RubricaPadraoAdmin(BaseAdmin):
     search_fields = ['nome']
 admin.site.register(rubrica_padrao, RubricaPadraoAdmin)
 
-class AtividadePadraoAdmin(BaseAdmin):
-    list_display = ('nome',)
-    search_fields = ['nome']
-admin.site.register(atividade_padrao, AtividadePadraoAdmin)
-
 class CargoPadraoAdmin(BaseAdmin):
     list_display = ('nome',)
     search_fields = ['nome']
@@ -192,12 +187,6 @@ class ClassificacaoRhAdmin(BaseAdmin):
     list_display = ('nome',)
     search_fields = ['nome']
 admin.site.register(classificacao_rh, ClassificacaoRhAdmin)
-
-class CategoriaAtividadeAdmin(BaseAdmin):
-    list_display = ('classificacao', 'nome', 'descricao')
-    list_filter = [('classificacao', DropdownFilter)]
-    search_fields = ['nome', 'descricao']
-admin.site.register(categoria_atividade, CategoriaAtividadeAdmin)
 
 class ClassificacaoAtividadeAdmin(BaseAdmin):
     list_display = ('nome',)

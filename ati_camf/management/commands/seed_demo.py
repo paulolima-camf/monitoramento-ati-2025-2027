@@ -32,7 +32,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from ati_camf.models import (
-    atividade_padrao, cargo_padrao, categoria_atividade, cbo, classificacao_atividade,
+    cargo_padrao, cbo, classificacao_atividade,
     classificacao_evento, classificacao_grupo_social, classificacao_rh, funcionario_camf,
     indicador_padrao, instituicao, instituicao_evento, instituicao_regiao, plano, plano_parcela,
     produto_padrao, regiao, rubrica_padrao, situacao_atividade, tipo_demissao,
@@ -63,13 +63,11 @@ class Command(BaseCommand):
             instituicoes = self.seed_instituicoes()
             self.seed_instituicao_regiao(instituicoes, regioes)
 
-            self.stdout.write('Catálogo — rubricas, atividades padrão, RH, produtos/indicadores...')
+            self.stdout.write('Catálogo — rubricas, RH, produtos/indicadores...')
             rubricas = self.seed_rubricas()
-            ativ_padrao = self.seed_atividade_padrao()
             cargos = self.seed_cargos()
             cbos = self.seed_cbos()
             class_rh = self.seed_classificacao_rh()
-            cat_ativ = self.seed_categoria_atividade()
             class_ativ = self.seed_classificacao_atividade()
             sit_ativ = self.seed_situacao_atividade()
             produtos_padrao = self.seed_produto_padrao()
@@ -94,7 +92,7 @@ class Command(BaseCommand):
             self.seed_plano_parcelas(planos['anexo_i1'])
             metas = self.seed_metas(planos['anexo_i1'])
             atividades = self.seed_atividades(
-                planos['anexo_i1'], metas, ativ_padrao, sit_ativ, cat_ativ, class_ativ,
+                planos['anexo_i1'], metas, sit_ativ, class_ativ,
             )
             funcionarios = self.seed_funcionarios(guaicuy)
             self.seed_rateio_planejado(funcionarios, planos)
@@ -114,7 +112,7 @@ class Command(BaseCommand):
             fornecedores = self.seed_fornecedores(guaicuy)
             self.seed_funcionario_pagamento(funcionarios)
             self.seed_lancamentos(contas, fornecedores, atividades, rubricas)
-            self.seed_timesheet(funcionarios, atividades, produtos_padrao)
+            self.seed_timesheet(funcionarios, atividades)
 
             comunidades = self.seed_comunidades(planos['anexo_i1'])
             grupos_sociais = self.seed_grupos_sociais(class_grupo_social, comunidades)
@@ -197,21 +195,6 @@ class Command(BaseCommand):
             out[nome] = obj
         return out
 
-    def seed_atividade_padrao(self):
-        nomes = [
-            'Elaboração do Plano de Trabalho do Anexo 1.1.',
-            'Apoio técnico na governança do Anexo 1.1.',
-            'Apoio técnico às comunidades e comissões no Anexo 1.2',
-            'Comunicação',
-            'Departamento pessoal e recursos humanos',
-            'Acompanhamento e monitoramento das atividades finalísticas',
-        ]
-        out = {}
-        for nome in nomes:
-            obj, _ = atividade_padrao.objects.get_or_create(nome=nome)
-            out[nome] = obj
-        return out
-
     def seed_cargos(self):
         nomes = ['Coordenador', 'Assessor', 'Assistente administrativo', 'Analista', 'Estagiário']
         out = {}
@@ -238,21 +221,6 @@ class Command(BaseCommand):
         out = {}
         for nome in nomes:
             obj, _ = classificacao_rh.objects.get_or_create(nome=nome)
-            out[nome] = obj
-        return out
-
-    def seed_categoria_atividade(self):
-        dados = [
-            ('Gestão', 'Planejamento e coordenação estratégica', 'Planejamento e coordenação estratégica das ações do plano de trabalho'),
-            ('Gestão', 'Prestação de contas', 'Atividades de prestação de contas financeira e técnica'),
-            ('Apoio', 'Operacionalização regional', 'Suporte operacional às equipes regionais'),
-            ('Fim', 'Desenvolvimento de processos participativos', 'Atividades finalísticas de fortalecimento da participação social'),
-        ]
-        out = {}
-        for classif, nome, descricao in dados:
-            obj, _ = categoria_atividade.objects.get_or_create(
-                nome=nome, defaults={'classificacao': classif, 'descricao': descricao}
-            )
             out[nome] = obj
         return out
 
@@ -430,29 +398,27 @@ class Command(BaseCommand):
             out[codigo] = obj
         return out
 
-    def seed_atividades(self, plano_anexo, metas, ativ_padrao, sit_ativ, cat_ativ, class_ativ):
+    def seed_atividades(self, plano_anexo, metas, sit_ativ, class_ativ):
         dados = [
             (
                 'Reunião mensal do Conselho Regional R4', metas['1'],
-                'Apoio técnico na governança do Anexo 1.1.', 'Em execução',
-                'Operacionalização regional', 'Apoio',
+                'Em execução', 'Apoio',
                 date(2025, 8, 1), date(2027, 8, 31),
             ),
             (
                 'Atendimento social a famílias atingidas em comunidades ribeirinhas', metas['2'],
-                'Apoio técnico às comunidades e comissões no Anexo 1.2', 'Planejada',
-                'Desenvolvimento de processos participativos', 'Fim',
+                'Planejada', 'Fim',
                 date(2026, 9, 1), date(2027, 6, 30),
             ),
         ]
         out = {}
-        for descricao, meta_obj, ap, sit, cat, clas, dt_ini, dt_fim in dados:
+        for descricao, meta_obj, sit, clas, dt_ini, dt_fim in dados:
             obj, _ = atividade.objects.get_or_create(
                 plano=plano_anexo, descricao=descricao,
                 defaults={
                     'meta': meta_obj, 'dt_inicio': dt_ini, 'dt_fim': dt_fim,
-                    'atividade_padrao': ativ_padrao[ap], 'situacao_atividade': sit_ativ[sit],
-                    'categoria_atividade': cat_ativ[cat], 'classificacao_atividade': class_ativ[clas],
+                    'situacao_atividade': sit_ativ[sit],
+                    'classificacao_atividade': class_ativ[clas],
                 },
             )
             out[descricao] = obj
@@ -651,7 +617,7 @@ class Command(BaseCommand):
             },
         )
 
-    def seed_timesheet(self, funcionarios, atividades, produtos_padrao):
+    def seed_timesheet(self, funcionarios, atividades):
         dados = [
             (date(2026, 8, 5), Decimal('4.00')),
             (date(2026, 8, 12), Decimal('3.50')),
@@ -660,7 +626,6 @@ class Command(BaseCommand):
             timesheet.objects.get_or_create(
                 funcionario=funcionarios['GYC-001'],
                 atividade=atividades['Reunião mensal do Conselho Regional R4'],
-                produto_padrao=produtos_padrao['Relatório de Atividades'],
                 dt_timesheet=dt, defaults={'horas_realizadas': horas},
             )
 

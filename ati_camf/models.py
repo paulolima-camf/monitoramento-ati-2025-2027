@@ -28,16 +28,10 @@ def _gera_competencias(ano_inicio, mes_inicio, ano_fim, mes_fim):
 competencias = _gera_competencias(2025, 1, 2027, 12)
 
 ######################################
-class atividade_padrao(models.Model):
-    id = models.AutoField(primary_key=True)
-    nome = models.CharField(unique=True, max_length=350, verbose_name='Descrição')
-    dt_criacao = models.DateTimeField(auto_now_add=True)
-    dt_atualizacao = models.DateTimeField(auto_now=True)
-    def __str__(self):
-        return f'{self.nome}'
-    class Meta:
-        managed, verbose_name, verbose_name_plural = True, 'Atividades - Padrão', 'Atividades - Padrões'
-        ordering = ['nome']
+# atividade_padrao removido em 2026-08-14 (decisão P1, reunião 13/08): era um catálogo de
+# "atividade tipo" da CAMF que nunca se firmou — as ATIs sempre descreveram a atividade com o
+# texto delas. A `meta` (numerada dentro do plano de cada ATI) passa a ser o padrão de
+# classificação. Ver ati_orc.atividade.
 
 class cargo_padrao(models.Model):
     id = models.AutoField(primary_key=True)
@@ -50,18 +44,9 @@ class cargo_padrao(models.Model):
         managed, verbose_name, verbose_name_plural = True, 'Funcionários - Cargo padrão', 'Funcionários - Cargos padrão'
         ordering = ['nome']
 
-class categoria_atividade(models.Model):
-    id = models.AutoField(primary_key=True)
-    classificacao = models.CharField(max_length=10, verbose_name='Classificação')
-    nome = models.CharField(unique=True, max_length=100, verbose_name='Nome')
-    descricao = models.TextField(verbose_name='Descrição')
-    dt_criacao = models.DateTimeField(auto_now_add=True)
-    dt_atualizacao = models.DateTimeField(auto_now=True)
-    def __str__(self):
-        return f'{self.classificacao} - {self.nome}'
-    class Meta:
-        managed, verbose_name, verbose_name_plural = True, 'Atividades - Categoria', 'Atividades - Categorias'
-        ordering = ['classificacao', 'nome']
+# categoria_atividade removido em 2026-08-14 (decisão P2, reunião 13/08): a `meta` passa a dar
+# essa granularidade. Não confundir com `classificacao_atividade` (que continua existindo) nem com
+# `categoria_espaco_participativo` (catálogo de outro domínio, ver mais abaixo neste arquivo).
 
 class cbo(models.Model):
     id = models.AutoField(primary_key=True)
@@ -236,8 +221,9 @@ class situacao_atividade(models.Model):
 class categoria_espaco_participativo(models.Model):
     """Fase 3 (ciclo 2025-2027) — categoria de reunião/encontro do espaço participativo
     (Apêndice B do "Modelo de Avaliação e Orientações — CAMF"), ex.: Conselho, Comissão,
-    Instância Local, Visita Técnica. Catálogo próprio — não é o mesmo conceito de
-    `categoria_atividade` (que classifica a atividade orçamentária macro)."""
+    Instância Local, Visita Técnica. Catálogo próprio da CAMF — é a única classificação de
+    espaço participativo que existe (o antigo `categoria_atividade`, que classificava a atividade
+    orçamentária macro, foi removido em 2026-08-14 pela decisão P2)."""
     id = models.AutoField(primary_key=True)
     nome = models.CharField(unique=True, max_length=100, verbose_name='Nome')
     dt_criacao = models.DateTimeField(auto_now_add=True)

@@ -1,0 +1,443 @@
+from decimal import Decimal
+
+from django.contrib import messages
+from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth.decorators import login_required
+from django.db.models import Sum
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+
+from ati_camf.models import instituicao, plano, usuario_instituicao
+from ati_orc.models import atividade, meta, orcamento_atividade, orcamento_rubrica
+
+from . import exemplos, seguranca
+from . import grade as grade_mod
+from .forms import form_class_para
+from .importador import salvar_tudo, validar_e_preparar, validar_grade
+from .tabelas import TABELAS, get_tabela_ou_404, tabelas_do_grupo
+
+CENTAVO = Decimal('0.01')
+PAGINA_DO_GRUPO = {'orc': 'orcamento', 'acomp': 'rh'}
+
+
+def instituicoes_do_usuario(user):
+    """Mesma regra do InstituicaoScopedAdminMixin (ver ati_camf/admin.py e system_design.md):
+    superusuário e grupo "CAMF" enxergam tudo; qualquer outro usuário só as instituições
+    vinculadas a ele em usuario_instituicao."""
+    if user.is_superuser or user.groups.filter(name='CAMF').exists():
+        return instituicao.objects.all()
+    ids = usuario_instituicao.objects.filter(usuario=user).values_list('instituicao_id', flat=True)
+    return instituicao.objects.filter(id__in=ids)
+
+
+def _contexto_tabela(insts, tabela, extra=None):
+    """Contexto comum das telas de uma tabela: o menu lateral marca o grupo certo e a barra de
+    abas só mostra as tabelas do mesmo grupo (as 7 de orçamento OU as 6 de RH/financeiro) — com
+    as 13 juntas a barra viraria uma parede."""
+    contexto = {
+        'instituicao_atual': insts.first(),
+        'tabela': tabela,
+        'tabelas_menu': tabelas_do_grupo(tabela.grupo),
+        'pagina_ativa': PAGINA_DO_GRUPO.get(tabela.grupo, 'rh'),
+    }
+    contexto.update(extra or {})
+    return contexto
+
+
+def login_view(request):
+    if request.user.is_authenticated:
+        return redirect('portal:dashboard')
+    erro = None
+    if request.method == 'POST':
+        usuario = authenticate(
+            request,
+            username=request.POST.get('username', '').strip(),
+            password=request.POST.get('password', ''),
+        )
+        if usuario is not None:
+            login(request, usuario)
+            return redirect('portal:dashboard')
+        erro = 'Usuário ou senha inválidos.'
+    return render(request, 'portal/login.html', {'erro': erro})
+
+
+def logout_view(request):
+    logout(request)
+    return redirect('portal:login')
+
+
+@login_required(login_url='portal:login')
+def dashboard_view(request):
+    insts = instituicoes_do_usuario(request.user)
+    planos = plano.objects.filter(instituicao__in=insts).order_by('nome')
+    ativs = atividade.objects.filter(plano__in=planos)
+    metas_qs = meta.objects.filter(plano__in=planos)
+    orcamento_total = orcamento_rubrica.objects.filter(plano__in=planos).aggregate(s=Sum('valor'))['s'] or 0
+    contexto = {
+        'instituicao_atual': insts.first(),
+        'planos': planos,
+        'num_atividades': ativs.count(),
+        'num_metas': metas_qs.count(),
+        'orcamento_total': orcamento_total,
+        'pagina_ativa': 'dashboard',
+    }
+    return render(request, 'portal/dashboard.html', contexto)
+
+
+@login_required(login_url='portal:login')
+def atividades_view(request):
+    insts = instituicoes_do_usuario(request.user)
+    ativs = (
+        atividade.objects.filter(plano__instituicao__in=insts)
+        .select_related('plano', 'meta', 'classificacao_atividade', 'situacao_atividade', 'regiao')
+        .order_by('plano__nome', 'codigo')
+    )
+    planos_qs = plano.objects.filter(instituicao__in=insts).order_by('nome')
+    linhas_orcamento = (
+        orcamento_rubrica.objects.filter(plano__in=planos_qs)
+        .values('plano__id', 'plano__nome', 'rubrica_padrao__nome')
+        .annotate(total=Sum('valor'))
+        .order_by('plano__nome', '-total')
+    )
+    contexto = {
+        'instituicao_atual': insts.first(),
+        'atividades': ativs,
+        'linhas_orcamento': linhas_orcamento,
+        'pagina_ativa': 'atividades',
+    }
+    return render(request, 'portal/atividades.html', contexto)
+
+
+@login_required(login_url='portal:login')
+def conferencia_view(request):
+    """Tela de conferência: as somas do orçamento contra o valor contratado, e os dois eixos
+    (`orcamento_rubrica` × `orcamento_atividade`) um contra o outro.
+
+    Os dois eixos descrevem o MESMO dinheiro (ver `system_design.md`) — não se somam, se
+    conferem. Por isso a coluna de diferença entre eles existe: se der diferente de zero, alguma
+    das duas faces do orçamento está incompleta."""
+    insts = instituicoes_do_usuario(request.user)
+    planos_qs = plano.objects.filter(instituicao__in=insts).order_by('nome')
+
+    linhas, meses_map = [], {}
+    for p in planos_qs:
+        rub_qs = orcamento_rubrica.objects.filter(plano=p)
+        ativ_qs = orcamento_atividade.objects.filter(atividade__plano=p)
+        total_rub = rub_qs.aggregate(s=Sum('valor'))['s'] or Decimal('0')
+        total_ativ = ativ_qs.aggregate(s=Sum('valor'))['s'] or Decimal('0')
+        contratado = p.valor_contratado or Decimal('0')
+        linhas.append({
+            'plano': p,
+            'contratado': contratado,
+            'total_rubrica': total_rub,
+            'total_atividade': total_ativ,
+            'num_rubrica': rub_qs.count(),
+            'num_atividade': ativ_qs.count(),
+            'num_metas': meta.objects.filter(plano=p).count(),
+            'num_atividades_cad': atividade.objects.filter(plano=p).count(),
+            'dif_contratado': total_rub - contratado,
+            'dif_eixos': total_rub - total_ativ,
+            'bate_contratado': abs(total_rub - contratado) < CENTAVO,
+            'bate_eixos': abs(total_rub - total_ativ) < CENTAVO,
+        })
+        for origem, qs in (('rubrica', rub_qs), ('atividade', ativ_qs)):
+            for reg in qs.values('ano', 'mes').annotate(total=Sum('valor')).order_by('ano', 'mes'):
+                chave = (p.id, reg['ano'], reg['mes'])
+                alvo = meses_map.setdefault(chave, {
+                    'plano': p.nome, 'ano': reg['ano'], 'mes': reg['mes'],
+                    'rubrica': Decimal('0'), 'atividade': Decimal('0'),
+                })
+                alvo[origem] = reg['total'] or Decimal('0')
+
+    linhas_mes = []
+    for chave in sorted(meses_map):
+        registro = meses_map[chave]
+        registro['dif'] = registro['rubrica'] - registro['atividade']
+        registro['bate'] = abs(registro['dif']) < CENTAVO
+        linhas_mes.append(registro)
+
+    contexto = {
+        'instituicao_atual': insts.first(),
+        'linhas': linhas,
+        'linhas_mes': linhas_mes,
+        'total_geral_rubrica': sum((l['total_rubrica'] for l in linhas), Decimal('0')),
+        'total_geral_atividade': sum((l['total_atividade'] for l in linhas), Decimal('0')),
+        'pagina_ativa': 'conferencia',
+    }
+    return render(request, 'portal/conferencia.html', contexto)
+
+
+def _valor_exibicao(obj, campo):
+    display_fn = getattr(obj, f'get_{campo}_display', None)
+    if display_fn:
+        return display_fn()
+    valor = getattr(obj, campo)
+    return valor if valor not in (None, '') else '—'
+
+
+def _linhas_lista(tabela, insts):
+    objetos = tabela.queryset_da_instituicao(insts)
+    colunas = [tabela.model._meta.get_field(c).verbose_name for c in tabela.colunas_lista]
+    linhas = [{'obj': obj, 'valores': [_valor_exibicao(obj, c) for c in tabela.colunas_lista]} for obj in objetos]
+    return colunas, linhas
+
+
+@login_required(login_url='portal:login')
+def rh_financeiro_view(request, tabela_slug=None):
+    """Listagem genérica de qualquer tabela do portal — serve tanto o grupo `acomp` (RH &
+    financeiro, o uso original) quanto o grupo `orc` (orçamento, acrescentado na Fase 2)."""
+    tabela_slug = tabela_slug or 'fornecedor'
+    tabela = get_tabela_ou_404(tabela_slug)
+    insts = instituicoes_do_usuario(request.user)
+    colunas, linhas = _linhas_lista(tabela, insts)
+    return render(request, 'portal/rh.html', _contexto_tabela(insts, tabela, {
+        'colunas': colunas,
+        'linhas': linhas,
+    }))
+
+
+@login_required(login_url='portal:login')
+def orcamento_view(request):
+    return redirect('portal:rh_tabela', tabela_slug='meta')
+
+
+# --------------------------------------------------------------------------- grade
+
+
+def _salvar_grade(request, tabela, insts, linhas, origens):
+    """Injeta a instituição do usuário quando a tabela tem esse campo direto, valida e grava tudo
+    numa transação. Retorna (qtd_salva, erros_por_linha)."""
+    if tabela.tem_instituicao_direta:
+        inst_padrao = str(insts.first().id)
+        for linha in linhas:
+            linha.setdefault('instituicao_id', inst_padrao)
+    instancias, erros = validar_grade(tabela, linhas, insts, origens)
+    if erros:
+        return 0, erros
+    return salvar_tudo(instancias), {}
+
+
+@login_required(login_url='portal:login')
+def grade_view(request, tabela_slug):
+    tabela = get_tabela_ou_404(tabela_slug)
+    insts = instituicoes_do_usuario(request.user)
+    if not tabela.tem_grade:
+        messages.info(
+            request,
+            f'{tabela.nome} não tem grade — são colunas demais pra caber numa planilha legível. '
+            f'Use o envio de planilha (XLSX/CSV) ou o formulário.')
+        return redirect('portal:upload', tabela_slug=tabela.slug)
+    if tabela.grade == 'meses':
+        return _grade_meses(request, tabela, insts)
+    return _grade_generica(request, tabela, insts)
+
+
+def _grade_generica(request, tabela, insts):
+    colunas = grade_mod.colunas_grade(tabela, insts)
+    brutos, erros = [], {}
+    if request.method == 'POST':
+        brutos, linhas, origens, erros = grade_mod.ler_grade_generica(request.POST, colunas)
+        if not erros:
+            if not linhas:
+                erros = {0: {'__linha__': ['Nenhuma linha preenchida — nada foi salvo.']}}
+            else:
+                qtd, erros = _salvar_grade(request, tabela, insts, linhas, origens)
+                if not erros:
+                    messages.success(request, f'{qtd} linha(s) de {tabela.nome} salva(s).')
+                    return redirect('portal:rh_tabela', tabela_slug=tabela.slug)
+    linhas_render = grade_mod.render_generica(colunas, brutos, erros)
+    return render(request, 'portal/grade.html', _contexto_tabela(insts, tabela, {
+        'colunas': colunas,
+        'linhas_grade': linhas_render,
+        'num_linhas': len(linhas_render),
+        'total_erros': grade_mod.contar_erros(erros),
+    }))
+
+
+def _grade_meses(request, tabela, insts):
+    config = tabela.grade_meses
+    colunas_chave = grade_mod.colunas_grade(tabela, insts, campos=config.campos_chave)
+    fonte = request.POST if request.method == 'POST' else request.GET
+    mes_inicio = fonte.get('mes_inicio') or grade_mod.MES_INICIO_PADRAO
+    mes_fim = fonte.get('mes_fim') or grade_mod.MES_FIM_PADRAO
+    meses = grade_mod.intervalo_de_meses(mes_inicio, mes_fim)
+
+    brutos, erros = [], {}
+    if request.method == 'POST':
+        brutos, linhas, origens, erros = grade_mod.ler_grade_meses(request.POST, tabela, colunas_chave, meses)
+        if not erros:
+            if not linhas:
+                erros = {0: {'__linha__': ['Nenhuma linha preenchida — nada foi salvo.']}}
+            else:
+                qtd, erros = _salvar_grade(request, tabela, insts, linhas, origens)
+                if not erros:
+                    messages.success(
+                        request,
+                        f'{qtd} linha(s) de {tabela.nome} salva(s) — '
+                        f'{len(set(o[0] for o in origens))} linha(s) da tela × os meses preenchidos.')
+                    return redirect('portal:rh_tabela', tabela_slug=tabela.slug)
+    linhas_render = grade_mod.render_meses(colunas_chave, meses, brutos, erros)
+    return render(request, 'portal/grade_meses.html', _contexto_tabela(insts, tabela, {
+        'colunas': colunas_chave,
+        'meses': meses,
+        'linhas_grade': linhas_render,
+        'num_linhas': len(linhas_render),
+        'mes_inicio': f'{meses[0]["ano"]}-{meses[0]["mes"]:02d}',
+        'mes_fim': f'{meses[-1]["ano"]}-{meses[-1]["mes"]:02d}',
+        'rotulo_intervalo': grade_mod.rotulo_intervalo(meses),
+        'rotulo_valor': config.rotulo_valor,
+        'total_erros': grade_mod.contar_erros(erros),
+    }))
+
+
+# --------------------------------------------------------------------------- CRUD de 1 linha
+
+
+@login_required(login_url='portal:login')
+def crud_form_view(request, tabela_slug, pk=None):
+    tabela = get_tabela_ou_404(tabela_slug)
+    insts = instituicoes_do_usuario(request.user)
+    instancia = None
+    if pk is not None:
+        instancia = get_object_or_404(tabela.queryset_da_instituicao(insts), pk=pk)
+    FormClass = form_class_para(tabela, insts)
+    if request.method == 'POST':
+        form = FormClass(request.POST, instance=instancia)
+        if form.is_valid():
+            form.save()
+            messages.success(request, f'{tabela.nome} salvo com sucesso.')
+            return redirect('portal:rh_tabela', tabela_slug=tabela_slug)
+    else:
+        form = FormClass(instance=instancia)
+    return render(request, 'portal/crud_form.html', _contexto_tabela(insts, tabela, {
+        'form': form,
+        'editando': instancia is not None,
+    }))
+
+
+@login_required(login_url='portal:login')
+def crud_delete_view(request, tabela_slug, pk):
+    tabela = get_tabela_ou_404(tabela_slug)
+    insts = instituicoes_do_usuario(request.user)
+    instancia = get_object_or_404(tabela.queryset_da_instituicao(insts), pk=pk)
+    if request.method == 'POST':
+        instancia.delete()
+        messages.success(request, f'{tabela.nome} excluído.')
+        return redirect('portal:rh_tabela', tabela_slug=tabela_slug)
+    return render(request, 'portal/crud_confirmar_exclusao.html', _contexto_tabela(insts, tabela, {
+        'objeto': instancia,
+    }))
+
+
+# --------------------------------------------------------------------------- envio de arquivo
+
+
+def _decodificar(bruto):
+    for encoding in ('utf-8-sig', 'utf-8', 'latin-1'):
+        try:
+            return bruto.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    raise UnicodeDecodeError('utf-8', bruto, 0, 1, 'não foi possível decodificar o arquivo')
+
+
+def _formato_do_envio(nome_arquivo, aba):
+    """A extensão manda, a aba é só o palpite inicial — mandar o .xlsx pela aba de CSV é o erro
+    mais provável de quem vive em Excel, e não faz sentido rejeitar por isso."""
+    nome = (nome_arquivo or '').lower()
+    if nome.endswith('.xlsx') or nome.endswith('.xlsm'):
+        return 'xlsx'
+    if nome.endswith('.sql'):
+        return 'sql'
+    if nome.endswith('.csv') or nome.endswith('.txt'):
+        return 'csv'
+    return aba if aba in ('csv', 'sql', 'xlsx') else 'csv'
+
+
+@login_required(login_url='portal:login')
+def enviar_view(request):
+    tabela_slug = request.GET.get('tabela')
+    if tabela_slug:
+        get_tabela_ou_404(tabela_slug)  # 404 se o slug não existir, antes de redirecionar
+        return redirect('portal:upload', tabela_slug=tabela_slug)
+    contexto = {
+        'instituicao_atual': instituicoes_do_usuario(request.user).first(),
+        'pagina_ativa': 'enviar',
+        'grupos_menu': [
+            {'rotulo': 'Orçamento & planejamento', 'tabelas': tabelas_do_grupo('orc')},
+            {'rotulo': 'RH & financeiro', 'tabelas': tabelas_do_grupo('acomp')},
+        ],
+    }
+    return render(request, 'portal/enviar.html', contexto)
+
+
+@login_required(login_url='portal:login')
+def upload_view(request, tabela_slug):
+    tabela = get_tabela_ou_404(tabela_slug)
+    insts = instituicoes_do_usuario(request.user)
+    erros = []
+    aba_ativa = request.POST.get('aba') or request.GET.get('aba', 'planilha')
+
+    if request.method == 'POST':
+        arquivo = request.FILES.get('arquivo')
+        if arquivo is None:
+            erros = ['Selecione um arquivo antes de enviar.']
+        else:
+            bruto = arquivo.read()
+            formato = _formato_do_envio(arquivo.name, 'sql' if aba_ativa == 'sql' else 'csv')
+            if (arquivo.name or '').lower().endswith('.xls'):
+                erros = ['O formato .xls (Excel antigo) não é aceito — abra no Excel e salve como '
+                         '.xlsx ou .csv.']
+            elif formato == 'xlsx':
+                linhas, erros = seguranca.extrair_linhas_xlsx(bruto)
+            else:
+                try:
+                    texto = _decodificar(bruto)
+                except UnicodeDecodeError:
+                    texto, erros = None, ['Não consegui ler o arquivo (encoding não reconhecido) — '
+                                          'salve como UTF-8 e tente de novo.']
+                if not erros:
+                    if formato == 'sql':
+                        linhas, erros = seguranca.extrair_linhas_insert(texto, tabela.tabela_sql)
+                    else:
+                        linhas, erros = seguranca.extrair_linhas_csv(texto)
+            if not erros:
+                # Planilha (CSV/XLSX) é o formato "fácil" — diferente do script SQL real (que já
+                # vem com instituicao_id explícito), aqui a instituição é sempre a do usuário
+                # logado, não precisa aparecer na planilha.
+                if formato != 'sql' and tabela.tem_instituicao_direta:
+                    inst_padrao = str(insts.first().id)
+                    for linha in linhas:
+                        linha.setdefault('instituicao_id', inst_padrao)
+                instancias, erros = validar_e_preparar(tabela, linhas, insts)
+                if not erros:
+                    qtd = salvar_tudo(instancias)
+                    messages.success(request, f'{qtd} registro(s) de {tabela.nome} importado(s) com sucesso.')
+                    return redirect('portal:rh_tabela', tabela_slug=tabela_slug)
+
+    return render(request, 'portal/upload.html', _contexto_tabela(insts, tabela, {
+        'erros': erros,
+        'aba_ativa': 'sql' if aba_ativa == 'sql' else 'planilha',
+        'campos_esperados': [tabela.model._meta.get_field(c).attname for c in tabela.campos_form],
+        'exemplo_csv': exemplos.gerar_exemplo_csv(tabela),
+        'exemplo_sql': exemplos.gerar_exemplo_sql(tabela),
+    }))
+
+
+@login_required(login_url='portal:login')
+def exemplo_download_view(request, tabela_slug, formato):
+    tabela = get_tabela_ou_404(tabela_slug)
+    if formato == 'csv':
+        conteudo = exemplos.gerar_exemplo_csv(tabela)
+        content_type = 'text/csv; charset=utf-8'
+    elif formato == 'sql':
+        conteudo = exemplos.gerar_exemplo_sql(tabela)
+        content_type = 'text/plain; charset=utf-8'
+    elif formato == 'xlsx':
+        conteudo = exemplos.gerar_exemplo_xlsx(tabela)
+        content_type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    else:
+        raise Http404('Formato de exemplo não reconhecido.')
+    resposta = HttpResponse(conteudo, content_type=content_type)
+    resposta['Content-Disposition'] = f'attachment; filename="exemplo_{tabela.slug}.{formato}"'
+    return resposta

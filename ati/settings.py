@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     'ati_orc',
     'ati_acomp',
     'camf',
+    'portal',
 ]
 # Nota: ati_exporta, relatorio e teste do projeto de referência (monitoramento-ati) não foram
 # portados pra cá — são views/relatórios sobre o schema antigo (granularidade semestral, sem os
@@ -89,6 +90,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'portal.context_processors.tabelas_portal',
             ],
         },
     },

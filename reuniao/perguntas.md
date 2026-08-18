@@ -18,18 +18,19 @@ schema faz sentido). O bloco do Carlos já foi todo respondido — ver
 Primeira validação com quem de fato escreve o script numa ATI — o Carlos roda o script pra CAMF,
 mas não é ele quem monta. Contexto completo em `resultado_reuniao_carlos.md`.
 
-### R1. O que exatamente tem no "espelho" do nosso banco que vocês mantêm?
+### R1. ✅ Já sabemos a resposta — não é mais pergunta, é um aviso + oferta pro Rodrigo
 
 **Contexto**: o Carlos revelou que cada ATI mantém uma cópia (espelho) do banco de dados da CAMF,
-só com os dados da própria instituição, e é aí que vocês consultam os IDs antes de montar um
-script (ex.: `rubrica_padrao_id=7`). Ele não sabia dizer exatamente o que esse espelho contém.
+só com os dados da própria instituição, consultada antes de montar um script (ex.:
+`rubrica_padrao_id=7`). O usuário já sabe a resposta completa (2026-08-09): as ATIs baixaram um
+dump **uma vez, no início**, e **nunca atualizam** — não é sincronização automática nem periódica,
+é uma cópia estática, cada vez mais desatualizada.
 
-**Pergunta simplificada**: Quais tabelas esse espelho de vocês tem? Com que frequência sincroniza
-com o banco da CAMF? É manual (vocês pedem um dump) ou automático? Isso é importante pra gente
-saber: quando o banco novo entrar em produção, o espelho de vocês precisa ser recriado apontando
-pra ele — queremos entender o processo antes de esse dia chegar.
+**O que fazer na reunião, em vez de perguntar**: explicar essa situação pro Rodrigo (o espelho dele
+está parado desde que foi baixado) e **oferecer a oportunidade de espelhar o banco novo** assim que
+as tabelas de ORC estiverem populadas pela CAMF — sem precisar esperar script nenhum da NACAB.
 
-**Resposta**:
+**Resposta**: confirmado pelo usuário, não depende do Rodrigo.
 
 ### R2. A lista de tabelas de orçamento bate com o que vocês realmente mandam?
 
@@ -68,14 +69,15 @@ valores faz sentido pro que vocês usam, ou falta/sobra alguma coisa?
 
 **Resposta**:
 
-### R5. Faixa de ID da NACAB — é só o bloco 2, ou vai até o bloco 4?
+### R5. ✅ Resolvida — Faixa de ID da NACAB é só o bloco 2
 
 **Contexto**: o Carlos descreveu o intervalo da NACAB como "de 2.000.000 até 4.000.000" (dois
 blocos), mas os dados reais que vimos só usavam o bloco 2 (2.000.001-2.999.999).
 
-**Pergunta simplificada**: A faixa reservada pra NACAB é só o bloco 2, ou tem mais espaço
-reservado (bloco 3) pra crescer? Isso importa pra gente não reaproveitar esse bloco por engano
-com outra ATI no futuro.
+**Confirmado em 2026-08-09**, direto no banco espelho de produção restaurado localmente (cruzando
+bloco de ID com `instituicao_id` nas tabelas `ati_acomp_fornecedor` e `ati_orc_funcionario`): a
+NACAB usa **só o bloco 2**, nenhum dado no bloco 3. O bloco 3 está livre. Não precisa mais
+perguntar pro Rodrigo — só avisar, se for útil, que os blocos 5, 6, 7, 8, 9+ também estão livres.
 
 **Resposta**:
 
@@ -131,18 +133,36 @@ assim, **confirmar com o Carlos antes de usar de verdade** — ele pode ter outr
 mente que a gente não tem visibilidade (ex.: ordem de entrada da ATI no sistema, alguma
 convenção documentada em outro lugar).
 
-**✅ RESOLVIDA (reunião de 2026-08-08, ver `reuniao_carlos_paulo.md`)**: nossa sugestão **não foi
-usada** — Carlos decidiu ao vivo, na hora: **IBGP = bloco 6, ADAI = bloco 8** ("Posso pular a IBGP
-de 6 a 8, e a outra de 8 a 10? [...] Isso é arbitrário, né? A pessoa que cria ali na hora."). Achado
-complementar: os blocos existentes são ligados à **região** de cada ATI, não à ordem de entrada
-("Por que a Aedas ficou com o primeiro? Porque ela é R1 e R2. Por que a NACAB ficou com a segunda
-faixa? Porque é R3... o Guaicuy é R4 e R5"). Carlos também descreveu o intervalo da NACAB como
-"de 2.000.000 até 4.000.000" (dois blocos, não um) — diferente do que documentamos (bloco 2
-sozinho); não é urgente reconciliar, só registrar que a regra é menos rígida do que pensávamos.
-Confirmado também: cada novo ciclo zera a contagem dentro do bloco (Guaicuy 2025-2027 começa em
-`4.000.001`, não continua de onde o ciclo antigo parou).
+**✅ RESOLVIDA na reunião (2026-08-08, ver `reuniao_carlos_paulo.md`)**, depois **revista e corrigida
+pelo usuário em 2026-08-09** com dado real. Carlos tinha decidido ao vivo, na hora: bloco 6 (IBGP),
+bloco 8 (ADAI) — mas também descreveu a regra existente como "a região de cada ATI" ("Por que a
+Aedas ficou com o primeiro? Porque ela é R1 e R2. Por que a NACAB ficou com a segunda faixa? Porque
+é R3... o Guaicuy é R4 e R5") e disse de cabeça que a NACAB usaria dois blocos ("de 2.000.000 até
+4.000.000").
 
-**Resposta**: bloco 6 (IBGP), bloco 8 (ADAI) — confirmado por Carlos em 2026-08-08.
+O usuário pediu pra verificar direto no banco espelho de produção (restaurado localmente, conectado
+no DBeaver) em vez de confiar na memória do Carlos. Cruzando bloco de ID com `instituicao_id` nas
+tabelas `ati_acomp_fornecedor` e `ati_orc_funcionario`, confirmado:
+
+| Instituição | `instituicao_id` | Bloco real | Região |
+|---|---|---|---|
+| Aedas | 1 | bloco 0 (< 1.000.000) | R1/R2 (antiga) |
+| NACAB | 3 | bloco 2 — **só esse bloco**, nada no 3 | R3 |
+| Guaicuy | 2 | bloco 4 | R4/R5 |
+
+Ou seja: a NACAB usa só um bloco (a memória do Carlos estava errada nesse detalhe), e a regra
+"bloco = região" não bate com o histórico real (NACAB é R3 mas está no bloco 2 — não dá pra corrigir
+isso sem migrar dado real, custo alto sem ganho). **Decisão final, aplicando a regra região=bloco só
+onde não colide**:
+- **IBGP = bloco 1** — Região 1, sem conflito (bloco 1 livre).
+- **ADAI = bloco 5** — Região 2 colidiria com o bloco 2 da NACAB (dado real), então usamos o próximo
+  bloco livre depois do 4 (Guaicuy). Decisão confirmada pelo usuário.
+
+Confirmado também (isso não mudou): cada novo ciclo zera a contagem dentro do bloco (Guaicuy
+2025-2027 começa em `4.000.001`, não continua de onde o ciclo antigo parou).
+
+**Resposta final**: bloco 1 (IBGP), bloco 5 (ADAI) — substitui a sugestão original do Carlos
+(bloco 6/8), corrigida com dado real em 2026-08-09.
 
 ### C2. Que outras tabelas/scripts você recebe regularmente, além das 6 que testamos? [🎯 MAIS URGENTE — confirmar terça]
 

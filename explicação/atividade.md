@@ -73,11 +73,22 @@ antigos, não por incompatibilidade de schema; um exemplo no mesmo formato, apon
 novo, rodou sem erro.
 
 ### `timesheet`
-Horas trabalhadas por funcionário, por dia, numa atividade específica, associadas a um
-`produto_padrao`. **Deixou de ser opcional neste ciclo** — exigência formal da CAMF (não
-modelado como obrigatoriedade no schema, é regra de processo). Mesma situação de teste do
-`lancamento`: script original bloqueado por FK do ciclo antigo, exemplo equivalente no ciclo
-novo rodou sem erro.
+Horas trabalhadas por funcionário, por dia, numa atividade específica. **Deixou de ser opcional
+neste ciclo** — exigência formal da CAMF (não modelado como obrigatoriedade no schema, é regra de
+processo). Mesma situação de teste do `lancamento`: script original bloqueado por FK do ciclo
+antigo, exemplo equivalente no ciclo novo rodou sem erro.
+
+> ⚠️ **Mudou em 2026-08-14** (decisão P4): a FK `produto_padrao` saiu — o produto deixou de
+> qualificar o apontamento de horas. A chave única foi de
+> `(funcionario, dt_timesheet, atividade, produto_padrao)` para
+> **`(funcionario, dt_timesheet, atividade)`**: a proteção contra duplicata continua existindo
+> (opção A da P4; sem chave nenhuma, a mesma pessoa poderia lançar as mesmas horas várias vezes e
+> o cálculo de horas por meta iria junto).
+>
+> **Efeito prático pra ATI**: agora é **uma linha por pessoa/dia/atividade**. Quem hoje gera duas
+> linhas para a mesma pessoa/dia/atividade — o que era possível quando o produto diferenciava —
+> precisa somá-las antes do envio, senão o banco recusa. Está avisado no PDF (bloco 1).
+> Conferido antes de aplicar: 0 grupos duplicados no banco local.
 
 **Achado e corrigido (2026-08-08)**: o campo `indica_rateio_padrao` tinha `DEFAULT 1` neste banco,
 mas produção usa `DEFAULT 0` — valor padrão invertido. Confirmado como bug real, não hipotético:

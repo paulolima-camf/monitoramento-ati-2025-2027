@@ -1,0 +1,33 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}{{ tabela.nome }}{% endblock %}
+{% block titulo_pagina %}{% if editando %}Editar{% else %}Novo{% endif %} — {{ tabela.nome }}{% endblock %}
+{% block subtitulo_pagina %}{{ instituicao_atual.nome }}{% endblock %}
+
+{% block conteudo %}
+<div class="panel">
+  <div class="panel-body" style="padding: 22px 24px;">
+    {% if form.non_field_errors %}
+    <div class="erro-box">
+      <ul>{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    <form method="post" novalidate>
+      {% csrf_token %}
+      <div class="form-grid">
+        {% for campo in form %}
+        <div class="field {% if campo.field.widget.input_type == 'textarea' %}field-wide{% endif %}">
+          <label for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+          {{ campo }}
+          {% if campo.help_text %}<div class="field-hint">{{ campo.help_text }}</div>{% endif %}
+          {{ campo.errors }}
+        </div>
+        {% endfor %}
+      </div>
+      <div class="form-actions">
+        <a class="btn btn-ghost" href="{% url 'portal:rh_tabela' tabela.slug %}">Cancelar</a>
+        <button type="submit" class="btn btn-primary">Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

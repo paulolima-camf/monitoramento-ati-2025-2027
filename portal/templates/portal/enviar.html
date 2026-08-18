@@ -1,0 +1,31 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Enviar dados{% endblock %}
+{% block titulo_pagina %}Enviar dados{% endblock %}
+{% block subtitulo_pagina %}Planilha CSV ou script SQL{% endblock %}
+
+{% block conteudo %}
+<div class="page-head">
+  <div>
+    <h2>Enviar dados</h2>
+    <p>Prefira preencher pelas telas de RH & financeiro quando possível. Pra lotes maiores, escolha
+      a tabela e envie a planilha CSV ou o script SQL que vocês já usam.</p>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-body" style="padding: 24px;">
+    <form method="get" style="max-width:420px;">
+      <div class="field">
+        <label for="tabela">Qual tabela é essa planilha ou script?</label>
+        <select id="tabela" name="tabela">
+          {% for t in tabelas_menu %}
+          <option value="{{ t.slug }}">{{ t.nome }}</option>
+          {% endfor %}
+        </select>
+        <div class="field-hint">Essas são as únicas tabelas que as ATIs de fato mandam por script hoje.</div>
+      </div>
+      <button type="submit" class="btn btn-primary">Continuar →</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

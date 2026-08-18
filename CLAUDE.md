@@ -7,6 +7,12 @@
 > do ciclo 2025-2027 acontece aqui.** Se você é uma sessão nova do Claude Code, este arquivo (e
 > [`demandas.md`](demandas.md), na mesma pasta) é o ponto de partida — leia os dois antes de
 > mexer em qualquer coisa.
+>
+> **Nível acima (criado 2026-08-12)**: `..\CLAUDE.md` é o mapa do workspace inteiro (os 4
+> projetos, glossário, regras de ouro, quem é quem) e `..\demandas.md` é o painel do que está
+> aberto em todas as frentes. Se você chegou direto aqui, tudo bem — este arquivo é
+> auto-suficiente pro trabalho de implementação. O painel da raiz serve pra saber **qual frente
+> tem prioridade** e pras demandas que não são só deste projeto.
 
 ## Contexto institucional
 
@@ -367,6 +373,88 @@ ainda não (Fase 2).
 Ver `demandas.md` (checklist "Fase 1", itens 13-24 e Decisão 5) para o detalhe completo de cada
 achado.
 
+### ✅ `ati_orc` da NACAB repopulado das planilhas oficiais + Decisão 6 (2026-08-12)
+
+O usuário entregou as **planilhas oficiais de 31/07/2026** (`..\documentos-orcamento\NACAB\`) —
+fonte muito melhor que os PDFs de 2025 usados antes. `ati_orc` da NACAB foi **substituído
+inteiro** (`manage.py popular_nacab_orc_v2`, só no banco local).
+
+- **Placeholders `PENDENTE`: 33 → 0.** A planilha de atividades traz a coluna `META` preenchida —
+  o vínculo atividade↔meta é documental agora, não deduzido. Era a limitação mais séria do
+  trabalho anterior.
+- Valores corrigidos: Anexo I.1 R$ 20,8mi → **R$ 13,9mi**; Remanescente R$ 6,5mi → **R$ 1,96mi**;
+  período 22 → **13 meses** (mai/2026–mai/2027). O dado antigo não estava errado, estava
+  desatualizado.
+- Atividades passaram a usar os **códigos reais da NACAB** (`MA04`, `MR01`, `MF00`, `MG00`) no
+  lugar dos `1A`/`1R` que tínhamos inventado lendo PDF.
+- `orcamento_rubrica` 418 → **1.090** linhas; `orcamento_atividade` 2 → **275**. Somas batendo ao
+  centavo com o `valor_contratado`.
+- **Decisão 6** (migration `ati_orc/0006`): removido o `unique=True` global de
+  `atividade.descricao`, que impedia duas ATIs de terem atividades com o mesmo nome. Ver
+  `demandas.md`, Decisão 6, e `system_design.md`.
+- **Nenhuma outra mudança de schema foi necessária** — confirmado com o usuário que cada ATI
+  presta contas na taxonomia de rubrica dela, então o desenho `nivel_1/2/3` + `rubrica_padrao`
+  está correto como está. Ver `system_design.md`, "Duas tabelas de orçamento descrevem o MESMO
+  dinheiro".
+
+O que **continua sendo aproximação**, por decisão explícita do usuário — quem corrige é a própria
+NACAB ao receber o dump: `atividade_padrao`/`categoria_atividade`/`classificacao_atividade` (a
+planilha só diz "Atividade para realização da meta N"), e o vínculo `MR0N`→meta N do plano
+Remanescente (hipótese pela numeração; não há planilha de metas equivalente à do Anexo I.1).
+
+### ✅ As 17 decisões da reunião de 13/08 — implementadas (2026-08-14)
+
+Executado o `..\reuniões\13-08\plano-implementacao.md` inteiro. Detalhe completo em
+`demandas.md`, **Decisão 7**. Resumo do que mudou no schema:
+
+- **Saíram**: `atividade.anexo`, `ati_orc.atividade.categoria_atividade`/`.atividade_padrao`,
+  os catálogos `ati_camf.categoria_atividade`/`.atividade_padrao`, `camf.evento_atividade_padrao`
+  e `timesheet.produto_padrao`. A **meta** passa a ser a única classificação da atividade.
+- **`timesheet`**: chave única agora é `(funcionario, dt_timesheet, atividade)` — uma linha por
+  pessoa/dia/atividade. Continua protegendo contra duplicata.
+- **`espaco_participativo` reestruturado**: `dt_inicio`+`dt_fim` com hora, 4 campos de texto novos,
+  e 3 tabelas de detalhe (`_comunidade` com nº de pessoas, `_atividade` M:N das secundárias,
+  `_profissional` com função+quantidade). A FK direta `atividade` virou **atividade principal**,
+  obrigatória.
+- **`camf.comunidade` virou catálogo reutilizável**: `plano` opcional, chave única
+  `(nome, municipio)`. 78 linhas, populadas da planilha do João.
+- **`produto`/`produto_padrao`/`indicador` ficaram intactos** — o usuário popula à mão. **"Produto"
+  = entrega de relatório ou compromisso firmado, não objeto físico.**
+- **O `seed_demo` do Guaicuy foi apagado do banco** (`manage.py limpar_seed_demo`, reversível).
+  O banco tem exatamente **2 planos**: os dois reais da NACAB.
+
+**Comandos novos**: `seed_espaco_participativo_catalogo`, `importar_espaco_participativo`,
+`limpar_seed_demo`, `gerar_dump_ati`, `gerar_pdf_ati`. O `popular_nacab_orc` (v1) foi **apagado**
+— superado pelo v2.
+
+**Entregáveis em `~/Documents/dumps/`** (fora do repositório, `*.sql` é gitignored): o dump de
+estrutura + 17 catálogos (zero dado de ATI, auditado) e o **PDF de 20 páginas** pro Rodrigo —
+6 blocos + apêndice, sendo os blocos 5 e 6 o dicionário de `ati_orc` e `ati_acomp` **coluna a
+coluna** (109 colunas), em ordem de importância da mudança. O texto do dicionário vive em
+`ati_camf/management/commands/_dicionario_tabelas.py`, separado do gerador de layout.
+
+> `produto_padrao` **não será populado por enquanto** (decisão do usuário, 14/08). A tabela segue
+> no schema e no dump com as 3 linhas atuais, e o PDF avisa a ATI que `produto`/`indicador` estão
+> em stand-by e não devem ser preenchidos até o finalístico fechar o formato.
+
+### ⚠️ O banco local hoje é a prévia do dump — não é ambiente de trabalho
+
+Desde 14/08 (`manage.py seed_igual_ao_dump --confirmar`), o banco local contém **exatamente** o
+que o dump da NACAB leva: os 17 catálogos da CAMF + o cadastro base dela (instituição id=3 e
+Cáritas id=6, planos ids 4 e 5, as 5 regiões). **`ati_orc` e `ati_acomp` estão VAZIOS.**
+
+Foi pedido do usuário, para ele conferir visualmente o que vai ser enviado. Antes de concluir
+qualquer coisa a partir de "a tabela X está vazia", saiba que isso é intencional, não é bug e não
+é estado de meio de trabalho.
+
+**Para voltar a ter o orçamento real da NACAB**: `manage.py popular_nacab_orc_v2` (lê as planilhas
+oficiais de 31/07, idempotente). Para o exemplo fictício do Guaicuy: `manage.py seed_demo`.
+
+> 🔴 **O que trava o espaço participativo**: `atividade` é obrigatória, mas a planilha atual só
+> tem `atividade_plano` em 18% das linhas, como texto livre do ciclo **anterior**. As 390 linhas
+> **não foram importadas** — seria inventar o vínculo. O PDF pede formalmente a coluna
+> `codigo_atividade`; quando o arquivo novo chegar, `importar_espaco_participativo` roda.
+
 ### Trabalho autônomo enquanto o Carlos não confirma o resto (2026-08-07, usuário fora)
 
 Usuário pediu pra avançar sozinho no que não depende da confirmação dele nem do Carlos, sem parar
@@ -397,26 +485,30 @@ pra perguntar. Feito nessa sessão (cada passo em commit separado):
   entre apps). Complementa `demandas.md`: lá é "o que decidimos construir", aqui é "como
   construímos". Checar antes de repetir um padrão já estabelecido.
 - **Documentação por domínio** (o que cada tabela representa, campos, relações — com mapa visual
-  publicado como Artifact linkado no topo de cada um): [`orcamento.md`](orcamento.md) (`ati_orc` —
-  o que a ATI planeja), [`atividade.md`](atividade.md) (`ati_acomp` — o que de fato aconteceu),
-  [`espacoparticipativo.md`](espacoparticipativo.md) (Fase 3), [`monitoramento.md`](monitoramento.md)
-  (Fase 4, não implementada).
-- [`apresentacao.md`](apresentacao.md), [`perguntas.md`](perguntas.md), [`explicacao.md`](explicacao.md)
-  — trio de documentos de apoio pra reuniões com CAMF (superiores, Josi, Carlos, ATIs).
-  `apresentacao.md` é o discurso pra apresentar o sistema; `perguntas.md` é o roteiro de perguntas
-  pra descobrir o que falta saber (prioriza quem tem reunião marcada — ver seção do topo);
-  `explicacao.md` é pro próprio usuário entender o trabalho técnico em linguagem simples, não pra
-  mostrar a terceiros. Atualizar os 3 conforme o projeto avança, não deixar ficarem desatualizados
-  antes da próxima reunião.
-- **Reuniões realizadas**: transcrição bruta em `reuniao_<pessoa>_<contexto>.md` (ex.:
-  `reuniao_carlos_paulo.md`), síntese processada em `resultado_reuniao_<pessoa>.md` (ex.:
-  `resultado_reuniao_carlos.md`) — a síntese é o que vale ler primeiro, a transcrição é referência
-  se precisar do detalhe/citação exata.
+  publicado como Artifact linkado no topo de cada um), pasta [`explicação/`](explicação/):
+  [`orcamento.md`](explicação/orcamento.md) (`ati_orc` — o que a ATI planeja),
+  [`atividade.md`](explicação/atividade.md) (`ati_acomp` — o que de fato aconteceu),
+  [`espacoparticipativo.md`](explicação/espacoparticipativo.md) (Fase 3),
+  [`monitoramento.md`](explicação/monitoramento.md) (Fase 4, não implementada).
+- Pasta [`reuniao/`](reuniao/) — documentos de apoio pra reuniões com CAMF (superiores, Josi,
+  Carlos, ATIs) e as transcrições/sínteses já realizadas:
+  [`apresentacao.md`](reuniao/apresentacao.md) é o discurso pra apresentar o sistema;
+  [`perguntas.md`](reuniao/perguntas.md) é o roteiro de perguntas pra descobrir o que falta saber
+  (prioriza quem tem reunião marcada — ver seção do topo); [`explicacao.md`](reuniao/explicacao.md)
+  é pro próprio usuário entender o trabalho técnico em linguagem simples, não pra mostrar a
+  terceiros. Atualizar os 3 conforme o projeto avança, não deixar ficarem desatualizados antes da
+  próxima reunião.
+- **Reuniões realizadas** (mesma pasta `reuniao/`): transcrição bruta em
+  `reuniao_<pessoa>_<contexto>.md` (ex.: [`reuniao_carlos_paulo.md`](reuniao/reuniao_carlos_paulo.md)),
+  síntese processada em `resultado_reuniao_<pessoa>.md` (ex.:
+  [`resultado_reuniao_carlos.md`](reuniao/resultado_reuniao_carlos.md)) — a síntese é o que vale
+  ler primeiro, a transcrição é referência se precisar do detalhe/citação exata.
 - [`exemplo_envio/`](exemplo_envio/) — scripts SQL **reais** que uma ATI já mandou (dado real,
   gitignored por `*.sql`, nunca sobe pro GitHub) — referência de formato real, não fictício.
 - Perguntas institucionais em aberto (que só o diretor do projeto pode responder) continuam em
   `..\monitoramento-ati\reuniões\perguntas.md`, no repo de referência — algumas foram carregadas
-  também pro `perguntas.md` deste projeto, específicas das reuniões com Josi/Carlos/ATIs.
+  também pro [`reuniao/perguntas.md`](reuniao/perguntas.md) deste projeto, específicas das
+  reuniões com Josi/Carlos/ATIs.
 - Prioridade atual: deixar a **estrutura de banco** pronta pra virar o processo do Carlos
   (script SQL das ATIs → produção); refinar admin/UX vem depois.
 - **Nunca** rodar comando com senha em texto puro embutida (ver "Observações de segurança").

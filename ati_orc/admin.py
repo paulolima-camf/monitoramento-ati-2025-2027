@@ -9,9 +9,10 @@ class AtividadeInline(admin.TabularInline):
     extra = 0
     fields = ['descricao', 'dt_inicio', 'dt_fim', 'situacao_atividade']
     show_change_link = True
-    autocomplete_fields = ['atividade_padrao', 'situacao_atividade', 'categoria_atividade', 'classificacao_atividade']
+    autocomplete_fields = ['situacao_atividade', 'classificacao_atividade']
 
-class MetaAdmin(BaseAdmin):
+class MetaAdmin(InstituicaoScopedAdminMixin, BaseAdmin):
+    instituicao_lookup = 'plano__instituicao'
     list_display = ('plano', 'codigo_local', 'descricao')
     list_filter = [('plano', RelatedDropdownFilter)]
     search_fields = ['codigo_local', 'descricao', 'plano__nome']
@@ -35,16 +36,18 @@ class OrcamentoAtividadeInline(admin.TabularInline):
     fields = ['ano', 'mes', 'rubrica_padrao', 'valor']
     autocomplete_fields = ['rubrica_padrao']
 
-class AtividadeAdmin(BaseAdmin):
-    list_display = ('plano', 'descricao', 'meta', 'eixo', 'dt_inicio', 'dt_fim', 'situacao_atividade')
+class AtividadeAdmin(InstituicaoScopedAdminMixin, BaseAdmin):
+    instituicao_lookup = 'plano__instituicao'
+    list_display = ('plano', 'descricao', 'meta', 'regiao', 'dt_inicio', 'dt_fim', 'situacao_atividade')
     list_filter = [
-        ('plano', RelatedDropdownFilter), ('meta', RelatedDropdownFilter), ('eixo', DropdownFilter),
-        ('situacao_atividade', RelatedDropdownFilter), ('categoria_atividade', RelatedDropdownFilter),
+        ('plano', RelatedDropdownFilter), ('meta', RelatedDropdownFilter),
+        ('regiao', RelatedDropdownFilter),
+        ('situacao_atividade', RelatedDropdownFilter),
         ('classificacao_atividade', RelatedDropdownFilter), ('indica_gestao', BooleanFieldListFilter),
     ]
     search_fields = ['descricao', 'codigo', 'meta__descricao']
     date_hierarchy = 'dt_inicio'
-    autocomplete_fields = ['plano', 'meta', 'atividade_padrao', 'situacao_atividade', 'categoria_atividade', 'classificacao_atividade']
+    autocomplete_fields = ['plano', 'meta', 'regiao', 'situacao_atividade', 'classificacao_atividade']
     inlines = [IndicadorAtividadeInline, ProdutoAtividadeInline, OrcamentoAtividadeInline]
 admin.site.register(atividade, AtividadeAdmin)
 
@@ -53,7 +56,8 @@ class DetalheAtividadeRubricaInline(admin.TabularInline):
     extra = 0
     autocomplete_fields = ['rubrica_padrao']
 
-class DetalheAtividadeAdmin(BaseAdmin):
+class DetalheAtividadeAdmin(InstituicaoScopedAdminMixin, BaseAdmin):
+    instituicao_lookup = 'atividade__plano__instituicao'
     list_display = ('atividade', 'nome', 'dt_inicio', 'dt_fim', 'publico_alvo', 'num_pessoas_presencial', 'num_pessoas_virtual')
     list_filter = [('atividade__plano', RelatedDropdownFilter), ('atividade', RelatedDropdownFilter)]
     search_fields = ['nome', 'publico_alvo', 'atividade__descricao']
@@ -62,7 +66,8 @@ class DetalheAtividadeAdmin(BaseAdmin):
     inlines = [DetalheAtividadeRubricaInline]
 admin.site.register(detalhe_atividade, DetalheAtividadeAdmin)
 
-class DetalheAtividadeRubricaAdmin(BaseAdmin):
+class DetalheAtividadeRubricaAdmin(InstituicaoScopedAdminMixin, BaseAdmin):
+    instituicao_lookup = 'detalhe_atividade__atividade__plano__instituicao'
     list_display = ('detalhe_atividade', 'rubrica_padrao', 'valor')
     list_filter = [('rubrica_padrao', RelatedDropdownFilter)]
     autocomplete_fields = ['detalhe_atividade', 'rubrica_padrao']
@@ -83,7 +88,8 @@ class FuncionarioCustoInline(admin.TabularInline):
     autocomplete_fields = ['cargo_padrao', 'cbo', 'classificacao_rh']
     show_change_link = True
 
-class FuncionarioAdmin(BaseAdmin):
+class FuncionarioAdmin(InstituicaoScopedAdminMixin, BaseAdmin):
+    instituicao_lookup = 'instituicao'
     list_display = ('identificador', 'instituicao', 'dt_contratacao', 'dt_demissao')
     list_filter = [('instituicao', RelatedDropdownFilter), ('tipo_demissao', RelatedDropdownFilter)]
     search_fields = ['identificador']
@@ -92,7 +98,8 @@ class FuncionarioAdmin(BaseAdmin):
     inlines = [RateioPlanejadoInline, FuncionarioCustoInline]
 admin.site.register(funcionario, FuncionarioAdmin)
 
-class FuncionarioCustoAdmin(BaseAdmin):
+class FuncionarioCustoAdmin(InstituicaoScopedAdminMixin, BaseAdmin):
+    instituicao_lookup = 'funcionario__instituicao'
     list_display = ('funcionario', 'ano', 'mes', 'cargo', 'cargo_padrao', 'classificacao_rh', 'salario_base_bruto', 'total_proventos_bruto')
     list_filter = [
         ('ano', DropdownFilter), ('mes', DropdownFilter), ('cargo_padrao', RelatedDropdownFilter),
@@ -103,14 +110,16 @@ class FuncionarioCustoAdmin(BaseAdmin):
     ordering = ['funcionario', '-ano', '-mes']
 admin.site.register(funcionario_custo, FuncionarioCustoAdmin)
 
-class RateioPlanejadoAdmin(BaseAdmin):
+class RateioPlanejadoAdmin(InstituicaoScopedAdminMixin, BaseAdmin):
+    instituicao_lookup = 'funcionario__instituicao'
     list_display = ('funcionario', 'plano', 'percentual')
     list_filter = [('plano', RelatedDropdownFilter)]
     search_fields = ['funcionario__identificador']
     autocomplete_fields = ['funcionario', 'plano']
 admin.site.register(rateio_planejado, RateioPlanejadoAdmin)
 
-class PlanejamentoAtividadeAdmin(BaseAdmin):
+class PlanejamentoAtividadeAdmin(InstituicaoScopedAdminMixin, BaseAdmin):
+    instituicao_lookup = 'funcionario__instituicao'
     list_display = ('atividade', 'funcionario', 'ano', 'mes', 'carga_horaria')
     list_filter = [('atividade__plano', RelatedDropdownFilter), ('ano', DropdownFilter), ('mes', DropdownFilter)]
     search_fields = ['atividade__descricao', 'funcionario__identificador']
@@ -128,7 +137,8 @@ class IndicadorAdmin(BaseAdmin):
     autocomplete_fields = ['indicador_padrao']
 admin.site.register(indicador, IndicadorAdmin)
 
-class IndicadorAtividadeAdmin(BaseAdmin):
+class IndicadorAtividadeAdmin(InstituicaoScopedAdminMixin, BaseAdmin):
+    instituicao_lookup = 'atividade__plano__instituicao'
     list_display = ('indicador', 'atividade')
     list_filter = [('indicador', RelatedDropdownFilter)]
     autocomplete_fields = ['indicador', 'atividade']
@@ -141,7 +151,8 @@ class ProdutoAdmin(BaseAdmin):
     autocomplete_fields = ['produto_padrao']
 admin.site.register(produto, ProdutoAdmin)
 
-class ProdutoAtividadeAdmin(BaseAdmin):
+class ProdutoAtividadeAdmin(InstituicaoScopedAdminMixin, BaseAdmin):
+    instituicao_lookup = 'atividade__plano__instituicao'
     list_display = ('produto', 'atividade', 'valor')
     list_filter = [('produto', RelatedDropdownFilter)]
     autocomplete_fields = ['produto', 'atividade']
@@ -150,7 +161,8 @@ admin.site.register(produto_atividade, ProdutoAtividadeAdmin)
 ######################################
 # Orçamento
 
-class OrcamentoAtividadeAdmin(BaseAdmin):
+class OrcamentoAtividadeAdmin(InstituicaoScopedAdminMixin, BaseAdmin):
+    instituicao_lookup = 'atividade__plano__instituicao'
     list_display = ('atividade', 'rubrica_padrao', 'ano', 'mes', 'valor')
     list_filter = [
         ('atividade__plano', RelatedDropdownFilter), ('rubrica_padrao', RelatedDropdownFilter),
@@ -161,7 +173,8 @@ class OrcamentoAtividadeAdmin(BaseAdmin):
     ordering = ['atividade', '-ano', '-mes']
 admin.site.register(orcamento_atividade, OrcamentoAtividadeAdmin)
 
-class OrcamentoRubricaAdmin(BaseAdmin):
+class OrcamentoRubricaAdmin(InstituicaoScopedAdminMixin, BaseAdmin):
+    instituicao_lookup = 'plano__instituicao'
     list_display = ('plano', 'nivel_3', 'rubrica_padrao', 'ano', 'mes', 'valor', 'valor_nao_alocado_atividades')
     list_filter = [('plano', RelatedDropdownFilter), ('rubrica_padrao', RelatedDropdownFilter), ('ano', DropdownFilter), ('mes', DropdownFilter)]
     search_fields = ['nivel_1', 'nivel_2', 'nivel_3']

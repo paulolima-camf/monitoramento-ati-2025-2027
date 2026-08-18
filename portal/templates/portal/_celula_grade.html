@@ -1,0 +1,26 @@
+{% comment %}
+Uma célula da grade. Recebe:
+  celula  — dict de portal/grade.py ({'coluna', 'valor', 'erros', 'tem_erro'})
+  idx     — índice da linha na tela (ou a string __I__ quando é o molde do JS)
+O `data-nome-base` é o que permite ao grade.js renumerar as linhas depois de inserir/remover uma
+linha no meio, sem o servidor precisar saber nada disso.
+{% endcomment %}
+<td class="gcel {{ celula.coluna.classe_css }}{% if celula.tem_erro %} gcel-erro{% endif %}" data-col="{{ celula.coluna.attname }}">
+  {% if celula.coluna.eh_select %}
+    <select name="c-{{ idx }}-{{ celula.coluna.attname }}" data-nome-base="c-__I__-{{ celula.coluna.attname }}">
+      <option value="">—</option>
+      {% for valor, rotulo in celula.coluna.opcoes %}
+      <option value="{{ valor }}"{% if celula.valor|stringformat:"s" == valor %} selected{% endif %}>{{ rotulo }}</option>
+      {% endfor %}
+    </select>
+  {% elif celula.coluna.tipo == 'data' %}
+    <input type="text" inputmode="numeric" placeholder="AAAA-MM-DD"
+           name="c-{{ idx }}-{{ celula.coluna.attname }}" data-nome-base="c-__I__-{{ celula.coluna.attname }}"
+           value="{{ celula.valor }}">
+  {% else %}
+    <input type="text"{% if celula.coluna.tipo == 'decimal' or celula.coluna.tipo == 'inteiro' %} class="num"{% endif %}
+           name="c-{{ idx }}-{{ celula.coluna.attname }}" data-nome-base="c-__I__-{{ celula.coluna.attname }}"
+           value="{{ celula.valor }}">
+  {% endif %}
+  {% for erro in celula.erros %}<div class="gcel-msg">{{ erro }}</div>{% endfor %}
+</td>

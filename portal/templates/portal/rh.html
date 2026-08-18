@@ -1,0 +1,53 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}RH & financeiro{% endblock %}
+{% block titulo_pagina %}RH & financeiro{% endblock %}
+{% block subtitulo_pagina %}Funcionários e execução financeira{% endblock %}
+
+{% block conteudo %}
+<div class="page-head">
+  <div>
+    <h2>RH & financeiro</h2>
+    <p>As tabelas que vocês já mandam por script hoje — aqui dá pra preencher pela tela em vez
+      de escrever SQL, ou enviar em lote (CSV/script) com a mesma checagem de segurança.</p>
+  </div>
+</div>
+
+<div class="tab-bar">
+  {% for t in tabelas_menu %}
+  <a class="tab-link {% if t.slug == tabela.slug %}active{% endif %}" href="{% url 'portal:rh_tabela' t.slug %}">{{ t.nome }}</a>
+  {% endfor %}
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <h3>{{ tabela.nome }}</h3>
+    <div style="display:flex; gap:10px;">
+      <a class="btn btn-ghost btn-sm" href="{% url 'portal:upload' tabela.slug %}">↑ Enviar CSV ou SQL</a>
+      <a class="btn btn-primary btn-sm" href="{% url 'portal:crud_novo' tabela.slug %}">+ Novo</a>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr>
+          {% for c in colunas %}<th>{{ c }}</th>{% endfor %}
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for linha in linhas %}
+        <tr>
+          {% for v in linha.valores %}<td>{{ v }}</td>{% endfor %}
+          <td style="text-align:right; white-space:nowrap;">
+            <a class="btn btn-ghost btn-sm" href="{% url 'portal:crud_editar' tabela.slug linha.obj.pk %}">Editar</a>
+            <a class="btn btn-ghost btn-sm" href="{% url 'portal:crud_excluir' tabela.slug linha.obj.pk %}" style="color:var(--bad);">Excluir</a>
+          </td>
+        </tr>
+        {% empty %}
+        <tr class="empty-row"><td colspan="{{ colunas|length|add:1 }}">Nenhum registro ainda. Use "+ Novo" ou "Enviar CSV ou SQL".</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

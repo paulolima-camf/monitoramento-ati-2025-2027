@@ -1,0 +1,140 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Conferência{% endblock %}
+{% block titulo_pagina %}Conferência do orçamento{% endblock %}
+{% block subtitulo_pagina %}As somas contra o valor contratado, e os dois eixos um contra o outro{% endblock %}
+
+{% block conteudo %}
+<div class="page-head">
+  <div>
+    <h2>Conferência</h2>
+    <p><strong>Orçamento por rubrica</strong> e <strong>orçamento por atividade</strong> descrevem o
+      <em>mesmo dinheiro</em>, vistos por eixos diferentes — não se somam, se conferem. Se a coluna
+      de diferença não for zero, uma das duas faces está incompleta.</p>
+  </div>
+</div>
+
+<div class="stat-grid">
+  <div class="stat-card">
+    <div class="stat-label">Total por rubrica</div>
+    <div class="stat-value" style="font-size: 20px;">R$ {{ total_geral_rubrica|floatformat:2 }}</div>
+    <div class="stat-delta">soma de <code>orcamento_rubrica</code></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Total por atividade</div>
+    <div class="stat-value" style="font-size: 20px;">R$ {{ total_geral_atividade|floatformat:2 }}</div>
+    <div class="stat-delta">soma de <code>orcamento_atividade</code></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Planos</div>
+    <div class="stat-value">{{ linhas|length }}</div>
+    <div class="stat-delta">do seu Termo de Compromisso</div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <h3>Por plano</h3>
+  </div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>Plano</th>
+          <th style="text-align:right">Contratado</th>
+          <th style="text-align:right">Por rubrica</th>
+          <th style="text-align:right">Por atividade</th>
+          <th style="text-align:right">Rubrica − contratado</th>
+          <th style="text-align:right">Rubrica − atividade</th>
+          <th>Preenchimento</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for l in linhas %}
+        <tr>
+          <td>
+            {{ l.plano.nome }}
+            <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">
+              {{ l.num_metas }} meta(s) · {{ l.num_atividades_cad }} atividade(s)
+            </div>
+          </td>
+          <td style="text-align:right; white-space:nowrap;">R$ {{ l.contratado|floatformat:2 }}</td>
+          <td style="text-align:right; white-space:nowrap;">
+            R$ {{ l.total_rubrica|floatformat:2 }}
+            <div style="font-size:11.5px; color:var(--muted);">{{ l.num_rubrica }} linha(s)</div>
+          </td>
+          <td style="text-align:right; white-space:nowrap;">
+            R$ {{ l.total_atividade|floatformat:2 }}
+            <div style="font-size:11.5px; color:var(--muted);">{{ l.num_atividade }} linha(s)</div>
+          </td>
+          <td style="text-align:right; white-space:nowrap;">
+            {% if l.bate_contratado %}
+              <span class="pill pill-good">bate</span>
+            {% else %}
+              R$ {{ l.dif_contratado|floatformat:2 }}
+            {% endif %}
+          </td>
+          <td style="text-align:right; white-space:nowrap;">
+            {% if l.bate_eixos %}
+              <span class="pill pill-good">bate</span>
+            {% else %}
+              R$ {{ l.dif_eixos|floatformat:2 }}
+            {% endif %}
+          </td>
+          <td>
+            {% if l.num_rubrica == 0 and l.num_atividade == 0 %}
+              <span class="pill pill-muted">vazio</span>
+            {% elif l.bate_eixos and l.bate_contratado %}
+              <span class="pill pill-good">completo</span>
+            {% else %}
+              <span class="pill pill-warn">incompleto</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr class="empty-row"><td colspan="7">Nenhum plano cadastrado para a sua instituição.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <h3>Mês a mês</h3>
+    <span class="pill pill-muted">{{ linhas_mes|length }} mês(es) com lançamento</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>Plano</th>
+          <th>Mês</th>
+          <th style="text-align:right">Por rubrica</th>
+          <th style="text-align:right">Por atividade</th>
+          <th style="text-align:right">Diferença</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in linhas_mes %}
+        <tr>
+          <td>{{ m.plano }}</td>
+          <td style="white-space:nowrap;">{{ m.mes }}/{{ m.ano }}</td>
+          <td style="text-align:right; white-space:nowrap;">R$ {{ m.rubrica|floatformat:2 }}</td>
+          <td style="text-align:right; white-space:nowrap;">R$ {{ m.atividade|floatformat:2 }}</td>
+          <td style="text-align:right; white-space:nowrap;">
+            {% if m.bate %}
+              <span class="pill pill-good">bate</span>
+            {% else %}
+              R$ {{ m.dif|floatformat:2 }}
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr class="empty-row"><td colspan="5">Nenhum valor de orçamento lançado ainda. Preencha pela
+          grade em <strong>Orçamento &amp; planejamento</strong> ou envie a planilha.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

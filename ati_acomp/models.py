@@ -223,17 +223,20 @@ class timesheet(models.Model):
     id = models.AutoField(primary_key=True)
     funcionario = models.ForeignKey(funcionario, models.PROTECT, verbose_name='Funcionário')
     atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade')
-    produto_padrao = models.ForeignKey(produto_padrao, models.PROTECT, verbose_name='Produto')
     dt_timesheet = models.DateField(verbose_name='Data')
     horas_realizadas = models.DecimalField(max_digits=5, decimal_places=2, verbose_name='Horas realizadas')
     indica_rateio_padrao = models.BooleanField(default=0, db_default=0, verbose_name='Indica rateio padrão', db_comment='Corrigido em 2026-08-08 — estava default=1, produção usa default=0. Script real do Guaicuy (exemplo_envio/) não preenche essa coluna, confirmando que o default importa de verdade.')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):
-        return f'{self.dt_timesheet} - {self.funcionario} - {self.produto_padrao} ({self.atividade})'
+        return f'{self.dt_timesheet} - {self.funcionario} ({self.atividade})'
     class Meta:
         managed, verbose_name, verbose_name_plural = True, 'Timesheet', 'Timesheets'
-        unique_together = (('funcionario', 'dt_timesheet', 'atividade', 'produto_padrao'),)
+        # produto_padrao removido da chave única em 2026-08-14 (decisão P4, reunião 13/08): o
+        # produto deixou de qualificar o apontamento de horas. A proteção contra duplicata
+        # continua existindo, agora por (funcionário, data, atividade) — uma linha por
+        # funcionário/dia/atividade.
+        unique_together = (('funcionario', 'dt_timesheet', 'atividade'),)
         ordering = ['-dt_timesheet', 'funcionario', 'atividade']
     # Nota (2026-08-06): timesheet deixou de ser opcional neste ciclo — pedido formal da CAMF
     # (ver CLAUDE.md, seção "Contexto operacional"). Não modelamos obrigatoriedade no schema
@@ -283,26 +286,110 @@ MODALIDADE_ESPACO_PARTICIPATIVO_CHOICES = [
 
 class espaco_participativo(models.Model):
     """Uma linha por espaço participativo realizado (reunião de conselho, comissão, visita
-    técnica etc.) — granularidade abaixo de `atividade`. `comunidade` é opcional porque nem todo
-    espaço é territorializado numa comunidade específica (ex.: reunião de instância regional)."""
+    técnica etc.) — granularidade abaixo de `atividade`.
+
+    Reestruturado em 2026-08-14 a partir da planilha real do João (390 espaços da NACAB) e das
+    decisões P7-P14 da reunião de 13/08. O que mudou em relação à Fase 3:
+
+    - `atividade` virou OBRIGATÓRIA (P12) e é a **atividade principal**. Um espaço pode se
+      vincular a mais de uma atividade (o João mostrou casos com "02, 05, 08") — as demais vão
+      em `espaco_participativo_atividade` (P8). A FK direta sobrevive porque a CAMF precisa de um
+      vínculo não-ambíguo pra cobrar o preenchimento, e porque `meta` continua saindo por
+      atividade → meta (P12: sem FK direta pra meta).
+    - `comunidade` (FK única, opcional) saiu: o dado real traz VÁRIAS comunidades por espaço, cada
+      uma com quantas pessoas vieram de lá. Virou `espaco_participativo_comunidade` (P7).
+    - `dt_hora` (um instante) virou `dt_inicio` + `dt_fim`, ambos com data E hora (P9). 43 dos 390
+      espaços atravessam mais de um dia; o caso extremo ("Atendimento no Escritório", 01/10 08:00
+      → 31/10 17:48) é o agregado do mês inteiro e foi aceito de propósito.
+    - Quatro campos de texto novos, todos bem preenchidos na planilha (P10).
+    """
     id = models.AutoField(primary_key=True)
-    atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade')
+    atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade principal', db_comment='Obrigatória desde 2026-08-14 (decisão P12). É a atividade PRINCIPAL do espaço — as secundárias ficam em espaco_participativo_atividade. A meta sai daqui por atividade→meta; não existe FK direta pra meta, de propósito (duplicaria e poderia divergir).')
     categoria_espaco_participativo = models.ForeignKey(categoria_espaco_participativo, models.PROTECT, verbose_name='Categoria')
     modalidade = models.CharField(max_length=10, choices=MODALIDADE_ESPACO_PARTICIPATIVO_CHOICES, verbose_name='Modalidade')
     regiao = models.ForeignKey(regiao, models.PROTECT, verbose_name='Região')
-    comunidade = models.ForeignKey(comunidade, models.PROTECT, blank=True, null=True, verbose_name='Comunidade')
-    dt_hora = models.DateTimeField(verbose_name='Data/Hora')
+    dt_inicio = models.DateTimeField(verbose_name='Início (data e hora)')
+    dt_fim = models.DateTimeField(verbose_name='Fim (data e hora)')
+    municipio = models.CharField(max_length=200, blank=True, null=True, verbose_name='Município', db_comment='Texto livre — a planilha traz múltiplos municípios na mesma célula ("Paraopeba, Caetanópolis"). Preenchido em 73% das linhas.')
     num_participantes = models.IntegerField(verbose_name='Número de participantes')
     num_profissionais_ati = models.IntegerField(verbose_name='Número de profissionais da ATI')
     pauta = models.TextField(verbose_name='Pauta')
+    encaminhamentos = models.TextField(blank=True, null=True, verbose_name='Encaminhamentos', db_comment='O que ficou decidido. A Bárbara distinguiu explicitamente de "pauta" na reunião de 13/08. Preenchido em 89% das linhas da planilha.')
+    demandas = models.TextField(blank=True, null=True, verbose_name='Demandas', db_comment='Demanda específica levantada no espaço. 91% preenchido.')
+    origem_demanda = models.TextField(blank=True, null=True, verbose_name='Origem da demanda', db_comment='Texto por ora (P10). Ex.: "Demanda de Atingidos", "Demanda de Outros Atores". 100% preenchido — vira catálogo depois, se os valores se mostrarem estáveis.')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):
-        return f'{self.atividade} - {self.categoria_espaco_participativo} - {self.dt_hora}'
+        return f'{self.atividade} - {self.categoria_espaco_participativo} - {self.dt_inicio}'
     class Meta:
         managed, verbose_name, verbose_name_plural = True, 'Espaço participativo', 'Espaços participativos'
-        ordering = ['-dt_hora']
+        ordering = ['-dt_inicio']
+
+class espaco_participativo_comunidade(models.Model):
+    """Quantas pessoas de cada comunidade vieram a um espaço (decisão P7, opção A).
+
+    O dado real chega da ATI como uma string só — `"Shopping da Minhoca: 19;Lagoinha e
+    Adjacências: 4;Quilombo da Pontinha: 2"` — e é normalizada na importação, uma linha por
+    comunidade. A FK aponta pro catálogo único `camf.comunidade` (e não pra texto livre) pra que
+    "quantas pessoas de Quilombo da Pontinha no trimestre?" seja uma consulta, não um LIKE."""
+    id = models.AutoField(primary_key=True)
+    espaco_participativo = models.ForeignKey(espaco_participativo, models.CASCADE, verbose_name='Espaço participativo')
+    comunidade = models.ForeignKey(comunidade, models.PROTECT, verbose_name='Comunidade')
+    num_pessoas = models.IntegerField(verbose_name='Número de pessoas', db_comment='Quantas pessoas desta comunidade participaram deste espaço.')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.espaco_participativo} - {self.comunidade}: {self.num_pessoas}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Espaço participativo - Comunidade', 'Espaços participativos - Comunidades'
+        unique_together = (('espaco_participativo', 'comunidade'),)
+        ordering = ['espaco_participativo', 'comunidade']
+
+class espaco_participativo_atividade(models.Model):
+    """Atividades SECUNDÁRIAS de um espaço participativo (decisão P8, opção A).
+
+    O João foi explícito: *"às vezes um espaço participativo vai estar vinculado a mais de uma
+    atividade"* — uma reunião de 3h cobre mais de uma pauta. A atividade principal continua na FK
+    direta de `espaco_participativo`; esta tabela guarda as demais.
+
+    ⚠️ Isso NÃO reabre a ambiguidade de custo por meta que a Josi quis eliminar: o custo por meta
+    continua saindo de `lancamento` → `atividade` → `meta`, nunca daqui. Este vínculo é
+    finalístico (o que foi tratado no espaço), não financeiro."""
+    id = models.AutoField(primary_key=True)
+    espaco_participativo = models.ForeignKey(espaco_participativo, models.CASCADE, verbose_name='Espaço participativo')
+    atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.espaco_participativo} - {self.atividade}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Espaço participativo - Atividade', 'Espaços participativos - Atividades'
+        unique_together = (('espaco_participativo', 'atividade'),)
+        ordering = ['espaco_participativo', 'atividade']
+
+class espaco_participativo_profissional(models.Model):
+    """Composição da equipe executora por função (decisão P11).
+
+    A planilha traz `"Facilitador: 2;Relatoria: 1;Acompanhamento técnico: 1"` — mesma normalização
+    da comunidade. `funcao` é texto livre porque ainda não há catálogo fechado de funções e cada
+    ATI usa a sua nomenclatura; vira catálogo se os valores se estabilizarem.
+
+    A Bárbara avisou na reunião de 13/08 que o Guaicuy hoje só manda o total, não a composição —
+    então esta tabela fica vazia pra ele por enquanto, e `num_profissionais_ati` continua sendo o
+    número agregado (que deve bater com a soma de `quantidade` quando o detalhe existir)."""
+    id = models.AutoField(primary_key=True)
+    espaco_participativo = models.ForeignKey(espaco_participativo, models.CASCADE, verbose_name='Espaço participativo')
+    funcao = models.CharField(max_length=100, verbose_name='Função')
+    quantidade = models.IntegerField(verbose_name='Quantidade')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.espaco_participativo} - {self.funcao}: {self.quantidade}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Espaço participativo - Profissional', 'Espaços participativos - Profissionais'
+        unique_together = (('espaco_participativo', 'funcao'),)
+        ordering = ['espaco_participativo', 'funcao']
 
 class participante(models.Model):
     """ID único de participante/pessoa atingida (Decisão 2, item 2 — demandas.md): as ATIs já

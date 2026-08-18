@@ -1,0 +1,54 @@
+{% load static %}<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% block titulo %}Portal das ATIs{% endblock %} — CAMF</title>
+  <link rel="stylesheet" href="{% static 'portal/style.css' %}">
+</head>
+<body>
+  <div class="proto-badge">Ciclo 2025-2027 — ambiente de desenvolvimento</div>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">C</div>
+        <div class="brand-text">CAMF<small>Monitoramento das ATIs</small></div>
+      </div>
+      <nav class="nav">
+        <div class="nav-label">Painel</div>
+        <a class="nav-item {% if pagina_ativa == 'dashboard' %}active{% endif %}" href="{% url 'portal:dashboard' %}"><span class="ic">◆</span> Visão geral</a>
+        <div class="nav-label">Meu trabalho</div>
+        <a class="nav-item {% if pagina_ativa == 'atividades' %}active{% endif %}" href="{% url 'portal:atividades' %}"><span class="ic">▤</span> Atividades &amp; orçamento</a>
+        <a class="nav-item {% if pagina_ativa == 'orcamento' %}active{% endif %}" href="{% url 'portal:orcamento' %}"><span class="ic">◱</span> Orçamento &amp; planejamento</a>
+        <a class="nav-item {% if pagina_ativa == 'rh' %}active{% endif %}" href="{% url 'portal:rh' %}"><span class="ic">◧</span> RH &amp; financeiro</a>
+        <a class="nav-item {% if pagina_ativa == 'conferencia' %}active{% endif %}" href="{% url 'portal:conferencia' %}"><span class="ic">=</span> Conferência</a>
+        <div class="nav-label">Envio de dados</div>
+        <a class="nav-item {% if pagina_ativa == 'enviar' %}active{% endif %}" href="{% url 'portal:enviar' %}"><span class="ic">↑</span> Enviar planilha ou script</a>
+      </nav>
+      <div class="sidebar-foot">{{ instituicao_atual.nome }}<br>Termo de Compromisso 2025–2027</div>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <div>
+          <div class="topbar-title">{% block titulo_pagina %}Visão geral{% endblock %}</div>
+          <div class="topbar-sub">{% block subtitulo_pagina %}{{ instituicao_atual.nome }}{% endblock %}</div>
+        </div>
+        <div class="topbar-user">
+          <div class="user-meta"><strong>{{ instituicao_atual.nome }}</strong><span>{{ request.user.username }}</span></div>
+          <div class="avatar">{{ instituicao_atual.nome|slice:":2"|upper }}</div>
+          <a class="btn btn-ghost btn-sm" href="{% url 'portal:logout' %}">Sair</a>
+        </div>
+      </header>
+      <main class="content">
+        {% if messages %}
+        <ul class="messages">
+          {% for message in messages %}<li{% if message.tags %} class="{{ message.tags }}"{% endif %}>{{ message }}</li>{% endfor %}
+        </ul>
+        {% endif %}
+        {% block conteudo %}{% endblock %}
+      </main>
+    </div>
+  </div>
+</body>
+</html>

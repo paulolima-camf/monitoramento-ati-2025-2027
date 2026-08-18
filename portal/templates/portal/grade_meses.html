@@ -1,0 +1,107 @@
+{% extends 'portal/_base_app.html' %}
+{% load static %}
+{% block titulo %}Grade mês a mês — {{ tabela.nome }}{% endblock %}
+{% block titulo_pagina %}Grade mês a mês — {{ tabela.nome }}{% endblock %}
+{% block subtitulo_pagina %}{{ rotulo_intervalo }}{% endblock %}
+
+{% block conteudo %}
+<div class="page-head">
+  <div>
+    <h2>{{ tabela.nome }} — grade mês a mês</h2>
+    <p>Uma linha aqui é <strong>uma linha por mês</strong> no banco: preencha a identificação uma
+      vez e distribua o valor pelos meses, como no plano de trabalho. Dá pra
+      <strong>colar o bloco direto do Excel</strong> — clique na primeira célula e Ctrl+V.
+      Meses em branco simplesmente não geram linha.
+      {% if tabela.ajuda %}<br>{{ tabela.ajuda }}{% endif %}</p>
+  </div>
+  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+    <a class="btn btn-ghost btn-sm" href="{% url 'portal:rh_tabela' tabela.slug %}">Ver o que já está salvo</a>
+    <a class="btn btn-ghost btn-sm" href="{% url 'portal:conferencia' %}">Conferência das somas</a>
+  </div>
+</div>
+
+<div class="panel" style="margin-bottom:18px;">
+  <div class="panel-body" style="padding:14px 18px;">
+    <form method="get" class="linha-meses">
+      <div class="field" style="margin:0;">
+        <label for="mes_inicio">Do mês</label>
+        <input type="month" id="mes_inicio" name="mes_inicio" value="{{ mes_inicio }}">
+      </div>
+      <div class="field" style="margin:0;">
+        <label for="mes_fim">até o mês</label>
+        <input type="month" id="mes_fim" name="mes_fim" value="{{ mes_fim }}">
+      </div>
+      <button type="submit" class="btn btn-secondary btn-sm">Aplicar intervalo</button>
+      <span class="field-hint" style="margin:0;">Padrão: o ciclo 2025-2027 (mai/26 a ago/27). Cada
+        ATI usa o intervalo do próprio termo — a NACAB, por exemplo, vai até mai/27.</span>
+    </form>
+  </div>
+</div>
+
+{% if total_erros %}
+<div class="erro-box">
+  <h4>{{ total_erros }} problema(s) — nada foi salvo. Cada erro está marcado na própria célula.</h4>
+</div>
+{% endif %}
+
+<form method="post" class="grade-form" id="grade-form">
+  {% csrf_token %}
+  <input type="hidden" name="num_linhas" id="num-linhas" value="{{ num_linhas }}">
+  <input type="hidden" name="mes_inicio" value="{{ mes_inicio }}">
+  <input type="hidden" name="mes_fim" value="{{ mes_fim }}">
+
+  <div class="grade-barra">
+    <button type="button" class="btn btn-secondary btn-sm" data-acao="add" data-qtd="1">+ 1 linha</button>
+    <button type="button" class="btn btn-secondary btn-sm" data-acao="add" data-qtd="10">+ 10 linhas</button>
+    <span class="grade-dica">{{ rotulo_intervalo }} — cada mês preenchido vira uma linha no banco.</span>
+  </div>
+
+  <div class="grade-wrap">
+    <table class="grade grade-meses" id="grade">
+      <thead>
+        <tr>
+          <th class="gcol-num">#</th>
+          {% for c in colunas %}
+          <th class="{{ c.classe_css }}">{{ c.rotulo }}{% if c.obrigatorio %} <span class="obrig">*</span>{% endif %}</th>
+          {% endfor %}
+          {% for m in meses %}<th class="col-mes">{{ m.rotulo }}</th>{% endfor %}
+          <th class="gcol-acao"></th>
+        </tr>
+        <tr class="grade-subcab">
+          <th></th>
+          {% for c in colunas %}<th></th>{% endfor %}
+          <th class="col-mes-rotulo" colspan="{{ meses|length }}">{{ rotulo_valor }} por mês</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="grade-corpo">
+        {% for linha in linhas_grade %}
+        <tr class="glinha" data-idx="{{ linha.idx }}">
+          <td class="gcol-num"><span class="gnum">{{ forloop.counter }}</span></td>
+          {% for celula in linha.celulas %}{% include 'portal/_celula_grade.html' with celula=celula idx=linha.idx %}{% endfor %}
+          {% for cm in linha.celulas_mes %}
+          <td class="gcel col-mes{% if cm.tem_erro %} gcel-erro{% endif %}" data-col="{{ cm.mes.chave }}">
+            <input type="text" class="num" value="{{ cm.valor }}"
+                   name="m-{{ linha.idx }}-{{ cm.mes.ano }}-{{ cm.mes.mes }}"
+                   data-nome-base="m-__I__-{{ cm.mes.ano }}-{{ cm.mes.mes }}">
+            {% for erro in cm.erros %}<div class="gcel-msg">{{ erro }}</div>{% endfor %}
+          </td>
+          {% endfor %}
+          <td class="gcol-acao"><button type="button" class="gbtn-remover" data-acao="remover" title="Remover linha">✕</button></td>
+        </tr>
+        {% if linha.erros_gerais %}
+        <tr class="glinha-erro"><td colspan="99">{% for e in linha.erros_gerais %}{{ e }} {% endfor %}</td></tr>
+        {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="form-actions">
+    <a class="btn btn-ghost" href="{% url 'portal:rh_tabela' tabela.slug %}">Cancelar</a>
+    <button type="submit" class="btn btn-primary">Salvar tudo</button>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}<script src="{% static 'portal/grade.js' %}"></script>{% endblock %}

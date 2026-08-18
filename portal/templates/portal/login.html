@@ -1,0 +1,33 @@
+{% load static %}<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Portal das ATIs — CAMF</title>
+  <link rel="stylesheet" href="{% static 'portal/style.css' %}">
+</head>
+<body>
+  <div class="proto-badge">Ciclo 2025-2027 — ambiente de desenvolvimento</div>
+  <div class="login-screen">
+    <div class="login-card">
+      <div class="login-mark">C</div>
+      <h1>Portal de Dados das ATIs</h1>
+      <p class="login-sub">Sistema de Monitoramento CAMF · ciclo 2025–2027</p>
+      {% if erro %}<div class="login-erro">{{ erro }}</div>{% endif %}
+      <form method="post">
+        {% csrf_token %}
+        <div class="field">
+          <label for="username">Usuário</label>
+          <input id="username" name="username" autocomplete="username" autofocus>
+        </div>
+        <div class="field">
+          <label for="password">Senha</label>
+          <input id="password" name="password" type="password" autocomplete="current-password">
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Entrar</button>
+      </form>
+      <div class="login-foot">Cada login enxerga só os dados da própria ATI.</div>
+    </div>
+  </div>
+</body>
+</html>
