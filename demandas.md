@@ -7,6 +7,41 @@
 > frentes. Os itens 1-23 do checklist da Fase 1, todos concluídos, foram arquivados em
 > [`HISTORICO_FASE1.md`](HISTORICO_FASE1.md).
 
+---
+
+## ✅ Estado em 2026-08-18 — o plano de execução da raiz rodou inteiro
+
+O bloco "PLANO DE EXECUÇÃO" de [`..\demandas.md`](../demandas.md) foi executado do início ao fim.
+Branch `plano-execucao-18-08` (sem push). O que mudou **neste projeto**:
+
+| Área | Mudança |
+|---|---|
+| **Documentos** | `gerar_docx_ati` / `gerar_pdf_ati` / `_dicionario_tabelas.py` reescritos para falar **à ATI**, não sobre a CAMF. Contagem de tabelas agora **calculada**: 55 (`ati_camf` 24 + `ati_orc` 14 + `ati_acomp` 17). App `camf` fora do apêndice. Nome do arquivo virou `Banco_Dados_2025-2027_...` |
+| **Portal** | 13 tabelas (as 7 de `ati_orc` novas), upload `.xlsx`, e a **grade tipo planilha** (`portal/grade.py` + `t/<slug>/grade/`). Detalhe em [`explicação/portal-fase2.md`](explicação/portal-fase2.md) |
+| **Cadastro** | `cadastrar_atis_2025_2027` (idempotente): Guaicuy 2, IBGP 4, ADAI 5 com os ids de produção + 6 planos (ids 6–11). Proveniência dos valores em [`explicação/planos-2025-2027-valores.md`](explicação/planos-2025-2027-valores.md) |
+| **Exemplo de envio** | `gerar_exemplo_orc_ati` renderiza o `exemplo_orc.sql` por ATI a partir de `exemplo_envio/exemplo_orc_modelo.sql`, lendo os ids do banco |
+
+**Verificado**: `check` limpo, `makemigrations --check` sem pendência, 155 telas do admin em 200
+(a única fora é o `LogEntry`, que o Django proíbe criar à mão), 97 rotas do portal em 200/302, e o
+critério de aceite da Fase 2 exercitado com o login `nacab` — 24 linhas de orçamento pela tela,
+somas conferindo, e a grade rejeitando plano de outra ATI.
+
+### Duas coisas que ficaram decididas por necessidade
+
+1. **`plano` não ganhou coluna `observacao`.** O plano da raiz mandava registrar ali a proveniência
+   dos valores contratados. Criar a coluna faria surgir uma linha nova no apêndice do `.docx` e
+   quebraria o critério de diff-zero da Fase 1. A proveniência foi para o `.md`. Se a coluna for
+   desejada, é migration própria + novo `.docx`.
+2. **`funcionario_custo` não tem grade** (`grade=None`). ~40 colunas de folha tornam a grade
+   ilegível — fica upload + formulário. Registrado em `explicação/portal-fase2.md`.
+
+### Ainda não verificado
+
+O **colar-do-Excel** é JavaScript de DOM (`portal/static/portal/grade.js`). O teste automatizado
+cobre o POST que ele produz, não o evento `paste` no navegador. Vale um teste manual.
+
+---
+
 Documento de trabalho para escopo e ordem de construção deste projeto. Decisões de arquitetura
 foram estressadas via skill `/grill-me` antes de implementar (log completo no fim deste
 documento). Histórico de descoberta (reuniões, leitura de ofícios/planos) foi feito no repo de

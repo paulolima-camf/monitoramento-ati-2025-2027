@@ -177,6 +177,32 @@ Consequência esperada, **não é defeito**: a distribuição por `rubrica_padra
 presta contas na taxonomia dela. Se um dia a CAMF quiser comparar rubrica entre ATIs, aí sim vira
 mudança estrutural (tabela de sub-rubrica com de-para).
 
+## Uma linha na tela ≠ uma linha no banco: a grade mês a mês [padrão novo — 2026-08-18]
+
+`orcamento_rubrica` e `orcamento_atividade` são **por mês**: a chave única inclui `ano` e `mes`.
+Um plano de trabalho da NACAB tem ~1.088 linhas de rubrica só por causa disso — 90 rubricas × 12
+meses. Um formulário por linha é inviável nessa escala, e a planilha que a ATI já usa não é
+organizada assim: nela a rubrica é **uma linha** com uma coluna por mês.
+
+O portal segue a forma da planilha, não a do banco. `portal/tabelas.py` declara isso por
+`GradeMeses(campos_chave, campo_valor, defaults)`, e `portal/grade.py` faz a explosão:
+
+    tela:   plano | nivel_1 | nivel_2 | nivel_3 | rubrica | mai/26 | jun/26 | ... | abr/27
+    banco:  uma linha por mês preenchido, com `ano` e `mes` derivados da coluna
+
+Três consequências de projeto que valem para qualquer grade futura:
+
+1. **O intervalo de meses é escolhido pela ATI, não fixo no código.** O padrão de tela é mai/2026 a
+   ago/2027, mas a NACAB, por Termo Aditivo, vai de mai/26 a mai/27 — prazos diferentes por ATI são
+   esperados (ver `CLAUDE.md` da raiz).
+2. **O erro tem que voltar na célula, não numa lista no fim.** `grade.py` carrega `origens`
+   (`(índice_da_linha_na_tela, 'm-2026-5')`) justamente para isso: sem esse mapeamento, quem digitou
+   90 linhas recebe "erro na linha 47" e não sabe qual mês.
+3. **Tabela larga não ganha grade.** `funcionario_custo` tem ~40 colunas de folha; a grade exigiria
+   rolagem horizontal permanente e a pessoa perde de vista qual linha está editando — que é
+   exatamente o problema que a grade deveria resolver. `grade=None` e o caminho é upload. Ver
+   `explicação/portal-fase2.md`.
+
 ## Faixa de ID por ATI — "bloco de milhão" [`CLAUDE.md`, achado 2026-08-07, revisado 2026-08-09]
 
 Cada ATI usa um bloco de 1.000.000 de IDs reservado, consistente em várias tabelas ao mesmo tempo
@@ -187,11 +213,24 @@ de cabeça que seriam dois blocos, mas o dado real mostra só um), Guaicuy=bloco
 (4.000.001-4.999.999). Sem fórmula rígida ligando o bloco ao `instituicao_id`, mas o Carlos confirmou
 que os blocos existentes seguem a **região** da ATI (Aedas=R1/R2, NACAB=R3, Guaicuy=R4/R5).
 
-**Regra adotada pras ATIs novas do ciclo 2025-2027**: bloco = número da região, exceto quando colide
-com bloco real já em uso. **IBGP = bloco 1** (Região 1, sem conflito). **ADAI = bloco 5** (Região 2
-colidiria com o bloco 2 real da NACAB, então usamos o próximo bloco livre depois do 4 da Guaicuy —
-decisão confirmada explicitamente pelo usuário, ver `perguntas.md` C1). Blocos 3, 6, 7, 8, 9+
-continuam livres. **Nunca deixar o Django auto-incrementar ID de dado de ATI** (real ou fictício)
+**Atribuição vigente do ciclo 2025-2027 — ADAI = 1 · NACAB = 2 · Guaicuy = 4 · IBGP = 5.**
+Confirmada pelo Paulo em **2026-08-18**, seguindo a tabela da Fase 3.3 do `..\demandas.md`
+("conferidos contra o espelho de produção em 17/08"). É a atribuição usada nos dumps, nos
+documentos e nos `exemplo_orc.sql` das 4 ATIs.
+
+> ⚠️ **Isto inverteu uma decisão anterior.** Até 18/08 este arquivo (e o `CLAUDE.md` da raiz, e o
+> `exemplo_orc.sql`) registravam **IBGP = 1 e ADAI = 5**, por uma regra que fazia sentido:
+> *bloco = número da região, exceto quando colide* — IBGP é R1, logo bloco 1; ADAI é R2, que
+> colidiria com o bloco 2 real da NACAB, então ia para o primeiro livre depois do 4 do Guaicuy.
+> Essa regra foi **abandonada para estas duas ATIs**: com IBGP=5 e ADAI=1 nenhuma das duas
+> corresponde mais ao número da região. Não "corrija" de volta — a versão de 18/08 é a válida, e é
+> a que está impressa nos documentos que as ATIs receberam.
+>
+> Os dois blocos estavam **vazios em todas as tabelas** quando a troca aconteceu, então não houve
+> dado a migrar. ADAI=1 não colide com a Aedas, que usa a faixa sub-milhão (`1..999.999`); o id
+> `999.999` do fornecedor dela é uma linha sentinela ("não informado"), não um fornecedor real.
+
+Blocos 3, 6, 7, 8, 9+ continuam livres. **Nunca deixar o Django auto-incrementar ID de dado de ATI** (real ou fictício)
 sem checar antes se cai dentro de algum bloco real conhecido ou plausível — já causou bug real no
 `seed_demo` (funcionários fictícios caíram no bloco do Guaicuy sem querer).
 
