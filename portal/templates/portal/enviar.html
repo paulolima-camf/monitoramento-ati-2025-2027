@@ -19,7 +19,8 @@
         <label for="tabela">Qual tabela é essa planilha ou script?</label>
         <select id="tabela" name="tabela">
           {% for t in tabelas_menu %}
-          <option value="{{ t.slug }}">{{ t.nome }}</option>
+          {# nome + tabela real; parênteses, não travessão — vários nomes já têm um ("Funcionário — Cargo") #}
+          <option value="{{ t.slug }}">{{ t.nome }} ({{ t.tabela_sql }})</option>
           {% endfor %}
         </select>
         <div class="field-hint">Essas são as únicas tabelas que as ATIs de fato mandam por script hoje.</div>
