@@ -34,6 +34,10 @@ def _valor_derivado(campo):
         return ''
     if campo.null:
         return None
+    # FK obrigatória precisa de um número, senão o INSERT sai com um valor vazio (`,,`) e o script
+    # que a ATI baixa não roda. Quem chama sobrepõe `instituicao_id` pelo id real da ATI logada.
+    if campo.is_relation:
+        return '1'
     if isinstance(campo, djm.DecimalField):
         return f'{0:.{campo.decimal_places}f}'
     if isinstance(campo, djm.BooleanField):
@@ -91,11 +95,16 @@ def gerar_exemplo_xlsx(tabela):
     return buffer.getvalue()
 
 
-def gerar_exemplo_sql(tabela):
+def gerar_exemplo_sql(tabela, inst_id=None):
+    """`inst_id`: id da instituição logada. Passando, o exemplo já sai com o id real da ATI, que é
+    o valor que ela de fato precisa usar — sem isso vira um placeholder que ela teria que trocar."""
     mapa = _mapa_campos(tabela)
     colunas = ['id'] + colunas_csv(tabela) + (['instituicao_id'] if tabela.tem_instituicao_direta else [])
     valores_fmt = []
     for coluna in colunas:
+        if coluna == 'instituicao_id' and inst_id is not None:
+            valores_fmt.append(str(inst_id))
+            continue
         valor = valor_exemplo(tabela, coluna, mapa)
         if valor is None:
             valores_fmt.append('NULL')

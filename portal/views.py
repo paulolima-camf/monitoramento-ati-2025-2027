@@ -30,6 +30,13 @@ def instituicoes_do_usuario(user):
     return instituicao.objects.filter(id__in=ids)
 
 
+def _id_inst(insts):
+    """Id da instituição do usuário, para os exemplos saírem com o número real da ATI em vez de um
+    placeholder que ela teria que trocar à mão. None quando o usuário enxerga várias (CAMF)."""
+    primeira = insts.first()
+    return primeira.id if primeira is not None and insts.count() == 1 else None
+
+
 def _contexto_tabela(insts, tabela, extra=None):
     """Contexto comum das telas de uma tabela: o menu lateral marca o grupo certo e a barra de
     abas só mostra as tabelas do mesmo grupo (as 7 de orçamento OU as 6 de RH/financeiro) — com
@@ -429,7 +436,7 @@ def upload_view(request, tabela_slug):
         'aba_ativa': 'sql' if aba_ativa == 'sql' else 'planilha',
         'campos_esperados': [tabela.model._meta.get_field(c).attname for c in tabela.campos_form],
         'exemplo_csv': exemplos.gerar_exemplo_csv(tabela),
-        'exemplo_sql': exemplos.gerar_exemplo_sql(tabela),
+        'exemplo_sql': exemplos.gerar_exemplo_sql(tabela, _id_inst(insts)),
     }))
 
 
@@ -440,7 +447,8 @@ def exemplo_download_view(request, tabela_slug, formato):
         conteudo = exemplos.gerar_exemplo_csv(tabela)
         content_type = 'text/csv; charset=utf-8'
     elif formato == 'sql':
-        conteudo = exemplos.gerar_exemplo_sql(tabela)
+        conteudo = exemplos.gerar_exemplo_sql(
+            tabela, _id_inst(instituicoes_do_usuario(request.user)))
         content_type = 'text/plain; charset=utf-8'
     elif formato == 'xlsx':
         conteudo = exemplos.gerar_exemplo_xlsx(tabela)

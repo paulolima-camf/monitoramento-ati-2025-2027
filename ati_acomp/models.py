@@ -69,12 +69,23 @@ class conta_bancaria_extrato(models.Model):
 class fornecedor(models.Model):
     id = models.AutoField(primary_key=True)
     instituicao = models.ForeignKey(instituicao, models.PROTECT, verbose_name='Instituição')
-    cnpj = models.BigIntegerField(verbose_name='CNPJ ou CPF (somente números)')
+    # TEXTO, não número. Dois motivos, os dois definitivos:
+    #   1. O CNPJ é ALFANUMÉRICO desde 2026 (os 12 primeiros caracteres aceitam letras; só os 2
+    #      dígitos verificadores continuam numéricos). Um campo inteiro simplesmente não aceita o
+    #      formato novo.
+    #   2. Nunca se faz conta com CNPJ ou CPF. É identificador, não quantidade.
+    # Veio como BigIntegerField do schema antigo (ver ..\monitoramento-ati\ati_acomp\models.py) —
+    # corrigido em 19/08/2026.
+    cnpj = models.CharField(max_length=14, verbose_name='CNPJ ou CPF (sem pontuação)',
+                            help_text='14 caracteres para CNPJ (aceita letras desde 2026) ou 11 '
+                                      'para CPF. Sem ponto, barra ou hífen.')
     nome = models.CharField(max_length=100)
     endereco = models.CharField(max_length=200, blank=True, null=True, verbose_name='Endereço completo')
     cidade = models.CharField(max_length=100, verbose_name='Cidade')
     sigla_estado = models.CharField(max_length=2, choices=estados, verbose_name='Estado')
-    cep = models.IntegerField(verbose_name='CEP (somente números)')
+    # Também texto: como número, CEP com zero à esquerda perde o zero — 01310-100 viraria 1310100.
+    cep = models.CharField(max_length=8, verbose_name='CEP (sem hífen)',
+                           help_text='8 dígitos, com o zero à esquerda quando houver.')
     observacao = models.TextField(blank=True, null=True, verbose_name='Obervação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)

@@ -247,8 +247,8 @@ class Command(BaseCommand):
 INSERT INTO ati_acomp_fornecedor
   (id, instituicao_id, cnpj, nome, cidade, sigla_estado, cep, dt_criacao, dt_atualizacao)
 VALUES
-  ({bloco}000001, {id_inst}, 12345678000199, 'Grafica Regional Ltda',
-   'Paraopeba', 'MG', 35774000, NOW(), NOW());
+  ({bloco}000001, {id_inst}, '12345678000199', 'Grafica Regional Ltda',
+   'Paraopeba', 'MG', '35774000', NOW(), NOW());
 
 -- 2) Funcionario  (identificador = o codigo interno da ATI, nao o nome)
 INSERT INTO ati_orc_funcionario

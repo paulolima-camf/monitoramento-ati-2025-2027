@@ -458,12 +458,16 @@ ATI_ACOMP = [
     dict(
         tabela="fornecedor",
         titulo="Quem recebeu o pagamento",
-        mudanca="SEM MUDANÇA · já validado com script real",
-        peso="baixa",
+        mudanca="ALTERADO · cnpj e cep viraram texto",
+        peso="média",
         resumo="CNPJ, nome, endereço, cidade, estado e CEP. Único por (instituição, CNPJ) — o "
                "mesmo CNPJ pode aparecer para ATIs diferentes, cada uma com o seu cadastro. "
                "Precisa existir antes do lançamento que o referencia.",
         unico="(instituicao, cnpj)",
+        atencao="cnpj e cep passaram de número para TEXTO. Mande os dois entre aspas: "
+                "'12345678000199' e '35774000'. Dois motivos: o CNPJ é alfanumérico desde 2026 "
+                "(aceita letras) e, como número, o CEP perdia o zero à esquerda — 01310-100 virava "
+                "1310100. Sem pontuação nos dois.",
         colunas=[],
     ),
     dict(
