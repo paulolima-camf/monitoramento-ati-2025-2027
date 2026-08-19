@@ -8,6 +8,9 @@ __pycache__/
 # valores inventados. O comando `gerar_exemplo_orc_ati` depende dele, então ele precisa ser
 # versionado, senão o comando quebra em qualquer clone novo do repo.
 !exemplo_envio/exemplo_orc_modelo.sql
+# Scripts de ajuste de ESTRUTURA enviados às ATIs (ALTER TABLE). Não têm dado pessoal — são o
+# registro de como cada mudança de schema foi propagada para quem já tinha restaurado um dump.
+!exemplo_envio/ajuste_*.sql
 *.zip
 venv/
 documentos-equipe/
