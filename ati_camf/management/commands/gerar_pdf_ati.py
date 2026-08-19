@@ -480,6 +480,15 @@ VALUES
             P("<b>DBeaver:</b> clique direito na conexão → <i>Tools</i> → <i>Restore database</i> → "
               "selecione o arquivo. O arquivo já cria o banco (<font face='Courier' size='8.5'>"
               "CREATE DATABASE</font>) e seleciona ele, então não é preciso criar nada antes.", "p"),
+            P("<b>Este arquivo não apaga nada.</b> Não há <font face='Courier' size='8.5'>DROP "
+              "DATABASE</font> nem <font face='Courier' size='8.5'>DROP TABLE</font> nele. Tudo é "
+              "“crie se não existir”: o banco, as tabelas e os dados de catálogo. Se você rodar o "
+              "arquivo duas vezes por engano, ou rodar por cima de um banco em que já trabalhou, "
+              "nada do que você preencheu é perdido.", "alerta"),
+            P("A contrapartida: se a CAMF mudar o valor de uma linha de catálogo, rodar este "
+              "arquivo de novo não atualiza a linha antiga — ela é ignorada por já existir. Quando "
+              "um catálogo mudar, a CAMF avisa e manda o <font face='Courier' size='8.5'>UPDATE"
+              "</font> junto.", "p"),
             # A confirmação de que a ATI usa MySQL só existe para a NACAB (conversa com o
             # Rodrigo). Afirmar o mesmo no documento das outras três seria inventar.
             P("<b>Confirmado com você que a NACAB usa MySQL</b> — o arquivo foi gerado em MySQL 8.0 "

@@ -12,21 +12,20 @@
   </div>
 </div>
 
-<div class="tab-bar">
-  {% for t in tabelas_menu %}
-  <a class="tab-link {% if t.slug == tabela.slug %}active{% endif %}" href="{% url 'portal:rh_tabela' t.slug %}">{{ t.nome }}<span class="nome-sql">{{ t.tabela_sql }}</span></a>
-  {% endfor %}
-</div>
+{% include 'portal/_abas_tabela.html' %}
 
 <div class="panel">
   <div class="panel-head">
     <div>
       <h3>{{ tabela.nome }}</h3>
-      <span class="nome-sql">{{ tabela.tabela_sql }}</span>
+      <div class="nome-sql">{{ tabela.tabela_sql }}</div>
     </div>
-    <div style="display:flex; gap:10px;">
-      <a class="btn btn-ghost btn-sm" href="{% url 'portal:upload' tabela.slug %}">↑ Enviar CSV ou SQL</a>
-      <a class="btn btn-primary btn-sm" href="{% url 'portal:crud_novo' tabela.slug %}">+ Novo</a>
+    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+      {% if tabela.tem_grade %}
+      <a class="btn btn-primary btn-sm" href="{% url 'portal:grade' tabela.slug %}">▦ Preencher em grade</a>
+      {% endif %}
+      <a class="btn btn-ghost btn-sm" href="{% url 'portal:upload' tabela.slug %}">↑ Enviar planilha ou script</a>
+      <a class="btn btn-ghost btn-sm" href="{% url 'portal:crud_novo' tabela.slug %}">+ Novo</a>
     </div>
   </div>
   <div class="table-wrap">

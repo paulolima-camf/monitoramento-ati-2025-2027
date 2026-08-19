@@ -26,6 +26,42 @@ Branch `plano-execucao-18-08` (sem push). O que mudou **neste projeto**:
 critério de aceite da Fase 2 exercitado com o login `nacab` — 24 linhas de orçamento pela tela,
 somas conferindo, e a grade rejeitando plano de outra ATI.
 
+### 19/08 — o dump deixou de poder apagar o banco da ATI
+
+Pedido do Paulo, olhando o arquivo do ADAI: **quem recebe o dump não necessariamente sabe SQL**, e
+um `DROP` no meio de um script de 400 KB apaga o trabalho da ATI sem aviso.
+
+O que o arquivo tinha: **1 `DROP DATABASE` + 76 `DROP TABLE`**. Restaurar por cima de um banco em
+que a ATI já tivesse trabalhado apagava tudo, silenciosamente.
+
+| Antes | Agora |
+|---|---|
+| `DROP DATABASE IF EXISTS` | *(removido)* |
+| `CREATE DATABASE` | `CREATE DATABASE IF NOT EXISTS` |
+| `DROP TABLE IF EXISTS` × 76 | *(removidos — `mysqldump --skip-add-drop-table`)* |
+| `CREATE TABLE` × 76 | `CREATE TABLE IF NOT EXISTS` (pós-processado; o `mysqldump` não tem essa opção) |
+| `INSERT INTO` | `INSERT IGNORE INTO` (`--insert-ignore`) |
+
+**Por que o `INSERT IGNORE` entrou junto**: sem ele, o `IF NOT EXISTS` fica incoerente — rodar o
+arquivo de novo criaria nada e abortaria no primeiro catálogo com *duplicate key*. Com IGNORE, o
+que já existe fica como está e só entra o que falta.
+
+**Contrapartida registrada no próprio arquivo e no PDF**: se a CAMF mudar o valor de uma linha de
+catálogo, rodar o dump de novo **não** atualiza a linha antiga. Quando um catálogo mudar, a CAMF
+manda o `UPDATE` junto.
+
+**Verificado de verdade, não por leitura**: o dump do ADAI foi executado contra um banco que já
+tinha dados, com um marcador simulando dado da ATI. Resultado — 88 tabelas e 3.901 linhas com
+`COUNT` **e** `CHECKSUM` idênticos antes e depois, código de saída 0, `stderr` limpo, e o marcador
+sobreviveu.
+
+O `gerar_dump_ati` agora **falha** se algum `DROP` escapar para o arquivo — rede de segurança para
+o caso de alguém remover o `--skip-add-drop-table` no futuro.
+
+> ⚠️ **O arquivo de 17/08 que pode já ter ido para a NACAB tem os 77 `DROP`.**
+> (`NACAB/monitoramento_ati_2025_2027_estrutura_20260817.sql`). Se ele foi enviado, vale mandar o
+> novo avisando por quê. Os arquivos de 18/08 foram apagados para ninguém enviar a versão errada.
+
 ### Duas coisas que ficaram decididas por necessidade
 
 1. **`plano` não ganhou coluna `observacao`.** O plano da raiz mandava registrar ali a proveniência

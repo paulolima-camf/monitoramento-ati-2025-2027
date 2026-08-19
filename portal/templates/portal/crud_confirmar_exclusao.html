@@ -10,7 +10,7 @@
     <form method="post">
       {% csrf_token %}
       <div class="form-actions">
-        <a class="btn btn-ghost" href="{% url 'portal:rh_tabela' tabela.slug %}">Cancelar</a>
+        <a class="btn btn-ghost" href="{% url tabela.rota_lista tabela.slug %}">Cancelar</a>
         <button type="submit" class="btn btn-primary" style="background:var(--bad);">Excluir</button>
       </div>
     </form>

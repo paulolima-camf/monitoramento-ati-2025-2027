@@ -182,23 +182,32 @@ def _linhas_lista(tabela, insts):
     return colunas, linhas
 
 
-@login_required(login_url='portal:login')
-def rh_financeiro_view(request, tabela_slug=None):
-    """Listagem genérica de qualquer tabela do portal — serve tanto o grupo `acomp` (RH &
-    financeiro, o uso original) quanto o grupo `orc` (orçamento, acrescentado na Fase 2)."""
-    tabela_slug = tabela_slug or 'fornecedor'
-    tabela = get_tabela_ou_404(tabela_slug)
+def _listagem(request, tabela_slug, grupo, padrao, template):
+    """Mecânica comum das duas listagens. O que muda entre elas é só o grupo, a tabela padrão e o
+    template — o resto (escopo por instituição, colunas, linhas) é idêntico."""
+    tabela = get_tabela_ou_404(tabela_slug or padrao)
+    # Entrar por `/orcamento/timesheet/` (ou o inverso) mostraria a tabela sob o cabeçalho errado
+    # e com a barra de abas de outro grupo. Manda para a URL que é dela.
+    if tabela.grupo != grupo:
+        return redirect(tabela.rota_lista, tabela_slug=tabela.slug)
     insts = instituicoes_do_usuario(request.user)
     colunas, linhas = _linhas_lista(tabela, insts)
-    return render(request, 'portal/rh.html', _contexto_tabela(insts, tabela, {
+    return render(request, template, _contexto_tabela(insts, tabela, {
         'colunas': colunas,
         'linhas': linhas,
     }))
 
 
 @login_required(login_url='portal:login')
-def orcamento_view(request):
-    return redirect('portal:rh_tabela', tabela_slug='meta')
+def rh_financeiro_view(request, tabela_slug=None):
+    """Listagem do grupo `acomp` — o EXECUTADO: RH, folha, lançamentos, timesheet."""
+    return _listagem(request, tabela_slug, 'acomp', 'fornecedor', 'portal/rh.html')
+
+
+@login_required(login_url='portal:login')
+def orcamento_view(request, tabela_slug=None):
+    """Listagem do grupo `orc` — o PLANEJADO: metas, atividades, orçamento mês a mês."""
+    return _listagem(request, tabela_slug, 'orc', 'meta', 'portal/orcamento.html')
 
 
 # --------------------------------------------------------------------------- grade
@@ -244,7 +253,7 @@ def _grade_generica(request, tabela, insts):
                 qtd, erros = _salvar_grade(request, tabela, insts, linhas, origens)
                 if not erros:
                     messages.success(request, f'{qtd} linha(s) de {tabela.nome} salva(s).')
-                    return redirect('portal:rh_tabela', tabela_slug=tabela.slug)
+                    return redirect(tabela.rota_lista, tabela_slug=tabela.slug)
     linhas_render = grade_mod.render_generica(colunas, brutos, erros)
     return render(request, 'portal/grade.html', _contexto_tabela(insts, tabela, {
         'colunas': colunas,
@@ -275,7 +284,7 @@ def _grade_meses(request, tabela, insts):
                         request,
                         f'{qtd} linha(s) de {tabela.nome} salva(s) — '
                         f'{len(set(o[0] for o in origens))} linha(s) da tela × os meses preenchidos.')
-                    return redirect('portal:rh_tabela', tabela_slug=tabela.slug)
+                    return redirect(tabela.rota_lista, tabela_slug=tabela.slug)
     linhas_render = grade_mod.render_meses(colunas_chave, meses, brutos, erros)
     return render(request, 'portal/grade_meses.html', _contexto_tabela(insts, tabela, {
         'colunas': colunas_chave,
@@ -306,7 +315,7 @@ def crud_form_view(request, tabela_slug, pk=None):
         if form.is_valid():
             form.save()
             messages.success(request, f'{tabela.nome} salvo com sucesso.')
-            return redirect('portal:rh_tabela', tabela_slug=tabela_slug)
+            return redirect(tabela.rota_lista, tabela_slug=tabela_slug)
     else:
         form = FormClass(instance=instancia)
     return render(request, 'portal/crud_form.html', _contexto_tabela(insts, tabela, {
@@ -323,7 +332,7 @@ def crud_delete_view(request, tabela_slug, pk):
     if request.method == 'POST':
         instancia.delete()
         messages.success(request, f'{tabela.nome} excluído.')
-        return redirect('portal:rh_tabela', tabela_slug=tabela_slug)
+        return redirect(tabela.rota_lista, tabela_slug=tabela_slug)
     return render(request, 'portal/crud_confirmar_exclusao.html', _contexto_tabela(insts, tabela, {
         'objeto': instancia,
     }))
@@ -413,7 +422,7 @@ def upload_view(request, tabela_slug):
                 if not erros:
                     qtd = salvar_tudo(instancias)
                     messages.success(request, f'{qtd} registro(s) de {tabela.nome} importado(s) com sucesso.')
-                    return redirect('portal:rh_tabela', tabela_slug=tabela_slug)
+                    return redirect(tabela.rota_lista, tabela_slug=tabela_slug)
 
     return render(request, 'portal/upload.html', _contexto_tabela(insts, tabela, {
         'erros': erros,

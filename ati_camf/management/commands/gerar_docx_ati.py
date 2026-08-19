@@ -272,6 +272,14 @@ VALUES
         self._p(doc, "DBeaver: clique direito na conexão → Tools → Restore database → selecione o "
                      "arquivo. O arquivo já cria o banco (CREATE DATABASE) e o seleciona, então "
                      "não é preciso criar nada antes. Gerado em MySQL 8.0, charset utf8mb4.")
+        self._alerta(doc, "Este arquivo não apaga nada. Não há DROP DATABASE nem DROP TABLE nele. "
+                          "Tudo é “crie se não existir”: o banco, as tabelas e os dados de "
+                          "catálogo. Se você rodar o arquivo duas vezes por engano, ou rodar por "
+                          "cima de um banco em que já trabalhou, nada do que você preencheu é "
+                          "perdido.")
+        self._p(doc, "A contrapartida: se a CAMF mudar o valor de uma linha de catálogo, rodar "
+                     "este arquivo de novo não atualiza a linha antiga — ela é ignorada por já "
+                     "existir. Quando um catálogo mudar, a CAMF avisa e manda o UPDATE junto.")
 
         # ------------------------------------------------------------ bloco 3
         doc.add_page_break()

@@ -77,6 +77,14 @@ class Tabela:
     def rotulo_grupo(self):
         return dict(GRUPOS).get(self.grupo, self.grupo)
 
+    @property
+    def rota_lista(self):
+        """Nome da rota da listagem desta tabela. Cada grupo tem a sua própria URL e o seu próprio
+        template — `/portal/orcamento/<slug>/` e `/portal/rh/<slug>/` — porque são dois assuntos
+        diferentes para a ATI (o que se planeja × o que se executa) e o cabeçalho de um não faz
+        sentido no outro. Use sempre `{% url t.rota_lista t.slug %}`, nunca a rota fixa."""
+        return 'portal:orcamento_tabela' if self.grupo == 'orc' else 'portal:rh_tabela'
+
 
 def _planos_da_ati(inst):
     return plano.objects.filter(instituicao__in=inst)

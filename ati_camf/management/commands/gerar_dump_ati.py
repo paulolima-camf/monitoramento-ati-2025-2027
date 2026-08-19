@@ -29,6 +29,7 @@ O `--ati` entra no nome do arquivo (`..._estrutura_<ATI>_<data>.sql`). Desde 18/
 no banco, e sem isso dois dumps do mesmo dia se sobrescreveriam.
 """
 
+import re
 import subprocess
 from datetime import date
 from pathlib import Path
@@ -166,6 +167,13 @@ class Command(BaseCommand):
             "--default-character-set=utf8mb4",
             "--skip-add-locks",
             "--single-transaction",
+            # NADA DE DROP. Quem recebe este arquivo não necessariamente sabe SQL, e um
+            # `DROP TABLE` no meio de um script de 400 KB apaga o trabalho da ATI sem aviso.
+            # O arquivo tem que ser seguro de rodar duas vezes por engano.
+            "--skip-add-drop-table",
+            # Mesma razão: rodar de novo não pode abortar com "duplicate key" no meio. Com
+            # IGNORE, o que já existe fica como está e o que falta entra.
+            "--insert-ignore",
         ]
         env_senha = {"MYSQL_PWD": db["PASSWORD"]}
 
@@ -230,6 +238,20 @@ class Command(BaseCommand):
 -- O QUE ESTE ARQUIVO **NÃO** CONTÉM, DE PROPÓSITO
 --   * Nenhum dado de execução, de orçamento ou de folha — de nenhuma ATI.
 --   * Usuários, senhas e sessões.
+--   * NENHUM COMANDO DESTRUTIVO. Não há DROP DATABASE nem DROP TABLE em lugar nenhum
+--     deste arquivo. Ele **não apaga nada**, em hipótese alguma.
+--
+-- É SEGURO RODAR ESTE ARQUIVO MAIS DE UMA VEZ
+--   Tudo aqui é "crie se não existir":
+--     * o banco     -> CREATE DATABASE IF NOT EXISTS
+--     * as tabelas  -> CREATE TABLE IF NOT EXISTS
+--     * os dados    -> INSERT IGNORE
+--   Se você rodar de novo por engano, nada é apagado e nada é sobrescrito: o que já está
+--   no banco fica como está, e só entra o que estiver faltando.
+--
+--   A contrapartida: se a CAMF mudar o valor de uma linha de catálogo, rodar este arquivo
+--   de novo **não** atualiza a linha antiga — ela é ignorada por já existir. Quando um
+--   catálogo mudar, a CAMF avisa e manda o UPDATE junto.
 --
 -- COMO RESTAURAR (linha de comando)
 --     mysql -u root -p < {arquivo.name}
@@ -241,8 +263,7 @@ class Command(BaseCommand):
 -- script, a faixa de IDs reservada à sua ATI) está no PDF que acompanha este arquivo.
 -- ============================================================================
 
-DROP DATABASE IF EXISTS `{banco}`;
-CREATE DATABASE `{banco}` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE IF NOT EXISTS `{banco}` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 USE `{banco}`;
 
 SET FOREIGN_KEY_CHECKS = 0;
@@ -252,6 +273,19 @@ SET FOREIGN_KEY_CHECKS = 0;
         rodape = "\nSET FOREIGN_KEY_CHECKS = 1;\n"
 
         corpo_estrutura = r1.stdout.decode("utf-8", "replace")
+
+        # O mysqldump não tem opção para `CREATE TABLE IF NOT EXISTS` — só dá para pós-processar.
+        # Sem isto, rodar o arquivo num banco que já tem as tabelas aborta no primeiro CREATE.
+        corpo_estrutura, n_create = re.subn(
+            r"^CREATE TABLE `", "CREATE TABLE IF NOT EXISTS `", corpo_estrutura, flags=re.M)
+
+        # Rede de segurança: se um dia alguém tirar o --skip-add-drop-table, isto aqui grita em vez
+        # de deixar um DROP passar despercebido para dentro do arquivo que vai para a ATI.
+        drops = [l for l in corpo_estrutura.splitlines() if l.lstrip().upper().startswith("DROP ")]
+        if drops:
+            raise CommandError(
+                f"O dump saiu com {len(drops)} comando(s) DROP — não pode ir para a ATI. "
+                f"Primeiro: {drops[0][:120]}")
         corpo_dados = r2.stdout.decode("utf-8", "replace")
         corpo_cadastro = "\n".join(partes_cadastro)
 

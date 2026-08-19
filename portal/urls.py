@@ -10,7 +10,10 @@ urlpatterns = [
     path('atividades/', views.atividades_view, name='atividades'),
     path('conferencia/', views.conferencia_view, name='conferencia'),
 
+    # Um grupo, uma URL, um template. As duas listagens são a mesma mecânica, mas assuntos
+    # diferentes para a ATI — o que se PLANEJA (`ati_orc`) e o que se EXECUTA (`ati_acomp`).
     path('orcamento/', views.orcamento_view, name='orcamento'),
+    path('orcamento/<slug:tabela_slug>/', views.orcamento_view, name='orcamento_tabela'),
     path('rh/', views.rh_financeiro_view, name='rh'),
     path('rh/<slug:tabela_slug>/', views.rh_financeiro_view, name='rh_tabela'),
 

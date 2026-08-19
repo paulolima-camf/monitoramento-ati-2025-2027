@@ -8,7 +8,7 @@
 <div class="page-head">
   <div>
     <h2>{{ tabela.nome }} — grade mês a mês</h2>
-    <span class="nome-sql">{{ tabela.tabela_sql }}</span>
+    <div class="nome-sql">{{ tabela.tabela_sql }}</div>
     <p>Uma linha aqui é <strong>uma linha por mês</strong> no banco: preencha a identificação uma
       vez e distribua o valor pelos meses, como no plano de trabalho. Dá pra
       <strong>colar o bloco direto do Excel</strong> — clique na primeira célula e Ctrl+V.
@@ -16,7 +16,7 @@
       {% if tabela.ajuda %}<br>{{ tabela.ajuda }}{% endif %}</p>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap;">
-    <a class="btn btn-ghost btn-sm" href="{% url 'portal:rh_tabela' tabela.slug %}">Ver o que já está salvo</a>
+    <a class="btn btn-ghost btn-sm" href="{% url tabela.rota_lista tabela.slug %}">Ver o que já está salvo</a>
     <a class="btn btn-ghost btn-sm" href="{% url 'portal:conferencia' %}">Conferência das somas</a>
   </div>
 </div>
@@ -99,7 +99,7 @@
   </div>
 
   <div class="form-actions">
-    <a class="btn btn-ghost" href="{% url 'portal:rh_tabela' tabela.slug %}">Cancelar</a>
+    <a class="btn btn-ghost" href="{% url tabela.rota_lista tabela.slug %}">Cancelar</a>
     <button type="submit" class="btn btn-primary">Salvar tudo</button>
   </div>
 </form>
