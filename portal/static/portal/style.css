@@ -1,0 +1,311 @@
+:root {
+  --ink: #17231F;
+  --ink-soft: #3C463F;
+  --paper: #F5F3EE;
+  --surface: #FFFFFF;
+  --surface-2: #EFEDE6;
+  --line: #DDD9CE;
+  --line-soft: #E9E6DD;
+  --muted: #6B7570;
+  --accent: #1F6F63;
+  --accent-strong: #123F38;
+  --accent-soft: #DCEAE6;
+  --on-accent: #F5FBF9;
+  --good: #2E7D46;
+  --good-soft: #E3F1E6;
+  --warn: #9A6B0A;
+  --warn-soft: #FBF0DA;
+  --bad: #B3261E;
+  --bad-soft: #FBE7E5;
+  --shadow: 0 1px 2px rgba(23,35,31,0.06), 0 8px 24px -12px rgba(23,35,31,0.18);
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  --font-body: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --radius: 16px;
+  --radius-sm: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ink: #EAEAE4; --ink-soft: #C4CBC5; --paper: #10160F; --surface: #171F1B;
+    --surface-2: #1E2822; --line: #2B352F; --line-soft: #232D27; --muted: #93A098;
+    --accent: #56C2AB; --accent-strong: #56C2AB; --accent-soft: #1B322D; --on-accent: #0B1512;
+    --good: #6FCF8C; --good-soft: #16281C; --warn: #E3B04B; --warn-soft: #2E2612;
+    --bad: #F0918B; --bad-soft: #331B1A;
+    --shadow: 0 1px 2px rgba(0,0,0,0.3), 0 12px 28px -14px rgba(0,0,0,0.6);
+  }
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink); font-family: var(--font-body);
+  font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3 { font-family: var(--font-display); font-weight: 600; margin: 0; color: var(--ink); }
+table { font-variant-numeric: tabular-nums; }
+button { font-family: inherit; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.proto-badge {
+  position: fixed; top: 12px; right: 12px; z-index: 50;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 999px;
+  padding: 5px 12px; font-size: 12px; color: var(--muted); box-shadow: var(--shadow);
+  letter-spacing: .02em;
+}
+
+/* ---------- Login ---------- */
+.login-screen {
+  min-height: 100vh; display: grid; place-items: center;
+  background: radial-gradient(600px 400px at 15% 10%, var(--accent-soft), transparent 60%), var(--paper);
+  padding: 24px;
+}
+.login-card {
+  width: 100%; max-width: 380px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 24px; box-shadow: var(--shadow); padding: 36px 32px 28px;
+}
+.login-mark {
+  width: 44px; height: 44px; border-radius: 14px; background: var(--accent-strong); color: var(--on-accent);
+  display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; font-size: 19px;
+  margin-bottom: 18px;
+}
+.login-card h1 { font-size: 22px; margin-bottom: 4px; }
+.login-sub { color: var(--muted); font-size: 13.5px; margin: 0 0 26px; }
+.login-foot { margin-top: 18px; font-size: 12px; color: var(--muted); text-align: center; }
+.login-erro {
+  background: var(--bad-soft); color: var(--bad); border-radius: var(--radius-sm); padding: 10px 12px;
+  font-size: 13px; margin-bottom: 16px;
+}
+
+.field { margin-bottom: 16px; }
+.field label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); margin-bottom: 6px; letter-spacing: .01em; }
+.field input, .field select { width: 100%; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-family: inherit; font-size: 14.5px; }
+.field-hint { font-size: 12px; color: var(--muted); margin-top: 5px; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: var(--radius-sm); border: 1px solid transparent; padding: 10px 18px; font-size: 14px; font-weight: 600; cursor: pointer; transition: filter .12s ease; text-decoration: none; }
+.btn-primary { background: var(--accent-strong); color: var(--on-accent); }
+.btn-primary:hover { filter: brightness(1.08); }
+.btn-block { width: 100%; }
+.btn-ghost { background: transparent; border-color: transparent; color: var(--accent-strong); padding: 8px 10px; }
+.btn-ghost:hover { background: var(--accent-soft); }
+.btn-secondary { background: var(--surface); border-color: var(--line); color: var(--ink); }
+.btn-secondary:hover { background: var(--surface-2); }
+.btn-sm { padding: 6px 12px; font-size: 13px; }
+
+/* ---------- App shell ---------- */
+.app-shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
+.sidebar { background: linear-gradient(178deg, color-mix(in srgb, var(--accent-strong) 88%, var(--accent)) 0%, var(--accent-strong) 55%, color-mix(in srgb, var(--accent-strong) 82%, #000) 100%); color: var(--on-accent); padding: 22px 15px; display: flex; flex-direction: column; gap: 20px; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; }
+.brand-mark { width: 30px; height: 30px; border-radius: 10px; background: rgba(245,251,249,0.14); display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; }
+.brand-text { font-family: var(--font-display); font-size: 15px; line-height: 1.2; }
+.brand-text small { display: block; font-family: var(--font-body); font-size: 11px; opacity: .7; font-weight: 400; margin-top: 1px; }
+.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; opacity: .55; padding: 10px 12px 4px; }
+.nav-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: var(--radius-sm); color: rgba(245,251,249,0.82); text-decoration: none; font-size: 13.5px; font-weight: 500; border: 1px solid transparent; }
+.nav-item .ic { width: 17px; height: 17px; flex: none; }
+/* Item ativo com barra de acento à esquerda — lê melhor que só um fundo mais claro. */
+.nav-item.active { box-shadow: inset 2.5px 0 0 #6FD6C0; }
+.nav-item:hover { background: rgba(245,251,249,0.08); color: var(--on-accent); }
+.nav-item.active { background: rgba(245,251,249,0.14); color: var(--on-accent); border-color: rgba(245,251,249,0.16); }
+.sidebar-foot { margin-top: auto; font-size: 11.5px; opacity: .6; padding: 0 6px; }
+
+.main-col { display: flex; flex-direction: column; min-width: 0; }
+.topbar { display: flex; align-items: center; justify-content: space-between; padding: 14px 28px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.topbar-title { font-family: var(--font-display); font-size: 18px; }
+.topbar-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.topbar-user { display: flex; align-items: center; gap: 10px; }
+.avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-strong); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+.user-meta { text-align: right; }
+.user-meta strong { display: block; font-size: 13px; }
+.user-meta span { font-size: 11.5px; color: var(--muted); }
+
+.content { padding: 26px 28px 60px; overflow-y: auto; }
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
+.page-head h2 { font-size: 21px; }
+.page-head p { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; max-width: 60ch; }
+
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 26px; }
+.stat-card { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 17px 19px; position: relative; overflow: hidden; }
+.stat-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+.stat-card.is-good::before { background: var(--good); }
+.stat-card.is-warn::before { background: var(--warn); }
+.stat-card .stat-label { font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: .01em; }
+.stat-card .stat-value { font-family: var(--font-display); font-size: 27px; margin-top: 6px; }
+.stat-card .stat-delta { font-size: 12px; margin-top: 6px; color: var(--muted); }
+
+.panel { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+.panel + .panel { margin-top: 18px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--line-soft); gap: 12px; flex-wrap: wrap; }
+.panel-head h3 { font-size: 15.5px; }
+.panel-body { padding: 4px 0; }
+
+table.data { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+table.data th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; padding: 11px 20px; background: var(--surface-2); white-space: nowrap; }
+table.data td { padding: 12px 20px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+table.data tbody tr:last-child td { border-bottom: none; }
+table.data tbody tr:hover { background: var(--surface-2); }
+.cell-primary { font-weight: 600; }
+.cell-muted { color: var(--muted); font-size: 12.5px; }
+.table-wrap { overflow-x: auto; }
+
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+.pill-good { background: var(--good-soft); color: var(--good); }
+.pill-warn { background: var(--warn-soft); color: var(--warn); }
+.pill-muted { background: var(--surface-2); color: var(--muted); }
+.pill-accent { background: var(--accent-soft); color: var(--accent-strong); }
+.pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+.empty-row td { padding: 30px 20px; text-align: center; color: var(--muted); font-size: 13px; }
+
+/* ---------- Mensagens / erros ---------- */
+.messages { list-style: none; margin: 0 0 18px; padding: 0; }
+.messages li { background: var(--good-soft); color: var(--good); border-radius: var(--radius-sm); padding: 10px 14px; font-size: 13.5px; margin-bottom: 8px; }
+.messages li.erro, .erro-box { background: var(--bad-soft); color: var(--bad); }
+.erro-box { border-radius: var(--radius); padding: 14px 16px; margin-bottom: 18px; }
+.erro-box h4 { font-size: 13px; margin: 0 0 8px; }
+.erro-box ul { margin: 0; padding-left: 18px; font-size: 13px; }
+.erro-box li { margin-bottom: 4px; }
+.field .errorlist { list-style: none; padding: 0; margin: 4px 0 0; color: var(--bad); font-size: 12px; }
+
+/* ---------- Formulário CRUD ---------- */
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; max-width: 720px; }
+.form-grid .field-wide { grid-column: 1 / -1; }
+.form-actions { display: flex; gap: 10px; margin-top: 22px; }
+
+/* ---------- Upload ---------- */
+/* Abas em CÁPSULA, não sublinhado: o rótulo tem duas linhas (nome + tabela do banco) e um
+   sublinhado de 2px não dá respiro nenhum para isso. */
+.tab-bar { display: flex; gap: 7px; margin-bottom: 20px; flex-wrap: wrap; }
+.tab-link { display: block; padding: 9px 15px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-size: 13.5px; font-weight: 600; color: var(--ink-soft); text-decoration: none; transition: border-color .12s ease, background .12s ease; }
+.tab-link:hover { border-color: var(--accent); background: var(--accent-soft); }
+.tab-link.active { background: var(--accent-strong); border-color: transparent; color: var(--on-accent); box-shadow: var(--shadow); }
+.tab-link.active:hover { background: var(--accent-strong); }
+.tab-nome { display: block; line-height: 1.25; }
+/* A aba CSV/SQL do upload é de uma linha só — não precisa do corpo da cápsula de tabela. */
+.tab-bar-simples { border-bottom: 1px solid var(--line); gap: 8px; }
+.tab-bar-simples .tab-link { border: none; background: transparent; border-radius: 0; padding: 10px 4px 9px; margin-right: 18px; border-bottom: 2px solid transparent; color: var(--muted); }
+.tab-bar-simples .tab-link:hover { background: transparent; color: var(--ink-soft); }
+.tab-bar-simples .tab-link.active { background: transparent; color: var(--accent-strong); border-bottom-color: var(--accent-strong); box-shadow: none; }
+
+/* Nome real da tabela no banco, sob o rótulo amigável ("Meta" -> ati_orc_meta).
+   Existe para a apresentação: quem assiste liga a tela ao schema sem precisar perguntar.
+   Monoespaçada porque é um identificador, não texto corrido, e sempre em BLOCO — tem que cair
+   na linha de baixo, nunca emendado no nome ("Metaati_orc_meta" não se lê).
+   Os templates usam <div> para que a quebra aconteça mesmo com o CSS em cache no navegador. */
+.nome-sql { display: block; font-family: ui-monospace, 'Cascadia Code', 'Cascadia Mono', Consolas, 'Courier New', monospace; font-size: 11px; font-weight: 400; color: var(--muted); letter-spacing: 0; line-height: 1.3; }
+.tab-link .nome-sql { margin-top: 4px; font-size: 10.5px; opacity: .85; }
+.tab-link.active .nome-sql { color: var(--accent-strong); opacity: .8; }
+.page-head .nome-sql,
+.panel-head .nome-sql { margin-top: 4px; font-size: 11.5px; }
+.dropzone-static { border: 1.5px dashed var(--line); border-radius: var(--radius); background: var(--surface); padding: 32px 24px; text-align: center; }
+.dropzone-static .ic { font-size: 24px; margin-bottom: 8px; }
+.code-box { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px 14px; font-family: ui-monospace, 'SF Mono', Consolas, monospace; font-size: 12px; color: var(--ink-soft); }
+.safety-note { display: flex; gap: 10px; background: var(--warn-soft); color: var(--warn); border-radius: var(--radius-sm); padding: 12px 14px; font-size: 12.5px; margin-top: 14px; }
+.select-tabela { max-width: 420px; }
+
+@media (max-width: 760px) {
+  .app-shell { grid-template-columns: 1fr; }
+  .sidebar { display: none; }
+}
+
+/* =============================================================================================
+   GRADE TIPO PLANILHA
+   Este bloco NÃO EXISTIA até 19/08/2026 — as 13 classes que `grade.html` e `grade_meses.html`
+   usam não tinham estilo nenhum, então a tela mais importante da Fase 2 aparecia como uma tabela
+   HTML crua. É a explicação literal do "muito feio e quadrado".
+   ============================================================================================= */
+
+.grade-barra { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-bottom: 12px; }
+.grade-dica { font-size: 12px; color: var(--muted); }
+.grade-dica strong { color: var(--ink-soft); }
+
+/* Aviso do colar-do-Excel: é o recurso central da tela e estava escondido dentro de um
+   parágrafo. Quem vive em planilha precisa ver isso antes de começar a digitar. */
+.grade-colar {
+  display: flex; align-items: flex-start; gap: 11px; background: var(--accent-soft);
+  color: var(--accent-strong); border-radius: 12px; padding: 13px 16px; margin-bottom: 16px;
+  font-size: 13px;
+}
+.grade-colar svg { flex: none; margin-top: 1px; }
+
+.linha-meses { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
+.linha-meses .field { margin-bottom: 0; }
+.linha-meses .field input { min-width: 150px; }
+
+.grade-wrap {
+  background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow);
+  overflow: auto; max-height: 68vh;
+}
+table.grade { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+
+table.grade th {
+  position: sticky; top: 0; z-index: 3; background: var(--surface-2);
+  text-align: left; padding: 9px 12px; font-size: 10.5px; text-transform: uppercase;
+  letter-spacing: .05em; color: var(--muted); font-weight: 700;
+  border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+.grade-subcab th { top: 34px; z-index: 3; font-size: 10px; }
+.col-mes-rotulo { text-align: center !important; color: var(--ink-soft) !important; }
+.obrig { color: var(--bad); }
+
+.gcol-num { width: 38px; text-align: center !important; padding: 9px 6px !important; }
+.gcol-acao { width: 36px; }
+td.gcol-num { font-size: 11.5px; color: var(--muted); font-weight: 600; text-align: center; }
+
+/* Congelar as colunas de identificação: rolando 12 meses para a direita, a pessoa precisa
+   continuar vendo de qual rubrica é a linha. Sem isto a grade mês a mês é ilegível. */
+table.grade-meses th.gcol-num,
+table.grade-meses td.gcol-num { position: sticky; left: 0; z-index: 2; background: var(--surface); }
+table.grade-meses thead th.gcol-num { z-index: 4; background: var(--surface-2); }
+table.grade-meses .gcel-chave { position: sticky; left: 38px; z-index: 2; background: var(--surface); border-right: 2px solid var(--line); }
+table.grade-meses thead .gcel-chave { z-index: 4; background: var(--surface-2); }
+
+/* Faixa por trimestre: 12 colunas idênticas viram um paredão sem alguma marcação de ritmo. */
+table.grade-meses .tri-b { background: var(--paper); }
+
+td.gcel { padding: 6px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+.gcel input, .gcel select {
+  width: 100%; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--paper); color: var(--ink); font-family: inherit; font-size: 12.5px;
+}
+.gcel input.num { text-align: right; font-variant-numeric: tabular-nums; }
+.gcel input:focus, .gcel select:focus {
+  outline: none; background: var(--surface); border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.col-mes { min-width: 96px; }
+.col-texto input { min-width: 180px; }
+
+/* O erro volta NA PRÓPRIA CÉLULA. Quem digitou 90 linhas não consegue fazer nada com
+   "erro na linha 47" — precisa ver qual campo, onde está olhando. */
+.gcel-erro input, .gcel-erro select { border: 1.5px solid var(--bad); background: var(--bad-soft); color: var(--bad); }
+.gcel-msg { font-size: 10.5px; color: var(--bad); margin-top: 4px; line-height: 1.3; }
+.glinha-erro td { background: var(--bad-soft); color: var(--bad); font-size: 12px; padding: 7px 12px; }
+.glinha:hover td { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+.glinha:hover .gcol-num, .glinha:hover .gcel-chave { background: color-mix(in srgb, var(--surface-2) 55%, var(--surface)); }
+
+.gbtn-remover {
+  width: 26px; height: 26px; border-radius: 8px; border: 1px solid transparent;
+  background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1;
+}
+.gbtn-remover:hover { background: var(--bad-soft); color: var(--bad); }
+
+/* Total por mês, calculado ao vivo pelo grade.js — confere sem sair da tela. */
+tfoot.grade-total td {
+  position: sticky; bottom: 0; z-index: 2; background: var(--surface-2);
+  padding: 11px 10px; font-size: 12px; font-weight: 700; text-align: right;
+  border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0; z-index: 3; }
+
+/* Barra de proporção da tela de conferência. */
+.barra-mes { display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
+.barra-mes:last-child { border-bottom: none; }
+.barra-mes .rot { width: 62px; flex: none; font-size: 12.5px; color: var(--ink-soft); font-weight: 600; }
+.barra-mes .trilho { flex: 1; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.barra-mes .preenche { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 70%, var(--surface))); }
+.barra-mes .val { width: 118px; flex: none; text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.barra-mes .dif { width: 74px; flex: none; text-align: right; font-size: 11.5px; font-weight: 700; }
+
+@media (max-width: 760px) {
+  .grade-wrap { max-height: none; }
+  .barra-mes .trilho { display: none; }
+}

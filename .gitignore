@@ -14,8 +14,11 @@ __pycache__/
 *.zip
 venv/
 documentos-equipe/
-static/
-arquivos/
+# APENAS a pasta de collectstatic na raiz (STATIC_ROOT). Sem a barra inicial, `static/` casava em
+# qualquer nível e engolia `portal/static/` — o CSS e o JS do portal ficaram fora do repositório
+# até 19/08/2026 por causa disto. Mesma armadilha vale para `arquivos/` (MEDIA_ROOT).
+/static/
+/arquivos/
 *:Zone.Identifier
 .vscode/
 *.log
