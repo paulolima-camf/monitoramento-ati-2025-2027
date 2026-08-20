@@ -389,13 +389,16 @@ def enviar_view(request):
     if tabela_slug:
         get_tabela_ou_404(tabela_slug)  # 404 se o slug não existir, antes de redirecionar
         return redirect('portal:upload', tabela_slug=tabela_slug)
+    # Sem lista própria: `grupos_portal` (context processor) já traz TODAS as tabelas do portal
+    # agrupadas. A ATI escolhe qualquer uma que seja responsabilidade dela.
+    #
+    # O que a protege não é esta tela e sim o registro `TABELAS`: ele É a lista do que a ATI pode
+    # preencher. Catálogo da CAMF, `camf.*` e qualquer tabela fora dele não estão registrados, e
+    # `get_tabela_ou_404` recusa o slug antes de qualquer coisa. O escopo por instituição continua
+    # valendo linha a linha depois disso.
     contexto = {
         'instituicao_atual': instituicoes_do_usuario(request.user).first(),
         'pagina_ativa': 'enviar',
-        'grupos_menu': [
-            {'rotulo': 'Orçamento & planejamento', 'tabelas': tabelas_do_grupo('orc')},
-            {'rotulo': 'RH & financeiro', 'tabelas': tabelas_do_grupo('acomp')},
-        ],
     }
     return render(request, 'portal/enviar.html', contexto)
 
