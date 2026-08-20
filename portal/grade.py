@@ -191,6 +191,10 @@ def intervalo_de_meses(mes_inicio, mes_fim):
             'ano': ano, 'mes': mes,
             'rotulo': f'{NOMES_MES[mes - 1]}/{str(ano)[2:]}',
             'chave': f'm-{ano}-{mes}',
+            # Faixa alternada a cada 3 colunas: 12 meses idênticos lado a lado viram um paredão,
+            # e a pessoa perde a conta de qual coluna está preenchendo. O trimestre é o ritmo
+            # natural aqui porque é como o acompanhamento da CAMF é reportado.
+            'tri_par': (len(meses) // 3) % 2 == 1,
         })
         mes += 1
         if mes == 13:

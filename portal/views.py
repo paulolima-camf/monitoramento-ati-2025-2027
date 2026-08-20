@@ -163,6 +163,12 @@ def conferencia_view(request):
         registro['bate'] = abs(registro['dif']) < CENTAVO
         linhas_mes.append(registro)
 
+    # Largura da barra de proporção, relativa ao maior mês. Serve para enxergar a distribuição
+    # do orçamento ao longo do ciclo sem ler 12 (ou 16) números em coluna.
+    teto = max((l['rubrica'] for l in linhas_mes), default=Decimal('0'))
+    for l in linhas_mes:
+        l['pct'] = int(l['rubrica'] / teto * 100) if teto > 0 else 0
+
     contexto = {
         'instituicao_atual': insts.first(),
         'linhas': linhas,

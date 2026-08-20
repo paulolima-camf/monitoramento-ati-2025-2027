@@ -24,7 +24,7 @@
     <div class="stat-value" style="font-size: 20px;">R$ {{ total_geral_atividade|floatformat:2 }}</div>
     <div class="stat-delta">soma de <code>orcamento_atividade</code></div>
   </div>
-  <div class="stat-card">
+  <div class="stat-card is-good">
     <div class="stat-label">Planos</div>
     <div class="stat-value">{{ linhas|length }}</div>
     <div class="stat-delta">do seu Termo de Compromisso</div>
@@ -103,38 +103,20 @@
     <h3>Mês a mês</h3>
     <span class="pill pill-muted">{{ linhas_mes|length }} mês(es) com lançamento</span>
   </div>
-  <div class="table-wrap">
-    <table class="data">
-      <thead>
-        <tr>
-          <th>Plano</th>
-          <th>Mês</th>
-          <th style="text-align:right">Por rubrica</th>
-          <th style="text-align:right">Por atividade</th>
-          <th style="text-align:right">Diferença</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for m in linhas_mes %}
-        <tr>
-          <td>{{ m.plano }}</td>
-          <td style="white-space:nowrap;">{{ m.mes }}/{{ m.ano }}</td>
-          <td style="text-align:right; white-space:nowrap;">R$ {{ m.rubrica|floatformat:2 }}</td>
-          <td style="text-align:right; white-space:nowrap;">R$ {{ m.atividade|floatformat:2 }}</td>
-          <td style="text-align:right; white-space:nowrap;">
-            {% if m.bate %}
-              <span class="pill pill-good">bate</span>
-            {% else %}
-              R$ {{ m.dif|floatformat:2 }}
-            {% endif %}
-          </td>
-        </tr>
-        {% empty %}
-        <tr class="empty-row"><td colspan="5">Nenhum valor de orçamento lançado ainda. Preencha pela
-          grade em <strong>Orçamento</strong> ou envie a planilha.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
+  <div style="padding:6px 20px 16px;">
+    {% for m in linhas_mes %}
+    <div class="barra-mes">
+      <span class="rot">{{ m.mes }}/{{ m.ano }}</span>
+      <div class="trilho"><div class="preenche" style="width:{{ m.pct }}%"></div></div>
+      <span class="val">R$ {{ m.rubrica|floatformat:2 }}</span>
+      <span class="dif" style="color:{% if m.bate %}var(--good){% else %}var(--warn){% endif %};">
+        {% if m.bate %}bate{% else %}R$ {{ m.dif|floatformat:2 }}{% endif %}
+      </span>
+    </div>
+    {% empty %}
+    <p style="padding:24px 2px; text-align:center; color:var(--muted); font-size:13px;">Nenhum valor
+      de orçamento lançado ainda. Preencha pela grade em <strong>Orçamento</strong> ou envie a planilha.</p>
+    {% endfor %}
   </div>
 </div>
 {% endblock %}

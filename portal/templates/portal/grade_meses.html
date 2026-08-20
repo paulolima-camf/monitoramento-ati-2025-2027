@@ -10,15 +10,18 @@
     <h2>{{ tabela.nome }} — grade mês a mês</h2>
     <div class="nome-sql">{{ tabela.tabela_sql }}</div>
     <p>Uma linha aqui é <strong>uma linha por mês</strong> no banco: preencha a identificação uma
-      vez e distribua o valor pelos meses, como no plano de trabalho. Dá pra
-      <strong>colar o bloco direto do Excel</strong> — clique na primeira célula e Ctrl+V.
-      Meses em branco simplesmente não geram linha.
+      vez e distribua o valor pelos meses, como no plano de trabalho.
       {% if tabela.ajuda %}<br>{{ tabela.ajuda }}{% endif %}</p>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap;">
     <a class="btn btn-ghost btn-sm" href="{% url tabela.rota_lista tabela.slug %}">Ver o que já está salvo</a>
     <a class="btn btn-ghost btn-sm" href="{% url 'portal:conferencia' %}">Conferência das somas</a>
   </div>
+</div>
+
+<div class="grade-colar">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1.2"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/><path d="M9 13h6M9 17h4"/></svg>
+  <div><strong>Copie o bloco direto do Excel e cole aqui.</strong> Clique na primeira célula e Ctrl+V — as linhas que faltarem são criadas sozinhas. Meses em branco não geram linha.</div>
 </div>
 
 <div class="panel" style="margin-bottom:18px;">
@@ -63,14 +66,14 @@
         <tr>
           <th class="gcol-num">#</th>
           {% for c in colunas %}
-          <th class="{{ c.classe_css }}">{{ c.rotulo }}{% if c.obrigatorio %} <span class="obrig">*</span>{% endif %}</th>
+          <th class="{{ c.classe_css }}{% if forloop.last %} gcel-chave{% endif %}">{{ c.rotulo }}{% if c.obrigatorio %} <span class="obrig">*</span>{% endif %}</th>
           {% endfor %}
-          {% for m in meses %}<th class="col-mes">{{ m.rotulo }}</th>{% endfor %}
+          {% for m in meses %}<th class="col-mes{% if m.tri_par %} tri-b{% endif %}">{{ m.rotulo }}</th>{% endfor %}
           <th class="gcol-acao"></th>
         </tr>
         <tr class="grade-subcab">
           <th></th>
-          {% for c in colunas %}<th></th>{% endfor %}
+          {% for c in colunas %}<th{% if forloop.last %} class="gcel-chave"{% endif %}></th>{% endfor %}
           <th class="col-mes-rotulo" colspan="{{ meses|length }}">{{ rotulo_valor }} por mês</th>
           <th></th>
         </tr>
@@ -81,7 +84,7 @@
           <td class="gcol-num"><span class="gnum">{{ forloop.counter }}</span></td>
           {% for celula in linha.celulas %}{% include 'portal/_celula_grade.html' with celula=celula idx=linha.idx %}{% endfor %}
           {% for cm in linha.celulas_mes %}
-          <td class="gcel col-mes{% if cm.tem_erro %} gcel-erro{% endif %}" data-col="{{ cm.mes.chave }}">
+          <td class="gcel col-mes{% if cm.mes.tri_par %} tri-b{% endif %}{% if cm.tem_erro %} gcel-erro{% endif %}" data-col="{{ cm.mes.chave }}">
             <input type="text" class="num" value="{{ cm.valor }}"
                    name="m-{{ linha.idx }}-{{ cm.mes.ano }}-{{ cm.mes.mes }}"
                    data-nome-base="m-__I__-{{ cm.mes.ano }}-{{ cm.mes.mes }}">
@@ -95,6 +98,13 @@
         {% endif %}
         {% endfor %}
       </tbody>
+      <tfoot class="grade-total">
+        <tr>
+          <td class="rotulo" colspan="{{ colunas|length|add:1 }}">Total do mês</td>
+          {% for m in meses %}<td data-total="{{ m.chave }}">0,00</td>{% endfor %}
+          <td></td>
+        </tr>
+      </tfoot>
     </table>
   </div>
 
