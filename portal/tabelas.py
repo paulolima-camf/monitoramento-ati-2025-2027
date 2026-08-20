@@ -7,10 +7,11 @@ repetido por tabela.
 
 Adicionar uma tabela nova = adicionar uma entrada aqui, não escrever view nova.
 
-Dois grupos (`grupo`):
-- `acomp` — as 6 tabelas de `ati_acomp` que as ATIs já mandam por script hoje (Decisão 4).
-- `orc`   — as tabelas de `ati_orc` (orçamento/planejamento), acrescentadas na Fase 2 porque IBGP
-            e ADAI não têm equipe de TI e vão preencher o orçamento pela tela.
+Três grupos (`grupo`), por ASSUNTO e não por app (ver comentário em GRUPOS):
+- `orc`   — Orçamento: metas, atividades e o orçamento mês a mês.
+- `acomp` — Acompanhamento: fornecedor e lançamento financeiro.
+- `rh`    — RH: tudo sobre pessoas, das duas apps — funcionário, cargo, folha, custo, rateio,
+            planejamento e timesheet.
 
 Três modos de grade (`grade`):
 - `'generica'` — uma linha da tela = uma linha no banco.
@@ -25,9 +26,13 @@ from ati_camf.models import plano
 from ati_orc.models import (atividade, funcionario, funcionario_custo, meta, orcamento_atividade,
                             orcamento_rubrica, planejamento_atividade, rateio_planejado)
 
+# Três grupos, divididos por ASSUNTO — não pelo app em que a tabela mora (decisão do Paulo,
+# 19/08). `funcionario` é `ati_orc_funcionario`, mas quem procura por funcionário procura em RH,
+# não em Orçamento; obrigar a pessoa a saber o app para achar a tela é atrito à toa.
 GRUPOS = (
-    ('orc', 'Orçamento & planejamento'),
-    ('acomp', 'RH & financeiro'),
+    ('orc', 'Orçamento'),
+    ('acomp', 'Acompanhamento'),
+    ('rh', 'RH'),
 )
 
 
@@ -79,11 +84,15 @@ class Tabela:
 
     @property
     def rota_lista(self):
-        """Nome da rota da listagem desta tabela. Cada grupo tem a sua própria URL e o seu próprio
-        template — `/portal/orcamento/<slug>/` e `/portal/rh/<slug>/` — porque são dois assuntos
-        diferentes para a ATI (o que se planeja × o que se executa) e o cabeçalho de um não faz
-        sentido no outro. Use sempre `{% url t.rota_lista t.slug %}`, nunca a rota fixa."""
-        return 'portal:orcamento_tabela' if self.grupo == 'orc' else 'portal:rh_tabela'
+        """Nome da rota da listagem desta tabela. Cada grupo tem a sua URL e o seu template —
+        `/portal/orcamento/<slug>/`, `/portal/acompanhamento/<slug>/`, `/portal/rh/<slug>/` —
+        porque são assuntos diferentes para a ATI e o cabeçalho de um não serve para o outro.
+        Use sempre `{% url t.rota_lista t.slug %}`, nunca a rota fixa."""
+        return {
+            'orc': 'portal:orcamento_tabela',
+            'acomp': 'portal:acompanhamento_tabela',
+            'rh': 'portal:rh_tabela',
+        }[self.grupo]
 
 
 def _planos_da_ati(inst):
@@ -205,7 +214,7 @@ TABELAS = {
         nome='Funcionário — Custo (folha)',
         tabela_sql='ati_orc_funcionario_custo',
         instituicao_lookup='funcionario__instituicao',
-        grupo='orc',
+        grupo='rh',
         campos_form=['funcionario', 'ano', 'mes', 'carga_horaria', 'cargo', 'indica_chefia',
                      'cargo_padrao', 'cbo', 'perc_atuacao_acordo', 'departamento', 'equipe',
                      'classificacao_rh', 'salario_base_bruto', 'gratificacao_comissao_bruto',
@@ -241,7 +250,7 @@ TABELAS = {
         nome='Rateio planejado de RH',
         tabela_sql='ati_orc_rateio_planejado',
         instituicao_lookup='funcionario__instituicao',
-        grupo='orc',
+        grupo='rh',
         campos_form=['funcionario', 'plano', 'percentual', 'observacao'],
         exemplo_valores={
             'id': '9000001', 'funcionario_id': '9000001', 'plano_id': '4',
@@ -260,7 +269,7 @@ TABELAS = {
         nome='Planejamento de RH por atividade',
         tabela_sql='ati_orc_planejamento_atividade',
         instituicao_lookup='atividade__plano__instituicao',
-        grupo='orc',
+        grupo='rh',
         campos_form=['atividade', 'funcionario', 'ano', 'mes', 'carga_horaria', 'observacao'],
         exemplo_valores={
             'id': '9000001', 'atividade_id': '9000001', 'funcionario_id': '9000001',
@@ -292,6 +301,7 @@ TABELAS = {
             'endereco': 'Rua Exemplo, 100', 'cidade': 'Belo Horizonte', 'sigla_estado': 'MG',
             'cep': '30000000', 'observacao': '',
         },
+        grupo='acomp',
         colunas_lista=['nome', 'cnpj', 'cidade', 'sigla_estado'],
     ),
     'funcionario': Tabela(
@@ -305,6 +315,7 @@ TABELAS = {
             'id': '9000001', 'identificador': '123', 'dt_contratacao': '2025-08-01',
             'dt_demissao': None, 'tipo_demissao_id': None,
         },
+        grupo='rh',
         colunas_lista=['identificador', 'dt_contratacao', 'dt_demissao'],
     ),
     'funcionario_cargo': Tabela(
@@ -322,6 +333,7 @@ TABELAS = {
             'indica_chefia': '0', 'departamento': 'Financeiro', 'equipe': 'Gestão', 'observacao': '',
         },
         fk_restritas={'funcionario': _funcionarios_da_ati},
+        grupo='rh',
         colunas_lista=['funcionario', 'ano', 'mes', 'cargo', 'classificacao_rh'],
     ),
     'funcionario_pagamento': Tabela(
@@ -350,6 +362,7 @@ TABELAS = {
             'valor_usado_saldo_anterior_total': '0.00', 'observacao': '',
         },
         fk_restritas={'funcionario': _funcionarios_da_ati},
+        grupo='rh',
         colunas_lista=['funcionario', 'ano', 'mes', 'total_proventos_bruto', 'total_custo_rh'],
     ),
     'timesheet': Tabela(
@@ -368,6 +381,7 @@ TABELAS = {
             'funcionario': _funcionarios_da_ati,
             'atividade': _atividades_da_ati,
         },
+        grupo='rh',
         colunas_lista=['dt_timesheet', 'funcionario', 'atividade', 'horas_realizadas'],
     ),
     'lancamento': Tabela(
@@ -391,6 +405,7 @@ TABELAS = {
             'fornecedor': lambda inst: fornecedor.objects.filter(instituicao__in=inst),
             'atividade': _atividades_da_ati,
         },
+        grupo='acomp',
         colunas_lista=['dt_lancamento', 'descricao', 'fornecedor', 'valor_lancamento'],
     ),
 }

@@ -17,7 +17,7 @@ from .importador import salvar_tudo, validar_e_preparar, validar_grade
 from .tabelas import TABELAS, get_tabela_ou_404, tabelas_do_grupo
 
 CENTAVO = Decimal('0.01')
-PAGINA_DO_GRUPO = {'orc': 'orcamento', 'acomp': 'rh'}
+PAGINA_DO_GRUPO = {'orc': 'orcamento', 'acomp': 'acompanhamento', 'rh': 'rh'}
 
 
 def instituicoes_do_usuario(user):
@@ -206,9 +206,16 @@ def _listagem(request, tabela_slug, grupo, padrao, template):
 
 
 @login_required(login_url='portal:login')
-def rh_financeiro_view(request, tabela_slug=None):
-    """Listagem do grupo `acomp` — o EXECUTADO: RH, folha, lançamentos, timesheet."""
-    return _listagem(request, tabela_slug, 'acomp', 'fornecedor', 'portal/rh.html')
+def acompanhamento_view(request, tabela_slug=None):
+    """Listagem do grupo `acomp` — o EXECUTADO no dinheiro: fornecedor e lançamento."""
+    return _listagem(request, tabela_slug, 'acomp', 'fornecedor', 'portal/acompanhamento.html')
+
+
+@login_required(login_url='portal:login')
+def rh_view(request, tabela_slug=None):
+    """Listagem do grupo `rh` — as pessoas: funcionário, cargo, folha, custo, rateio, timesheet.
+    Junta tabelas de `ati_orc` e de `ati_acomp`: o agrupamento é por assunto, não por app."""
+    return _listagem(request, tabela_slug, 'rh', 'funcionario', 'portal/rh.html')
 
 
 @login_required(login_url='portal:login')

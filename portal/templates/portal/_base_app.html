@@ -19,8 +19,9 @@
         <a class="nav-item {% if pagina_ativa == 'dashboard' %}active{% endif %}" href="{% url 'portal:dashboard' %}"><span class="ic">◆</span> Visão geral</a>
         <div class="nav-label">Meu trabalho</div>
         <a class="nav-item {% if pagina_ativa == 'atividades' %}active{% endif %}" href="{% url 'portal:atividades' %}"><span class="ic">▤</span> Atividades &amp; orçamento</a>
-        <a class="nav-item {% if pagina_ativa == 'orcamento' %}active{% endif %}" href="{% url 'portal:orcamento' %}"><span class="ic">◱</span> Orçamento &amp; planejamento</a>
-        <a class="nav-item {% if pagina_ativa == 'rh' %}active{% endif %}" href="{% url 'portal:rh' %}"><span class="ic">◧</span> RH &amp; financeiro</a>
+        <a class="nav-item {% if pagina_ativa == 'orcamento' %}active{% endif %}" href="{% url 'portal:orcamento' %}"><span class="ic">◱</span> Orçamento</a>
+        <a class="nav-item {% if pagina_ativa == 'acompanhamento' %}active{% endif %}" href="{% url 'portal:acompanhamento' %}"><span class="ic">◨</span> Acompanhamento</a>
+        <a class="nav-item {% if pagina_ativa == 'rh' %}active{% endif %}" href="{% url 'portal:rh' %}"><span class="ic">◧</span> RH</a>
         <a class="nav-item {% if pagina_ativa == 'conferencia' %}active{% endif %}" href="{% url 'portal:conferencia' %}"><span class="ic">=</span> Conferência</a>
         <div class="nav-label">Envio de dados</div>
         <a class="nav-item {% if pagina_ativa == 'enviar' %}active{% endif %}" href="{% url 'portal:enviar' %}"><span class="ic">↑</span> Enviar planilha ou script</a>

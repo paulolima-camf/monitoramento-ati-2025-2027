@@ -14,8 +14,10 @@ urlpatterns = [
     # diferentes para a ATI — o que se PLANEJA (`ati_orc`) e o que se EXECUTA (`ati_acomp`).
     path('orcamento/', views.orcamento_view, name='orcamento'),
     path('orcamento/<slug:tabela_slug>/', views.orcamento_view, name='orcamento_tabela'),
-    path('rh/', views.rh_financeiro_view, name='rh'),
-    path('rh/<slug:tabela_slug>/', views.rh_financeiro_view, name='rh_tabela'),
+    path('acompanhamento/', views.acompanhamento_view, name='acompanhamento'),
+    path('acompanhamento/<slug:tabela_slug>/', views.acompanhamento_view, name='acompanhamento_tabela'),
+    path('rh/', views.rh_view, name='rh'),
+    path('rh/<slug:tabela_slug>/', views.rh_view, name='rh_tabela'),
 
     path('enviar/', views.enviar_view, name='enviar'),
 
