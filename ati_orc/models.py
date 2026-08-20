@@ -19,30 +19,21 @@ class meta(models.Model):
         unique_together = (('plano', 'codigo_local'),)
         ordering = ['plano', 'codigo_local']
 
-EIXO_CHOICES = [
-    ('anexo_i1', 'Anexo I.1'),
-    ('anexo_i2', 'Anexo I.2'),
-    ('anexo_i3', 'Anexo I.3'),
-    ('anexo_i3_i4', 'Anexo I.3 e I.4'),
-    ('gestao', 'Gestão'),
-    ('participacao_informada', 'Participação Informada'),
-    ('pct', 'PCT'),
-]
+# ANEXO_CHOICES removido em 2026-08-14 junto com o campo `atividade.anexo` (decisão P3, reunião
+# 13/08 — o Carlos estava presente e não objetou). Ver a nota no fim desta classe.
 
 class atividade(models.Model):
     id = models.AutoField(primary_key=True)
     plano = models.ForeignKey(plano, models.PROTECT, verbose_name='Plano')
     meta = models.ForeignKey(meta, models.PROTECT, verbose_name='Meta', db_comment='Regra da Josi (2026-08-06): uma atividade pertence a uma única meta — necessário pro rollup de custo por meta.')
+    regiao = models.ForeignKey(regiao, models.PROTECT, blank=True, null=True, verbose_name='Região', db_comment='Adicionado em 2026-08-09, a pedido do usuário — direto na atividade, não só derivável via plano→instituição→instituicao_regiao. plano continua sendo tipo_plano (Anexo I.1/Participação Informada/Processo); região é eixo separado (R1-R5).')
     codigo = models.CharField(max_length=15, blank=True, null=True, verbose_name='Código')
     dt_inicio = models.DateField(verbose_name='Data início')
     dt_fim = models.DateField(verbose_name='Data fim')
-    descricao = models.CharField(unique=True, max_length=300, verbose_name='Descrição')
+    descricao = models.CharField(max_length=300, verbose_name='Descrição', db_comment='unique=True global removido em 2026-08-12: era redundante com unique_together (plano, descricao) e impedia duas ATIs de terem atividades com o mesmo nome — "Gestão", "Comunicação" etc. são nomes que toda ATI usa. Bateu de verdade na importação da NACAB (MF00/MG00 se repetem entre os dois planos dela).')
     descricao_metodologica = models.TextField(blank=True, null=True, verbose_name='Descrição metodológica')
-    atividade_padrao = models.ForeignKey(atividade_padrao, models.PROTECT, verbose_name='Atividade padrão')
     situacao_atividade = models.ForeignKey(situacao_atividade, models.PROTECT, verbose_name='Situação')
-    categoria_atividade = models.ForeignKey(categoria_atividade, models.PROTECT, verbose_name='Categoria')
     classificacao_atividade = models.ForeignKey(classificacao_atividade, models.PROTECT, verbose_name='Classificação')
-    eixo = models.CharField(max_length=30, choices=EIXO_CHOICES, blank=True, null=True, verbose_name='Eixo (anexo específico)', db_comment='Adicionado em 2026-08-08, confirmado com o Carlos: plano.tipo_plano não basta — uma atividade de Participação Informada pode se referenciar a um anexo específico (1.2, 1.3, 1.3+1.4), e a CAMF faz análise trimestral de orçamento por anexo mesmo dentro de Participação Informada. Catálogo de 7 valores da Nota Técnica 001/2024 (já referenciado em demandas.md desde 2026-08-06 como expansão futura). Opcional — atividades de Anexo I.1 normalmente não precisam preencher, já que o plano inteiro já é esse anexo.')
     indica_ausencia_produto = models.BooleanField(default=0, db_default=0, verbose_name='Não gera produto')
     indica_ausencia_indicador = models.BooleanField(default=0, db_default=0, blank=True, null=True, verbose_name='Não possui indicador')
     indica_gestao = models.BooleanField(default=0, db_default=0, verbose_name='Gestão')
@@ -58,9 +49,16 @@ class atividade(models.Model):
     # Nota (2026-08-06): as flags indica_anexo_i1/i2/i3_i4/ii do projeto de referência foram
     # removidas de propósito — o próprio João (que viu o schema original ser desenhado) confirmou
     # que isso foi um erro de modelagem do Max. O tipo de plano (Anexo I.1/Participação
-    # Informada/Processo) já vem de `atividade.plano.tipo_plano`. O campo `eixo` acima (2026-08-08)
-    # não é uma volta atrás dessa decisão — continua sendo um campo único (não 4 booleanos), só
-    # que granular o bastante pra cobrir o caso real que o Carlos trouxe.
+    # Informada/Processo) já vem de `atividade.plano.tipo_plano`.
+    #
+    # Nota (2026-08-14, decisões P1/P2/P3 da reunião de 13/08): saíram daqui três campos —
+    # `anexo` (CharField de 7 valores, adicionado em 08/08 a pedido do Carlos), `categoria_atividade`
+    # e `atividade_padrao` (ambos FK pra catálogo do ati_camf). A `meta` passa a ser a única
+    # granularidade de classificação da atividade: cada atividade pertence a uma meta só, e a meta
+    # já é numerada dentro do plano da ATI. O Carlos estava na reunião e não objetou à saída do
+    # `anexo`, que ele mesmo tinha pedido — o motivo é que a análise por anexo passa a sair do
+    # plano + meta, sem campo paralelo. Se a análise trimestral por anexo dentro de Participação
+    # Informada voltar a ser necessária, reabrir com ele antes de recriar a coluna.
 
 class rateio_planejado(models.Model):
     """Percentual de rateio de RH de um funcionário entre planos — fixo pro plano inteiro,

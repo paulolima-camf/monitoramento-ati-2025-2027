@@ -1,0 +1,40 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Enviar dados{% endblock %}
+{% block titulo_pagina %}Enviar dados{% endblock %}
+{% block subtitulo_pagina %}Planilha CSV ou script SQL{% endblock %}
+
+{% block conteudo %}
+<div class="page-head">
+  <div>
+    <h2>Enviar dados</h2>
+    <p>Prefira preencher pela tela quando possível — a grade aceita colar direto do Excel. Pra
+      lotes maiores, escolha a tabela e envie a planilha (<strong>.xlsx</strong> ou CSV) ou o
+      script SQL que vocês já montam.</p>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-body" style="padding: 24px;">
+    <form method="get" style="max-width:480px;">
+      <div class="field">
+        <label for="tabela">Qual tabela é essa planilha ou script?</label>
+        {# Todas as tabelas do portal, separadas pelos mesmos 3 grupos do menu lateral.
+           Nome + tabela real entre parênteses — não travessão, porque vários nomes já têm um
+           ("Funcionário — Cargo"). #}
+        <select id="tabela" name="tabela">
+          {% for g in grupos_portal %}
+          <optgroup label="{{ g.rotulo }}">
+            {% for t in g.tabelas %}
+            <option value="{{ t.slug }}">{{ t.nome }} ({{ t.tabela_sql }})</option>
+            {% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+        <div class="field-hint">Todas as tabelas que a sua ATI preenche. Os catálogos da CAMF
+          (rubricas, cargos, CBO) já vêm prontos no dump e não são enviados por vocês.</div>
+      </div>
+      <button type="submit" class="btn btn-primary">Continuar →</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

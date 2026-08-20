@@ -1,5 +1,83 @@
 # Demandas — ciclo 2025-2027
 
+> **Painel do workspace (2026-08-12)**: existe agora um nível acima deste documento —
+> `..\demandas.md` (o que está aberto em todas as frentes, incluindo as que não são deste projeto)
+> e `..\CLAUDE.md` (mapa dos 4 projetos, glossário, regras de ouro). Este arquivo continua sendo
+> **a fonte da verdade técnica** deste projeto; o painel da raiz só organiza a prioridade entre
+> frentes. Os itens 1-23 do checklist da Fase 1, todos concluídos, foram arquivados em
+> [`HISTORICO_FASE1.md`](HISTORICO_FASE1.md).
+
+---
+
+## ✅ Estado em 2026-08-18 — o plano de execução da raiz rodou inteiro
+
+O bloco "PLANO DE EXECUÇÃO" de [`..\demandas.md`](../demandas.md) foi executado do início ao fim.
+Branch `plano-execucao-18-08` (sem push). O que mudou **neste projeto**:
+
+| Área | Mudança |
+|---|---|
+| **Documentos** | `gerar_docx_ati` / `gerar_pdf_ati` / `_dicionario_tabelas.py` reescritos para falar **à ATI**, não sobre a CAMF. Contagem de tabelas agora **calculada**: 55 (`ati_camf` 24 + `ati_orc` 14 + `ati_acomp` 17). App `camf` fora do apêndice. Nome do arquivo virou `Banco_Dados_2025-2027_...` |
+| **Portal** | 13 tabelas (as 7 de `ati_orc` novas), upload `.xlsx`, e a **grade tipo planilha** (`portal/grade.py` + `t/<slug>/grade/`). Detalhe em [`explicação/portal-fase2.md`](explicação/portal-fase2.md) |
+| **Cadastro** | `cadastrar_atis_2025_2027` (idempotente): Guaicuy 2, IBGP 4, ADAI 5 com os ids de produção + 6 planos (ids 6–11). Proveniência dos valores em [`explicação/planos-2025-2027-valores.md`](explicação/planos-2025-2027-valores.md) |
+| **Exemplo de envio** | `gerar_exemplo_orc_ati` renderiza o `exemplo_orc.sql` por ATI a partir de `exemplo_envio/exemplo_orc_modelo.sql`, lendo os ids do banco |
+
+**Verificado**: `check` limpo, `makemigrations --check` sem pendência, 155 telas do admin em 200
+(a única fora é o `LogEntry`, que o Django proíbe criar à mão), 97 rotas do portal em 200/302, e o
+critério de aceite da Fase 2 exercitado com o login `nacab` — 24 linhas de orçamento pela tela,
+somas conferindo, e a grade rejeitando plano de outra ATI.
+
+### 19/08 — o dump deixou de poder apagar o banco da ATI
+
+Pedido do Paulo, olhando o arquivo do ADAI: **quem recebe o dump não necessariamente sabe SQL**, e
+um `DROP` no meio de um script de 400 KB apaga o trabalho da ATI sem aviso.
+
+O que o arquivo tinha: **1 `DROP DATABASE` + 76 `DROP TABLE`**. Restaurar por cima de um banco em
+que a ATI já tivesse trabalhado apagava tudo, silenciosamente.
+
+| Antes | Agora |
+|---|---|
+| `DROP DATABASE IF EXISTS` | *(removido)* |
+| `CREATE DATABASE` | `CREATE DATABASE IF NOT EXISTS` |
+| `DROP TABLE IF EXISTS` × 76 | *(removidos — `mysqldump --skip-add-drop-table`)* |
+| `CREATE TABLE` × 76 | `CREATE TABLE IF NOT EXISTS` (pós-processado; o `mysqldump` não tem essa opção) |
+| `INSERT INTO` | `INSERT IGNORE INTO` (`--insert-ignore`) |
+
+**Por que o `INSERT IGNORE` entrou junto**: sem ele, o `IF NOT EXISTS` fica incoerente — rodar o
+arquivo de novo criaria nada e abortaria no primeiro catálogo com *duplicate key*. Com IGNORE, o
+que já existe fica como está e só entra o que falta.
+
+**Contrapartida registrada no próprio arquivo e no PDF**: se a CAMF mudar o valor de uma linha de
+catálogo, rodar o dump de novo **não** atualiza a linha antiga. Quando um catálogo mudar, a CAMF
+manda o `UPDATE` junto.
+
+**Verificado de verdade, não por leitura**: o dump do ADAI foi executado contra um banco que já
+tinha dados, com um marcador simulando dado da ATI. Resultado — 88 tabelas e 3.901 linhas com
+`COUNT` **e** `CHECKSUM` idênticos antes e depois, código de saída 0, `stderr` limpo, e o marcador
+sobreviveu.
+
+O `gerar_dump_ati` agora **falha** se algum `DROP` escapar para o arquivo — rede de segurança para
+o caso de alguém remover o `--skip-add-drop-table` no futuro.
+
+> ⚠️ **O arquivo de 17/08 que pode já ter ido para a NACAB tem os 77 `DROP`.**
+> (`NACAB/monitoramento_ati_2025_2027_estrutura_20260817.sql`). Se ele foi enviado, vale mandar o
+> novo avisando por quê. Os arquivos de 18/08 foram apagados para ninguém enviar a versão errada.
+
+### Duas coisas que ficaram decididas por necessidade
+
+1. **`plano` não ganhou coluna `observacao`.** O plano da raiz mandava registrar ali a proveniência
+   dos valores contratados. Criar a coluna faria surgir uma linha nova no apêndice do `.docx` e
+   quebraria o critério de diff-zero da Fase 1. A proveniência foi para o `.md`. Se a coluna for
+   desejada, é migration própria + novo `.docx`.
+2. **`funcionario_custo` não tem grade** (`grade=None`). ~40 colunas de folha tornam a grade
+   ilegível — fica upload + formulário. Registrado em `explicação/portal-fase2.md`.
+
+### Ainda não verificado
+
+O **colar-do-Excel** é JavaScript de DOM (`portal/static/portal/grade.js`). O teste automatizado
+cobre o POST que ele produz, não o evento `paste` no navegador. Vale um teste manual.
+
+---
+
 Documento de trabalho para escopo e ordem de construção deste projeto. Decisões de arquitetura
 foram estressadas via skill `/grill-me` antes de implementar (log completo no fim deste
 documento). Histórico de descoberta (reuniões, leitura de ofícios/planos) foi feito no repo de
@@ -295,129 +373,22 @@ confirmação explícita do usuário nesta conversa** — mesmo que todos os pas
 estejam marcados como concluídos por uma sessão anterior. Pare e pergunte antes de tocar em
 produção, sempre.
 
-- [x] **1.** Criar projeto Django novo (`monitoramento-ati-2025-2027`), scaffold de
-      `manage.py`/`settings.py`/`.env`/`.gitignore`/`venv`, apontando pro banco local
-      `monitoramento_ati_2025_2027` (mesmo servidor MySQL local, porta 3307). **Concluído
-      2026-08-06.**
-- [x] **2.** Escrever os `models.py` dos 4 apps — cortando cruft (booleanos de anexo, tabelas
-      `*202301`, apps `ati_exporta`/`relatorio`/`teste`) e adicionando os campos/tabelas novas da
-      Fase 1 (ver Decisão 2 acima). **Concluído 2026-08-06.**
-- [x] **3.** Adaptar `admin.py` dos 4 apps pros models novos/alterados (registro básico de todos
-      os models, inclusive os novos). **Concluído 2026-08-06** — falta ainda customizar
-      `list_display`/filtros/busca dos models novos (ver item 6 abaixo).
-- [x] **4.** Gerar e rodar as migrations. **Concluído 2026-08-06** — `makemigrations` gerou um
-      `0001_initial` limpo por app, sem nenhum erro de dependência; `migrate` aplicou tudo com
-      sucesso no banco local.
-- [x] **5.** Testar localmente: `manage.py check` limpo, `runserver` sobe, `/admin/login/`
-      responde 200, todos os 67 models aparecem registrados no admin. **Concluído 2026-08-06.**
-- [x] **6.** Criar superusuário local (`Camf`, via script direto no ORM pra não expor senha em
-      comando de terminal). **Concluído 2026-08-06.**
-- [x] **7.** Testar cadastro manual e refinar admin — item ficou obsoleto/duplicado, superado
-      pelos itens 12 (cadastro manual testado nas 5 tabelas novas) e 13 (refinamento completo do
-      admin.py nos 4 apps), ambos já concluídos. Marcando como fechado aqui só pra não deixar um
-      `[ ]` órfão no meio do checklist.
-- [x] **8.** Repositório GitHub criado pelo usuário
-      (`https://github.com/paulolima-camf/monitoramento-ati-2025-2027`) — remote adicionado e
-      primeiro commit (`a28353a`) enviado com sucesso pra `main`. **Concluído 2026-08-06.**
-- [x] **9.** Validar com scripts SQL reais de uma ATI (Guaicuy) — 8 de 12 scripts (4 de 6
-      tabelas: `fornecedor`, `funcionario`, `funcionario_cargo`, `funcionario_pagamento`)
-      rodaram sem edição além do nome do banco. Achado crítico corrigido (`db_default` em 66
-      campos). **Concluído 2026-08-07.** Detalhe completo na Decisão 4 abaixo.
-- [x] **10.** Fazer a parte financeira/timesheet (`lancamento`/`timesheet`) funcionar de ponta a
-      ponta contra `atividade`/`conta_bancaria` do **ciclo 2025-2027** (não do ciclo antigo, que
-      foi o que bloqueou esses 2 scripts). Script de exemplo no mesmo formato real que a ATI usa
-      hoje, apontando pra IDs do ciclo novo — rodou sem erro. **Concluído 2026-08-07.** Ver
-      Decisão 4 pro detalhe.
-- [x] **11. Validação com Josi e Carlos — aconteceu (2026-08-07)**, ver
-      `..\monitoramento-ati\reuniões\reuniao_prototipo.md` pra transcrição completa. Reação geral
-      positiva (gostaram dos filtros, da facilidade comparado a SQL puro, das proteções contra
-      exclusão), mas **trouxe uma correção de escopo importante — ver item 13 abaixo.** Próximo
-      passo real não é mais "validação genérica", é a sessão prática de terça-feira com o Carlos
-      (item 14).
-- [x] **Cadastro manual pelo admin testado nas 5 tabelas novas da Fase 1** (`meta`,
-      `rateio_planejado`, `regiao`, `instituicao_regiao`, `avaliacao_desempenho_ati`) — antes só
-      tinham dado do `seed_demo` (criado direto via ORM, nunca passou pelo formulário real).
-      Simulado via `Client` de teste do Django autenticado como `Camf` (GET da página de
-      adicionar → POST dos dados → GET da página de editar do registro criado), reproduzindo o
-      fluxo real de clique. **4 das 5 passaram de primeira**; `meta` só falhou porque o dado de
-      teste tinha 11 caracteres num campo de 10 (`codigo_local`) — não é bug, é limite de campo
-      correto fazendo seu trabalho. Corrigido o dado de teste, revalidado com sucesso. **Nenhum
-      bug de admin encontrado** — os 5 formulários (add/edit, autocomplete de FK, inline de
-      `atividade` dentro de `meta`) funcionam ponta a ponta. Registros de teste removidos depois
-      da validação (não é dado de demonstração permanente — isso é papel do `seed_demo`).
-      **Concluído 2026-08-07.**
-- [x] **Refinar `admin.py` nos 4 apps** (todos os 67 models, não só os novos) — `list_display`,
-      `list_filter` (dropdown), `search_fields`, `autocomplete_fields` nas FKs de maior volume,
-      `date_hierarchy`, inlines pai→filho (instituição↔região/plano, plano↔parcela,
-      meta↔atividade, atividade↔indicador/produto/orçamento, funcionário↔rateio/custo, conta
-      bancária↔extrato), identidade visual "CAMF — Monitoramento das ATIs" no topo. Testado: 71
-      páginas de listagem + 18 de adicionar/editar (com dado real, todos os inlines) retornando
-      200, autocomplete funcionando. **Concluído 2026-08-07.**
-- [x] 🎯 **13. Correção de escopo (achado na reunião de 2026-08-07)**: o Poeri quer **só o banco
-      de orçamento primeiro** — não "qualquer script rodando". Das tabelas de `ati_orc`, só 5-6
-      são as que as ATIs de fato mandam (o próprio Carlos não sabia de cabeça quais exatamente —
-      ver `perguntas.md`, C5). **Isso muda o que "primeira entrega" significa**: o que já validamos
-      com script real (Decisão 4 — `fornecedor`, `funcionario`, `funcionario_cargo`,
-      `funcionario_pagamento`, mais o exemplo de `timesheet`/`lancamento`) é exatamente o que
-      Carlos disse que **não** é a prioridade agora ("isso vem tranquilo depois"). As tabelas de
-      **orçamento** (`atividade`, `meta`, `orcamento_atividade`, `orcamento_rubrica` — candidatas,
-      a confirmar exatamente quais com o Carlos) ainda **não foram testadas com script real
-      nenhum** — é isso que vira o gate de verdade da Fase 1, não o que já testamos.
-- [x] **14. Sessão prática com o Carlos — realizada em 2026-08-08.** Transcrição completa em
-      `reuniao_carlos_paulo.md`. Foi além do combinado: confirmou a lista final de tabelas ORC,
-      resolveu 8 das 9 perguntas do roteiro (`reuniao_carlos_perguntas.md`), e trouxe um achado
-      estrutural novo que virou a **Decisão 5** (campo `eixo` em `atividade`) — ver detalhe lá e
-      no bloco "🎯 Próximos passos — entrega de ORC" logo abaixo do checklist.
-- [x] **15. Dump do banco enviado pro Carlos testar localmente** — pedido dele na reunião
-      (`Se você quiser me mandar depois o dump, só pra eu testar, rodar aqui`). Gerado em
-      2026-08-07 (`mysqldump --single-transaction --routines --triggers`, 78 tabelas), guardado
-      fora do repositório (`Documentos\teste\dumps\`, gitignored por padrão — nunca versionar
-      dump). Contém uma amostra pequena de dado real (10 funcionários do Guaicuy, importados como
-      exemplo) misturada com dado fictício do `seed_demo` — avisar o Carlos disso ao entregar.
-- [x] **16. Página de apoio pro Guaicuy (meta↔atividade)** — o Carlos confirmou que essa é **a
-      maior dúvida das ATIs**, principalmente o Guaicuy/YQI, sobre como escrever o script.
-      Publicada página visual (Artifact) explicando com diagrama + exemplo de SQL real, incluindo
-      o porquê de `atividade` ter duas colunas de vínculo (`plano_id` e `meta_id`) e perguntas
-      comuns. Escopo: só Guaicuy por ora (não genérico pras 4 ATIs ainda) — replicar quando
-      surgir a mesma dúvida nas outras.
-- [~] **17. Requisito futuro (Fase 2/3): controle de acesso por ATI — schema preparado
-      (2026-08-07), aplicação nas telas ainda não.**
-      Levantado pela Josi na reunião de 2026-08-07: cada ATI só deveria ver/editar o próprio
-      dado, nunca de outra — inclusive por preocupação de privacidade (mesmo sem nome, dá pra
-      inferir quem é quem cruzando cargo+salário dentro da mesma instituição). Hoje só existe o
-      usuário `Camf` (superusuário, vê tudo) porque é a CAMF quem roda os scripts pelas ATIs — não
-      é urgente enquanto isso continuar assim. **Já implementado**: modelo `usuario_instituicao`
-      (M:N, vários usuários por ATI), grupos "CAMF"/"ATI" com permissões base, e uma mixin de
-      admin (`InstituicaoScopedAdminMixin`) pronta pra filtrar queryset por instituição — ver
-      `system_design.md`. **Falta**: aplicar a mixin modelo a modelo nos `ModelAdmin` relevantes —
-      só faz sentido fazer isso quando as ATIs começarem a usar o admin diretamente (Fase 2).
-- [x] **18. `conta_bancaria_extrato`/`conta_bancaria_documento` — confirmado baixa prioridade.**
-      Josi confirmou na reunião: essas 2 tabelas foram tentadas pelo Max (ex-TI) mas nunca usadas
-      de verdade — hoje o financeiro só usa a aba de `lancamento` mesmo; extrato bancário chega
-      em PDF por fora e é lançado manualmente ali. **Decisão**: manter as 2 tabelas no schema (não
-      custa nada, remover exigiria migration por pouco ganho), mas não investir tempo refinando
-      admin/testes nelas — não são o caminho real usado.
-- [x] **19. Correção dos catálogos pequenos com IDs de produção** — aplicada em 2026-08-07/08 com
-      autorização do usuário (`import_catalogo_producao`, 11 catálogos). Confirmado necessária na
-      reunião de 2026-08-08: as ATIs consultam um **espelho do nosso banco** (só com dado da
-      própria instituição) pra saber que ID usar ao escrever script — ver Decisão 4, achado 2.
-- [x] **20. Campo `eixo` em `atividade` — implementado 2026-08-08.** Achado da sessão prática com
-      o Carlos: `plano.tipo_plano` não é granular o suficiente pra Participação Informada, que
-      referencia anexos específicos (1.2/1.3/1.3+1.4). Ver **Decisão 5** abaixo pro detalhe
-      completo.
-- [x] **21. Lista final de tabelas ORC confirmada (2026-08-08)** — `atividade`, `meta`,
-      `orcamento_atividade`, `orcamento_rubrica`, `rateio_planejado`, `funcionario`,
-      `funcionario_custo`, `planejamento_atividade` (achado — não estava na lista de candidatas
-      antes). Não usadas: `indicador`, `indicador_atividade`. Ver bloco "🎯 Próximos passos —
-      entrega de ORC" abaixo.
-- [x] **22. Bloco de ID pra IBGP e ADAI — decidido pelo Carlos (2026-08-08): bloco 6 (IBGP), bloco
-      8 (ADAI)**. Substitui a sugestão anterior (bloco 1/3) — nunca usada de fato. Atualizado em
-      `perguntas.md`, C1.
-- [ ] 🎯 **23. Reunião com o Rodrigo (NACAB) — amanhã, 2026-08-09, 9h.** Primeira validação com
-      quem de fato escreve o script numa ATI (não só com o Carlos). Pauta: confirmar o conteúdo do
-      espelho de banco que a ATI usa pra montar script (item 19), e validar a lista de tabelas ORC
-      (item 21) do ponto de vista de quem escreve. **Esse é o próximo passo real do projeto
-      agora.**
+### ✅ Itens 1-23 — concluídos, arquivados
+
+Os 23 primeiros itens do checklist estão **todos concluídos** e foram movidos para
+[`HISTORICO_FASE1.md`](HISTORICO_FASE1.md) em 2026-08-12, para deixar este documento focado no que
+está aberto. Nada foi perdido — o registro completo, com datas e achados, está lá.
+
+Resumo do que eles cobriram: scaffold do projeto e dos 4 apps · `models.py`/`admin.py` com o corte
+de cruft e as adições da Fase 1 · migrations limpas · smoke test e superusuário · repositório no
+GitHub · seed de demonstração · validação com scripts SQL **reais** do Guaicuy · correção do
+`db_default` em 66 campos · blocos de ID por ATI confirmados empiricamente · reuniões de validação
+com Josi, Carlos e Rodrigo · correção de escopo (orçamento primeiro) · campos `atividade.anexo` e
+`atividade.regiao` · realinhamento dos catálogos com os IDs de produção · lista final das tabelas
+ORC.
+
+### 🔓 Itens ainda abertos
+
 - [ ] **24. Requisitos novos pra Fase 2 (portal de upload), do feedback do Carlos sobre o
       protótipo (`portal_ati_prototipo`)** — não implementar ainda, só registrar: (a) ATIs antigas
       (Guaicuy, NACAB) mantêm o caminho de script, não forçar migração; (b) ATIs novas (IBGP
@@ -569,7 +540,7 @@ migrado pra essa faixa nova (cascata em 6 tabelas que referenciavam o funcionár
       mudança. Se decidir mudar algo, provavelmente vale mudar só o nome do banco no cabeçalho
       (ela manda pro nome certo direto) — não precisa de mudança estrutural.
 
-## Decisão 5 — campo `eixo` em `atividade` [IMPLEMENTADA — 2026-08-08]
+## Decisão 5 — campos `anexo` e `regiao` em `atividade` [IMPLEMENTADA — 2026-08-08/09]
 
 ### O problema
 
@@ -596,14 +567,15 @@ valores em `tipo_plano`, essa pergunta não tem como ser respondida pelo banco.
 ### A decisão
 
 **Campo novo, único, não uma volta aos 4 booleanos** — mantém a correção original (Decisão 2, item
-8), só que granular o bastante: `atividade.eixo`, `CharField` com `choices`, **opcional**
+8), só que granular o bastante: `atividade.anexo`, `CharField` com `choices`, **opcional**
 (atividades de Anexo I.1 normalmente não precisam preencher, já que o plano inteiro já é esse
 anexo — só relevante pra atividades de Participação Informada que precisam apontar o anexo
 específico). Catálogo de 7 valores, reaproveitando a Nota Técnica 001/2024 que já estava
-documentada desde 2026-08-06 como "referência caso precise expandir":
+documentada desde 2026-08-06 como "referência caso precise expandir" — **catálogo confirmado
+correto pelo usuário em 2026-08-09**, não é mais pendência:
 
 ```python
-EIXO_CHOICES = [
+ANEXO_CHOICES = [
     ('anexo_i1', 'Anexo I.1'),
     ('anexo_i2', 'Anexo I.2'),
     ('anexo_i3', 'Anexo I.3'),
@@ -614,39 +586,503 @@ EIXO_CHOICES = [
 ]
 ```
 
-Implementado em `ati_orc/models.py`, migration `0004_atividade_eixo`, testado no admin
-(changelist + tela de adicionar, campo aparece corretamente). Ver `orcamento.md` e o mapa visual
-de `ati_orc` (Artifact) pro detalhe de campo.
+Implementado em `ati_orc/models.py`, migration `0004_atividade_eixo` (nome do arquivo mantém o
+nome antigo `eixo` por ser só um identificador de migration, não afeta o schema). **Campo
+renomeado de `eixo` pra `anexo` em 2026-08-09**, a pedido explícito do usuário — nome mais direto
+—, migration `0005_remove_atividade_eixo_atividade_anexo_and_more`. Testado no admin (changelist +
+tela de adicionar, campo aparece corretamente). Ver `orcamento.md` e o mapa visual de `ati_orc`
+(Artifact) pro detalhe de campo.
+
+**Campo `atividade.regiao` — novo, adicionado junto (2026-08-09)**: na mesma reunião o Carlos
+sugeriu que `plano` deveria representar a região da atividade. O usuário **rejeitou** essa ideia
+explicitamente — `plano` continua representando só `tipo_plano` (Anexo I.1/Participação
+Informada/Processo), sem mudar de significado. Em vez disso, criamos um campo **separado**,
+`atividade.regiao` (FK pra `ati_camf.regiao`, já existente), opcional. Dá acesso direto à região
+(R1-R5) sem precisar resolver a cadeia indireta `atividade → plano → instituição →
+instituicao_regiao` (que tem vigência por data). `anexo` e `regiao` são dois eixos de classificação
+independentes, ambos direto na atividade — mesma migration `0005`.
 
 ### O que ainda não está resolvido
 
-- Não confirmamos com a Josi se o catálogo de 7 valores está completo/correto pro uso real — ele
-  veio de uma Nota Técnica, não de uma validação direta com quem escreve os planos. Ainda é a
-  pergunta J1 em `perguntas.md` (schema faz sentido pra você?).
-- Não decidimos se `eixo` deveria também aparecer em `orcamento_atividade`/`orcamento_rubrica`
+- Não decidimos se `anexo` deveria também aparecer em `orcamento_atividade`/`orcamento_rubrica`
   diretamente (pra facilitar a consulta trimestral "quanto foi gasto no anexo X") ou se um filtro
-  via `atividade.eixo` já resolve o caso de uso do Carlos. Por ora, ficou só em `atividade`
+  via `atividade.anexo` já resolve o caso de uso do Carlos. Por ora, ficou só em `atividade`
   (mais simples, expande depois se a consulta trimestral precisar).
 
-## 🎯 Próximos passos — entrega de ORC (atualizado 2026-08-08)
+## Decisão 6 — unicidade de `atividade.descricao` escopada por plano [IMPLEMENTADA — 2026-08-12]
 
-O que falta, em ordem, pra fechar a Fase 1 (banco de orçamento pronto pra assumir o processo do
-Carlos):
+### O problema
 
-1. **Reunião com o Rodrigo (NACAB), amanhã 2026-08-09 9h** — validar com quem escreve o script de
-   verdade numa ATI (não só com o Carlos). Confirmar o conteúdo do espelho de banco da ATI
-   (pergunta em aberto — nem o Carlos sabe exatamente o que tem lá) e a lista final de tabelas ORC.
-2. **Confirmar com a Josi** o catálogo de 7 valores de `eixo` e se a estrutura geral de `meta`
-   ainda faz sentido pra ela (perguntas J1, `perguntas.md`) — pendente desde 2026-08-05.
-3. **Confirmar o processo de população de `ati_orc.meta`** — quem cadastra (provavelmente Josi, a
-   partir do plano de trabalho oficial) e quando, já que precisa existir **antes** da ATI
-   referenciar `meta_id` num script de `atividade`.
-4. **Testar as 8 tabelas ORC confirmadas com script real**, assim que alguma ATI mandar um (item
-   23 do checklist — nenhuma mandou ainda, confirmado pelo Carlos em 2026-08-08).
-5. **Decidir se `eixo` precisa se propagar pra `orcamento_atividade`/`orcamento_rubrica`** (ver
-   Decisão 5, "o que ainda não está resolvido") — só depois que a consulta trimestral por anexo
-   for desenhada de verdade com a CAMF.
-6. Só depois disso, considerar produção (item 25 do checklist — nunca sem confirmação explícita).
+`atividade.descricao` tinha **duas** restrições de unicidade ao mesmo tempo:
+
+```python
+descricao = models.CharField(unique=True, max_length=300, ...)   # global
+...
+unique_together = (('plano', 'descricao'),)                       # por plano
+```
+
+O `unique=True` era redundante (o `unique_together` já é mais restritivo no que importa) e
+**nocivo**: impedia que duas ATIs diferentes tivessem atividades com o mesmo nome. Como "Gestão",
+"Comunicação" e "Suporte às atividades finalísticas" são nomes que praticamente toda ATI usa, a
+colisão era questão de tempo.
+
+Deixou de ser hipótese em 2026-08-12: na importação das planilhas oficiais da NACAB, as
+atividades `MF00` e `MG00` existem **nos dois planos dela** com o mesmo nome, e a importação
+estourou `IntegrityError`. Contornei na hora sufixando a descrição com o nome do plano — mas isso
+é gambiarra que viraria cascata quando Guaicuy, IBGP e ADAI entrarem.
+
+### A decisão
+
+Remover **só** o `unique=True` do campo, mantendo o `unique_together (plano, descricao)`.
+Migration `ati_orc/0006_alter_atividade_descricao`. Aprovado pelo usuário em 2026-08-12.
+
+Risco baixo por construção: **relaxa** uma restrição, não aperta. Nenhum dado existente violaria
+a regra nova, então não há chance de a migration falhar por dado sujo.
+
+### Verificação
+
+Índices no banco depois da migration — exatamente os esperados:
+
+```
+PRIMARY: ['id']
+ati_orc_atividade_plano_id_descricao_3fc44291_uniq: ['plano_id', 'descricao']
+```
+
+Testado com rollback (nada gravado): mesmo nome em **planos diferentes** → permitido (era o bug);
+mesmo nome no **mesmo plano** → bloqueado (`unique_together` intacto).
+
+### Regra geral que fica
+
+Registrada em `system_design.md` ("Unicidade: escopar pelo dono do dado, não global"): campo de
+texto que descreve algo *de uma ATI* nunca deve ser `unique=True` global. Ao revisar um model,
+desconfiar de `unique=True` em campo descritivo e perguntar **"único dentro de quê?"** — quase
+sempre a resposta é "dentro do plano", não "no banco inteiro".
+
+> Os sufixos "(Anexo I.1)"/"(Remanescente)" em `MF00`/`MG00` foram **mantidos** no
+> `popular_nacab_orc_v2`, mas agora por legibilidade no admin, não por restrição técnica.
+
+## Decisão 7 — as 17 decisões da reunião de 13/08 [IMPLEMENTADA — 2026-08-14]
+
+Fonte: `..\reuniões\13-08\decisoes-pendentes.md` (respostas do usuário) traduzidas em
+`..\reuniões\13-08\plano-implementacao.md`. Executada de ponta a ponta em 14/08.
+
+### 7a · Exclusões (P1-P4)
+
+| O que saiu | Migration | Motivo |
+|---|---|---|
+| `timesheet.produto_padrao` + chave única | `ati_acomp/0006` | O produto deixou de qualificar horas. Chave passou a `(funcionario, dt_timesheet, atividade)` — **mantém proteção** (opção A da P4). Conferido antes: 0 grupos duplicados no banco |
+| `camf.evento_atividade_padrao` | `camf/0005` | Tabela de vínculo que dependia de `atividade_padrao`. Estava vazia (0 linhas) |
+| `atividade.anexo`, `.categoria_atividade`, `.atividade_padrao` | `ati_orc/0007` | A `meta` passa a ser a única classificação da atividade |
+| `ati_camf.atividade_padrao` e `.categoria_atividade` | `ati_camf/0007` | Catálogos que a meta substitui |
+
+> ⚠️ **`ati_camf/0007` precisou de dependências explícitas** para `camf/0005` e `ati_orc/0007`.
+> O autodetector do Django não ordena `DeleteModel` entre apps, e o MySQL recusa o `DROP TABLE`
+> com FK viva (erro 3730). Bateu de verdade na primeira execução.
+
+> ✅ **`produto` / `produto_padrao` / `indicador` / `indicador_padrao` ficaram intactos** (P5). O
+> usuário vai popular `produto_padrao` à mão. **"Produto" = entrega de relatório ou compromisso
+> firmado, não objeto físico** — registrado no glossário do `CLAUDE.md` da raiz.
+
+### 7b · `espaco_participativo` reestruturado (P7-P14)
+
+Migrations `ati_acomp/0007` e `camf/0006`, ambas **escritas à mão** — o autodetector pede default
+interativo pros campos não-nulos novos, e a tabela estava vazia (0 linhas conferidas antes).
+
+- `dt_hora` → **`dt_inicio` + `dt_fim`**, ambos `DateTimeField` (data e hora, P9)
+- FK única `comunidade` → tabela **`espaco_participativo_comunidade`** com `num_pessoas` (P7)
+- **`espaco_participativo_atividade`** — M:N de atividades secundárias (P8)
+- **`espaco_participativo_profissional`** — função + quantidade (P11)
+- 4 campos de texto novos: `municipio`, `encaminhamentos`, `demandas`, `origem_demanda` (P10)
+
+**Duas decisões técnicas que o plano delegou explicitamente:**
+
+1. **A FK direta `atividade` sobreviveu ao M:N**, como *atividade principal* (obrigatória, P12).
+   As secundárias vão na tabela M:N. Motivo: a P12 exige atividade obrigatória, a CAMF precisa de
+   um vínculo não-ambíguo pra cobrar preenchimento, e a `meta` continua saindo por
+   `atividade → meta` (a P12 dispensa FK direta pra meta). O custo por meta continua vindo de
+   `lancamento`, nunca daqui — a ambiguidade que a Josi quis eliminar não volta.
+2. **`camf.comunidade` virou catálogo reutilizável** (P7): `plano` passou a **opcional** e a chave
+   única foi de `(plano, nome)` para **`(nome, municipio)`**. A troca é obrigatória, não estética:
+   com `plano` nulável, `(plano, nome)` deixaria de proteger — no MySQL dois `NULL` são distintos
+   entre si, então a mesma comunidade sem plano entraria infinitas vezes. Município entra na chave
+   porque nomes se repetem entre municípios ("Zona Rural", "Retiro").
+
+### 7c · Catálogos populados (P7, P14)
+
+`manage.py seed_espaco_participativo_catalogo`, a partir da planilha real do João.
+
+- **`categoria_espaco_participativo`: 13 valores.** A planilha tem **18 distintos**, não os 12 que
+  apareceram na reunião. A P14 pede "padronizar nos nomes mais usados": os sufixos "(Equipe
+  Nacab)" caíram (são de uma ATI só, não cabem num catálogo da CAMF) e as variações de encontro
+  regional foram agrupadas. Sobrou 1 a mais que os 12 previstos — "Reunião do Conselho Regional"
+  (4 usos) é um nível real que não estava na lista abreviada.
+- **`camf.comunidade`: 78 linhas** (76 da planilha + as 2 que já existiam, desvinculadas do plano).
+  ⚠️ **O município é APROXIMAÇÃO**: a planilha traz município numa coluna multivalorada por linha
+  ("Paraopeba, Caetanópolis"), então 66 dos 76 nomes coocorrem com mais de um município. Usamos a
+  moda, e o nome entre parênteses quando existe ("Cachoeirinha (Esmeraldas)"). **Quem corrige é a
+  NACAB ao receber o dump.**
+
+### 7d · O importador está pronto, mas parado — e por quê
+
+`manage.py importar_espaco_participativo` normaliza corretamente os três campos agregados
+(comunidade, equipe executora e os **1.263 participantes** distintos batem com o esperado).
+**Nenhuma das 390 linhas foi importada.**
+
+`atividade` é obrigatória (P12). A planilha traz `atividade_plano` em 71 de 390 linhas (18%), como
+**texto livre** — e os 9 valores distintos são do plano do ciclo **anterior** (PT07/2025:
+"Formação sobre o Anexo 1.1", "Organização das comissões"). Nenhum casa com as 21 atividades reais
+da NACAB no ciclo 2025-2027 (`MA04`..`MG00`, `MR01`..`MF00`).
+
+Vincular seria inventar exatamente o dado que a Bárbara pediu pra parar de inventar. O comando
+**recusa a importação** sem a coluna `codigo_atividade` preenchida (tem `--dry-run` pra inspeção),
+e o PDF faz o pedido formal no bloco 4.
+
+### 7e · `seed_demo` do Guaicuy removido (questão em aberto da P6)
+
+`manage.py limpar_seed_demo` (com `--dry-run`). **50 linhas** apagadas, em 27 etapas ordenadas das
+folhas pra raiz. **O banco tem exatamente 2 planos agora** — os dois reais da NACAB.
+
+Dois aprendizados que valem pra qualquer limpeza futura:
+
+1. **Filtro por travessia é reavaliado a cada uso.** `evento.objects.filter(evento_atividade__...)`
+   devolve vazio depois que `evento_atividade` é apagado — o `evento` sobreviveria órfão. Todos os
+   conjuntos são materializados por ID **antes** do primeiro delete.
+2. **`comunidade` não é apagada, é desvinculada** (`plano = NULL`). Desde a P7 ela é catálogo
+   reutilizável; o nome continua válido mesmo sem o plano de demonstração.
+
+`popular_nacab_orc_v2` rodou depois: 18 metas, 21 atividades, 1.088 `orcamento_rubrica`, somas
+batendo com `valor_contratado`, **0 atividades com meta PENDENTE**.
+
+> O comando `popular_nacab_orc` (v1, que lia os PDFs de 2025) foi **apagado** — estava totalmente
+> superado pelo v2, e quebraria com a saída de `atividade_padrao`/`categoria_atividade`.
+
+### 7f · PDF expandido — blocos 5 e 6 (pedido do usuário, 14/08)
+
+O PDF de 11 páginas foi aprovado ("ficou bom"), com um pedido: **destrinchar todas as tabelas de
+`ati_orc` e `ati_acomp`, em ordem de principais mudanças, explicando a função de cada coluna e o
+que foi alterado — como nos artifacts.** Feito: **20 páginas**, dois blocos novos.
+
+- **Bloco 5 (`ati_orc`)**: 10 entradas. Ordem: `meta` (tabela nova) → `atividade` (a que mais
+  mudou) → `orcamento_rubrica` → `orcamento_atividade` → `funcionario` → `rateio_planejado` →
+  o que não mudou, resumido.
+- **Bloco 6 (`ati_acomp`)**: 12 entradas. Ordem: `espaco_participativo` e as 3 tabelas novas →
+  `timesheet` (chave única) → `participante` → `conta_bancaria` → `lancamento` → RH e herdadas.
+- **109 colunas descritas**, cada uma com tarja `NOVO` (28) / `REMOVIDO` (5) / `ALTERADO` (4) ou
+  travessão, mais chave única e um bloco "Atenção" por tabela quando há armadilha real.
+
+Duas decisões de implementação que valem registro:
+
+1. **O conteúdo mora em `_dicionario_tabelas.py`**, separado do `gerar_pdf_ati.py`. Texto e layout
+   em arquivos diferentes: corrigir uma descrição não exige tocar no código do ReportLab, e o
+   arquivo de texto é legível para quem não programa.
+2. **A ordem é a da mudança, não alfabética.** É o que diferencia uma referência de trabalho de um
+   dicionário: quem lê de cima para baixo encontra primeiro o que precisa reler.
+
+Conferido por script que as colunas documentadas batem com o schema real — nenhuma coluna do banco
+ficou de fora, e nenhuma coluna documentada deixou de existir.
+
+### 7i · Correções do usuário no PDF + `.docx` editável (14/08, segunda rodada)
+
+O usuário revisou o PDF e apontou **três erros meus de conteúdo**, todos da mesma raiz: eu
+transformei um trabalho que **eu** fiz (popular o `ati_orc` da NACAB a partir das planilhas) numa
+afirmação sobre o **processo da CAMF**, e escrevi o texto para ele em vez de para o TI da NACAB.
+
+| O que eu tinha escrito | Por que estava errado |
+|---|---|
+| *"a CAMF preenchia o `ati_orc` lendo o PDF do plano de trabalho"* | **A CAMF não faz isso.** Eu inventei a partir do que eu mesmo fiz numa carga pontual |
+| *"NOVIDADE DESTE CICLO: agora é a ATI quem popula estas tabelas"* | **Não existe essa novidade.** Repeti em 3 lugares do documento |
+| *"instituicao/regiao/plano não vêm com dados — peça os IDs à CAMF"* | Decisão do usuário: **esses dados vão no dump**, com os IDs preenchidos |
+
+**Corrigido**: as três passagens saíram do `gerar_pdf_ati.py` e do `_dicionario_tabelas.py`. O texto
+sobre `ati_orc` passou a dizer apenas o que é verdade e o que importa — *"o preenchimento do
+orçamento é responsabilidade da ATI"*.
+
+**Cadastro base agora vai no dump** (`CADASTRO_BASE_SQL` em `gerar_dump_ati.py`): `regiao` (as 5,
+catálogo fixo), `instituicao` (só a ATI de destino + a Entidade Gestora), `instituicao_regiao` e
+`plano` (só os dela). O filtro existe porque mandar `instituicao` inteira entregaria à NACAB a
+lista das outras assessorias. **PDF e DOCX listam exatamente os mesmos IDs**, lidos do banco na
+hora de gerar — se divergissem, o Rodrigo leria um id que não existe no `.sql`.
+
+**`manage.py gerar_docx_ati`** — mesmo conteúdo, em `.docx` editável, a pedido do usuário (o PDF
+não dá pra corrigir à mão). Sai do mesmo `_dicionario_tabelas.py` e da mesma leitura do banco, então
+os dois não divergem. Fluxo: gera o `.docx` → o usuário revisa no Word → o texto corrigido volta
+pro `_dicionario_tabelas.py`, ou ele exporta o PDF final dali mesmo.
+
+**Escopo fechado**: dump e documento são **só para a NACAB** (decisão do usuário nesta rodada). Os
+comandos aceitam `--ati` para gerar para outra depois, mas o arquivo enviado agora é o dela.
+
+> ✋ **A questão dos 2 planos vs. 8 foi levantada e encerrada nesta rodada.** O usuário perguntou
+> por que eu proporia 2 planos por ATI. Levantei o custo real de tornar `plano` global — `plano`
+> carrega `valor_contratado` próprio e 9 tabelas dependem dele para saber de quem é o dado, então
+> `meta`/`atividade`/`orcamento_rubrica`/`conta_bancaria`/`rateio_planejado` ficariam sem dono e o
+> `ati_orc` da NACAB teria de ser remigrado. **Decisão: fica como está** — um plano por ATI, com o
+> valor contratado dela. Guaicuy, IBGP e ADAI simplesmente ainda não têm plano cadastrado; quando
+> entrarem, a CAMF cadastra.
+
+### 7j · Banco local espelhando o dump (`seed_igual_ao_dump`, 14/08)
+
+Pedido do usuário: *"crie uma seed no banco local apenas com os dados que vc vai mandar para o
+dump do nacab (...) porque aí eu vejo o que vc vai enviar"*. O banco local deixou de ser um
+ambiente de trabalho com dado acumulado e passou a ser **a prévia exata do que a NACAB recebe**.
+
+`manage.py seed_igual_ao_dump` — tem `--confirmar` (sem isso é modo seco) e recusa host que não
+seja local. **1.612 linhas apagadas**; sobraram os 17 catálogos + o cadastro base da NACAB.
+
+Conferido por script, tabela a tabela, contando as tuplas de `VALUES` do `.sql` contra o
+`COUNT(*)` do banco: **21 tabelas com dado, 0 divergências**. Admin e portal seguem em 200.
+
+| Sobrou no banco | |
+|---|---|
+| Catálogos da CAMF | `cbo` 2.694 · `rubrica_padrao` 23 · `cargo_padrao` 23 · `categoria_espaco_participativo` 13 · `camf.comunidade` 78 · e os demais |
+| Cadastro NACAB | `instituicao` id=3 (+ Cáritas id=6) · `plano` ids 4 e 5 · `regiao` 5 · `instituicao_regiao` 1 |
+| Vazio | **todo** `ati_orc` e **todo** `ati_acomp` |
+
+> O `ati_orc` da NACAB (18 metas, 21 atividades, 1.361 linhas de orçamento) **foi apagado com
+> aval do usuário** — ele não vai no dump, e mantê-lo faria o banco divergir do que o Rodrigo
+> recebe. Volta a qualquer momento com `manage.py popular_nacab_orc_v2`, que lê as planilhas
+> oficiais de 31/07 e é idempotente. **Nada se perdeu de verdade.**
+
+Não são tocados: `auth_user`, grupos de permissão e o tema do admin — apagar isso derrubaria o
+login.
+
+### 7g · Smoke test
+
+- `manage.py check` limpo, `makemigrations --check` sem pendências
+- **155 de 156 telas do admin em 200** (78 models × changelist + add). A única falha é o
+  `admin.LogEntry` do Django, que **proíbe criação manual de propósito** — não é regressão
+- Portal com o login real `nacab`: dashboard, atividades e rh em 200
+- Soma de `orcamento_rubrica` × `valor_contratado`: Anexo I.1 fecha ao centavo; Remanescente tem
+  R$ 0,23 de diferença, que é **arredondamento pré-existente da planilha**, não desta rodada
+
+## 🎯 Próximos passos — entrega de ORC (atualizado 2026-08-12)
+
+**Mudança de prioridade (usuário, 2026-08-09)**: em vez de esperar as ATIs mandarem script de
+orçamento, **é a própria CAMF quem vai popular `ati_orc.meta` (e possivelmente `atividade`)**
+diretamente, usando os planos de trabalho oficiais como fonte — pra facilitar o trabalho das ATIs,
+não pra esperar delas.
+
+> 🔄 **ISTO MUDOU EM 13/08/2026 — leia antes de seguir.** A decisão P16 inverteu o combinado
+> abaixo: *"ele vai popular as tabelas de ati_orc e depois vai enviar sempre as tabelas de
+> ati_acomp"*. **A ATI passa a popular `ati_orc` também**, não só `ati_acomp`. O PDF enviado à
+> NACAB já comunica isso como a principal mudança de processo do ciclo. O texto abaixo descreve o
+> arranjo de 12/08 e fica por histórico — o que vale hoje é a Decisão 7.
+
+**⚠️ Correção importante sobre "testar as tabelas ORC" (usuário, 2026-08-12)**: a formulação
+anterior deste documento ("testar quando alguma ATI mandar um script real de ORC") estava errada.
+**Nenhuma ATI vai mandar script de `ati_orc`, nunca** — não é um processo que vai existir. O que
+de fato acontece:
+
+- A **CAMF** (usuário) popula `ati_orc` inteiro (`meta`, `atividade`, `orcamento_atividade`,
+  `orcamento_rubrica`, `rateio_planejado`, `funcionario`, `funcionario_custo`,
+  `planejamento_atividade`) a partir dos planos de trabalho oficiais.
+- As **ATIs** mandam script só das tabelas de `ati_acomp` (as 6 principais: `fornecedor`,
+  `funcionario_cargo`, `funcionario_pagamento`, `timesheet`, `lancamento`, além de `funcionario`
+  que é `ati_orc` mas populado pela ATI) — essas são as que "testamos" com script real de verdade
+  (Decisão 4).
+- **A relação entre as duas**: os scripts de `ati_acomp` que a ATI manda **dependem via FK** do
+  que a CAMF já populou em `ati_orc` — `timesheet.atividade_id` e `lancamento` só rodam sem erro
+  se a `atividade` referenciada já existir no banco. Ou seja, "testar as tabelas ORC" não significa
+  "receber um script de ORC" — significa **preencher ORC primeiro**, pra que os scripts reais de
+  `ati_acomp` (que são os que a ATI manda) tenham o que referenciar e rodem sem erro de FK. Isso
+  já foi validado uma vez com dado fictício (ver Decisão 4, exemplo de `timesheet`/`lancamento`
+  apontando pra atividade do `seed_demo`) — falta fazer com dado real de uma ATI.
+
+**Plano imediato (usuário, 2026-08-12) — reunião com o Rodrigo (NACAB) em 2026-08-12 — ✅ CONCLUÍDO**:
+
+1. ✅ **Login funcional pro NACAB, implementado e testado — telas próprias, não só o admin.**
+   App novo `portal/` (só views/templates, sem models — schema continua nos apps existentes,
+   mantém a decisão do `/grill-me` de não criar app novo pra tabela) com login real, dashboard,
+   página de atividades e página de orçamento por rubrica, usando o design system documentado em
+   `explicação/design_system_portal.md` (mesma paleta/componentes do protótipo `portal_ati_prototipo`,
+   agora como HTML/CSS servido de verdade pelo Django, com dado real do banco, não mockup em
+   memória do navegador). Rotas em `/portal/` (`login`, `dashboard`, `atividades`, `orcamento`).
+   Escopo por instituição usa a mesma regra do `InstituicaoScopedAdminMixin`
+   (`portal/views.py:instituicoes_do_usuario`). Testado de ponta a ponta: login certo/errado,
+   as 3 páginas com dado real da NACAB, confirmado que não vaza nada do Guaicuy, logout
+   funcionando, CSS servido corretamente pelo `runserver`.
+   O Django admin (item abaixo) continua a via de acesso completa/edição; o `portal/` é a
+   fachada visual só de consulta pra mostrar pro Rodrigo — pode virar a base da Fase 2 (telas de
+   upload) mais adiante.
+1b. ✅ **CRUD completo + upload CSV/SQL pras 6 tabelas que a ATI manda por script hoje**
+   (`fornecedor`, `funcionario`, `funcionario_cargo`, `funcionario_pagamento`, `timesheet`,
+   `lancamento`), implementado em 2026-08-12 dentro do app `portal/`. Arquitetura registry-driven
+   (`portal/tabelas.py` define cada tabela uma vez — model, campos do form, FKs restritas por
+   instituição, nome real da tabela pro SQL — e as views/templates são genéricas, não uma cópia
+   por tabela):
+   - **Tela de listar + criar/editar/excluir** (`portal/views.py:crud_list_view` etc.) — formulário
+     dinâmico (`portal/forms.py`) com os FKs (funcionário, atividade, conta bancária, fornecedor)
+     restritos às opções da própria instituição.
+   - **Upload de CSV ou do script SQL que a ATI já monta** (`portal/views.py:upload_view`),
+     passando pela mesma validação de qualquer jeito que o dado chegue.
+   - **Segurança do upload (`portal/seguranca.py` + `portal/importador.py`) — o texto enviado
+     NUNCA é executado como SQL contra o banco**, só tem os valores literais extraídos por um
+     parser conservador (rejeita tudo que não reconhece com confiança) e gravados via Django ORM
+     — elimina risco de injeção de SQL por definição, não por filtro. Camadas, nessa ordem: (1)
+     bloqueia o arquivo inteiro se aparecer DELETE/DROP/UPDATE/TRUNCATE/ALTER/CREATE/GRANT/etc.
+     em qualquer lugar do texto; (2) só aceita instrução do tipo INSERT (via `sqlparse`); (3) a
+     tabela do INSERT precisa bater com a da página; (4) toda FK (funcionário, atividade, conta
+     bancária, fornecedor) precisa existir E pertencer à instituição de quem está logado; (5)
+     `instituicao_id` explícito (quando a tabela tem esse campo) também precisa ser o do usuário
+     logado; (6) `id` explícito que já existe no banco é rejeitado (upload nunca sobrescreve); (7)
+     duplicidade de `unique_together` é checada contra o banco E dentro do próprio arquivo. Só
+     entra alguma coisa no banco se **todas** as linhas passarem em tudo — tudo ou nada, numa
+     transação.
+   - **Achado real durante o teste**: o Django, por padrão, **pula a validação de `unique_together`
+     quando um dos campos da combinação foi excluído do formulário** — é o caso de `instituicao`
+     aqui (setado automático, não aparece no form). Sem perceber isso, dois fornecedores com o
+     mesmo CNPJ estouravam `IntegrityError` cru do MySQL em vez de mensagem amigável — corrigido
+     com uma validação manual de `unique_together` em `portal/forms.py` (mesma correção também
+     evita o problema idêntico em `funcionario`, que tem a mesma estrutura).
+   - Testado de ponta a ponta como o Rodrigo (NACAB) veria: criar/editar/excluir fornecedor,
+     CNPJ duplicado rejeitado (form e upload), FK de outra instituição forçada via POST direto
+     (bypass do dropdown) rejeitada, SQL com DELETE embutido rejeitado sem gravar nada, upload de
+     tabela errada rejeitado, reenvio do mesmo script (ID já existente) rejeitado sem sobrescrever,
+     CSV com dado inválido rejeitado sem erro 500.
+2. ✅ **Controle de acesso por ATI aplicado no admin também (login funcional "de base"), implementado e testado.**
+   Descoberta: o desenho já existia desde 2026-08-07 (`usuario_instituicao` + grupos "CAMF"/"ATI"
+   + `InstituicaoScopedAdminMixin`, ver `system_design.md`) mas nunca tinha sido aplicado a
+   nenhuma tela — só precisava ligar. Aplicado em **todos os `ModelAdmin` de `ati_orc` e
+   `ati_acomp`** (não só as 8 tabelas de orçamento — o grupo "ATI" já tinha permissão em
+   `ati_acomp` inteiro, então escopar só `ati_orc` deixaria salário/lançamento financeiro de
+   outras ATIs visível pra um login "ATI", o problema de privacidade que a Josi levantou).
+   Usuário real criado: `nacab` (staff, grupo ATI, vinculado só à instituição NACAB via
+   `usuario_instituicao`) — credenciais com o usuário (fora deste documento). Testado com
+   `django.test.Client` simulando login: não enxerga `atividade`/`funcionario` de outra
+   instituição. Limitação conhecida e aceita: a sidebar de `list_filter` ainda lista nome de
+   plano de outras instituições (vazamento de metadado, não de dado — ver `system_design.md`).
+3. ✅ **`ati_orc` completo da NACAB populado**, a partir dos dois planos de trabalho oficiais
+   reais dela (`ATI Paraopeba Nacab_Plano_Anexo I.1_2025.pdf` + `_Remanescente Acordo_2025.pdf`).
+   Comando `python manage.py popular_nacab_orc` (idempotente, `ati_camf/management/commands/`).
+   Resultado: **2 planos** (Anexo I.1 — R$ 20.857.956,44 — e Remanescente Acordo — R$
+   6.563.412,34), **24 metas** (18 + 6, extraídas das seções "Metas/Entregas finais" de cada
+   documento), **33 atividades** (17 + 16, com `anexo`/`regiao`/categoria preenchidos),
+   **orçamento por rubrica** rateado nos 22 meses do ciclo (ago/2025-mai/2027), soma batendo com
+   o valor contratado de cada plano (a menos de R$0,01, diferença já existente no PDF original).
+   **Limitações documentadas na própria docstring do comando** (ler antes de mostrar em
+   produção): (a) vínculo atividade↔meta não confirmado — toda atividade está ligada a uma meta
+   "placeholder" (`codigo_local='PENDENTE'`) até validar com a NACAB, as metas reais existem mas
+   soltas; (b) `categoria_atividade`/`atividade_padrao` são aproximação por leitura de conteúdo,
+   não confirmados; (c) orçamento mensal é rateio uniforme do total (não é o cronograma real —
+   esse veio ilegível na extração do PDF); (d) `orcamento_atividade` (granular por atividade) não
+   populado, só `orcamento_rubrica` (nível do plano); (e) `funcionario`/`funcionario_custo`/
+   `rateio_planejado`/`planejamento_atividade` não populados (não tem dado de RH nomeado no plano
+   de trabalho). **Achado de schema pra discutir**: o eixo "Anexos I.3 e II" do plano
+   Remanescente não tem valor equivalente exato em `ANEXO_CHOICES` (só existe `anexo_i3`/
+   `anexo_i3_i4`, nada pra "Anexo II" isolado) — usei `anexo_i3_i4` como aproximação.
+   **Decisão tomada com o usuário**: `tipo_plano` do plano "Remanescente Acordo" = "Participação
+   Informada" (aproximação consciente — o plano cobre mais que só PI, mas o catálogo de 3
+   valores não tem opção melhor).
+
+### ✅ 3b. `ati_orc` da NACAB REPOPULADO das planilhas oficiais (2026-08-12, mesmo dia)
+
+**O item 3 acima está superado.** O usuário entregou, em `documentos-orcamento/NACAB/`, as
+**planilhas oficiais de 31/07/2026** — fonte muito melhor que os PDFs de 2025 usados antes.
+Decisão dele: *"versão vigente, substitui tudo"*. Novo comando:
+`python manage.py popular_nacab_orc_v2` (o antigo `popular_nacab_orc` fica como histórico).
+
+**O que as planilhas trouxeram que os PDFs não tinham:**
+- `202607_Planilha de atividades e metas do Anexo I.1.xlsx` — coluna `META` preenchida por
+  atividade. **É isto que resolve o placeholder**, de forma documental, sem dedução.
+- Códigos reais de atividade que a própria NACAB usa: `MA04`, `MR01`, `MF00`, `MG00` — não os
+  `1A`/`1R` que tínhamos inventado ao ler PDF.
+- Orçamento real mês a mês por rubrica (10 grupos, ~60 sub-rubricas) — não rateio uniforme.
+- Orçamento por atividade/mês (aba própria) — `orcamento_atividade` estava com 2 linhas.
+
+**Divergências encontradas (o dado antigo estava desatualizado, não errado):**
+
+| | Antes (PDF 2025) | Agora (planilha 31/07/2026) |
+|---|---|---|
+| Anexo I.1 | R$ 20.857.956,44 | **R$ 13.918.612,41** |
+| Remanescente | R$ 6.563.412,34 | **R$ 1.963.610,49** |
+| Período | ago/2025–mai/2027 (22 meses) | **mai/2026–mai/2027 (13 meses)** |
+| Atividades A.I.1 | 17 inventadas | **13 reais** |
+| Atividades Remanesc. | 16 inventadas | **8 reais** |
+| Metas | 19 + 7 | 12 + 6 |
+| `orcamento_rubrica` | 418 | **1.090** |
+| `orcamento_atividade` | 2 | **275** |
+| Atividades com meta `PENDENTE` | **33** | **0** |
+
+**Conferência**: a soma de `orcamento_rubrica` bate com o `valor_contratado` de cada plano ao
+centavo. `orcamento_atividade` diverge R$ 0,11 (Anexo I.1) e R$ 0,13 (Remanescente) — arredondamento
+da própria planilha, não erro de importação.
+
+**Achado técnico → virou Decisão 6 (corrigido)**: `atividade.descricao` era `unique=True`
+**global**, redundante com o `unique_together (plano, descricao)` que já existia. Como `MF00`/
+`MG00` aparecem nos dois planos da NACAB com o mesmo nome, a importação estourou
+`IntegrityError`. Corrigido — ver Decisão 6 abaixo.
+
+**Limitações que permanecem** (documentadas na docstring do comando):
+(a) `atividade_padrao`/`categoria_atividade`/`classificacao_atividade` continuam sendo
+aproximação — a planilha só diz "Atividade para realização da meta N". **Quem corrige é a própria
+NACAB ao receber o dump** (decisão do usuário: é exatamente por causa dessas confusões que o
+preenchimento fica com a ATI);
+(b) o plano Remanescente não tem planilha de metas equivalente — as 6 metas vêm do PDF e o
+vínculo `MR0N`→meta N é hipótese (a numeração casa), registrada na observação de cada atividade;
+(c) `funcionario`/`funcionario_custo`/`rateio_planejado` não populados — a planilha traz rateio
+**62%/8%/30%** (Anexo I.1 / Remanescente / Processo) mas por **cargo**, não por pessoa nomeada, e
+`rateio_planejado` exige FK de funcionário.
+
+Testado: dry-run antes de gravar, conferência de somas, smoke test do admin (5 telas, 200) e do
+portal com o login real `nacab` (3 telas, 200). Rodado **só no banco local** (`localhost:3307`,
+`monitoramento_ati_2025_2027`, confirmado por `SELECT DATABASE()` antes de executar).
+
+### 🔴 Demandas novas — validação com a NACAB (definidas com o usuário, 2026-08-12)
+
+**Prioridade máxima.** A NACAB valida o banco novo primeiro; só depois falamos com Guaicuy, IBGP e
+ADAI — não é paralelo. Detalhe e escopo completo no painel da raiz (`..\demandas.md`, Frente 1).
+
+> 🔀 **CONFLITO A RESOLVER (2026-08-12, fim do dia)** — o escopo do item 26 abaixo foi definido
+> de manhã como "schema + catálogos, **sem dado nenhum** da NACAB". Na reunião da tarde, o
+> **Rodrigo pediu o contrário**: quer o banco espelho **com o orçamento já preenchido**, pra ver
+> a estrutura funcionando com dado real dele. Palavras dele: *"a gente cria um banco idêntico...
+> a gente mantém ele sempre sincronizado, e aí é bom pra gente entender como é a estrutura."*
+> Também confirmou que a **NACAB usa MySQL** — o dump roda sem adaptação de sintaxe.
+> **Decidir antes de gerar.**
+
+- [ ] **26. Dump de schema + catálogos pra NACAB.** Um `.sql` com `CREATE DATABASE` no topo,
+      estrutura completa dos 4 apps e os **catálogos de `ati_camf` populados** (`rubrica_padrao`,
+      `cargo_padrao`, `cbo`, `classificacao_rh`, categorias, situações, tipos de evento,
+      `categoria_espaco_participativo`, `estados`, `bancos`, `competencias`). **Sem
+      `instituicao`, sem `regiao`, sem `plano`, e sem nenhum dado da NACAB** — o `ati_orc` que
+      populamos dela **não vai junto** (decisão explícita do usuário: já validou com o Rodrigo e
+      não precisa subir com esses dados). Gerar fora da pasta do repo (`*.sql` é gitignored) e
+      conferir que nada de `auth_user`/`usuario_instituicao`/dado pessoal vazou junto.
+- [ ] **28. Tratamento de lançamento de receita** — achado da reunião com a NACAB (2026-08-12,
+      síntese em `..\reuniões\reuniao_nacab_12_08_2026\resultado.md`). O banco só comporta
+      despesa; a NACAB precisa excluir receitas antes de mandar o script. Receita existe de
+      verdade: adiantamento de campo devolvido, empréstimo entre regiões, depósito de parcela de
+      repasse. **Consequência real**: divergência quase mensal entre o realizado do banco e o
+      apurado pela Ernst & Young. Encaminhamento: (a) verificar se `lancamento.indica_dispendio`
+      já cobre o caso antes de propor coisa nova; (b) se não, rubrica de devolução/reembolso —
+      Carlos achou viável, **mas quer validar com a Josi antes**.
+- [ ] **29. Combinados de processo com a NACAB** — reunião semanal fixa de 15-30 min (manhã, não
+      segunda; falta marcar o dia); reunião com o financeiro deles pro orçamento (Rodrigo
+      articula); formalizar envio por pasta do Drive em vez de e-mail (já existe uma
+      compartilhada — o Rodrigo levantou que e-mail é inseguro pra dado sensível).
+- [ ] **27. PDF explicativo pro Rodrigo (NACAB).** Três blocos: (a) **de-para banco antigo →
+      novo** — o que sumiu (booleanos de anexo, tabelas `*202301`), o que nasceu (`meta`,
+      `atividade.anexo`, `atividade.regiao`, `rateio_planejado`, `instituicao_regiao`,
+      `avaliacao_desempenho_ati`, `conta_bancaria.finalidade`, espaços participativos), o que
+      mudou de granularidade (semestre → mês); (b) **como montar o script SQL agora** — as 6
+      tabelas, ordem de envio, FKs que precisam existir antes, exemplo real de `INSERT`, passo a
+      passo de restauração do dump, e **a faixa de ID da NACAB: bloco 2, 2.000.001+** (pedido
+      explícito do usuário); (c) **meta ↔ atividade** — a regra "uma atividade, uma única meta",
+      por que a CAMF exige, e como ele confere. **Não incluir o `portal/`** — o Rodrigo não vai
+      usar por enquanto. Precisa explicar por que instituição/região/plano não vêm no dump (são
+      criados pela CAMF). Material reaproveitável: `explicação/orcamento.md`,
+      `reuniao/apresentacao.md`, e a página visual meta↔atividade do Guaicuy.
+
+Próximos passos (não urgentes pra reunião de amanhã):
+- Levar as limitações acima pro Rodrigo — em especial o vínculo atividade↔meta e a categorização
+  por aproximação — e corrigir com o que ele confirmar ao vivo.
+- Decidir se `anexo` precisa se propagar pra `orcamento_atividade`/`orcamento_rubrica` (ver
+  Decisão 5, "o que ainda não está resolvido").
+- Popular `ati_orc` das outras 3 ATIs (Guaicuy, IBGP, ADAI) do mesmo jeito, reaproveitando o
+  padrão do comando `popular_nacab_orc`.
+- Corrigir a falha de metadado no `list_filter` antes de dar login real pra mais gente (não é
+  urgente com só a NACAB usando).
+- Só depois disso tudo, considerar produção (item 25 do checklist — nunca sem confirmação
+  explícita).
 
 ## Fora de escopo por agora
 
@@ -709,3 +1145,68 @@ versão completa do Modelo de Avaliação R1/R2, fórmula de nota, etc.) continu
   **Decisão 5**, campo `atividade.eixo` implementado. Blocos de ID pra IBGP (6) e ADAI (8)
   decididos ao vivo com o Carlos, substituindo nossa sugestão anterior. Reunião de validação com
   uma ATI de verdade (Rodrigo, NACAB) marcada pra 2026-08-09 9h — próximo passo real.
+- 2026-08-09 — **Correções do usuário sobre a síntese da reunião com o Carlos**: campo renomeado
+  de `eixo` pra `anexo`; novo campo separado `atividade.regiao` criado (usuário rejeitou a sugestão
+  do Carlos de usar `plano` pra região); blocos de ID de IBGP/ADAI revistos com dado real da base
+  espelho local (query direta, não confiar de cabeça no Carlos) — NACAB confirmada como bloco único
+  (2), decisão final IBGP=bloco 1, ADAI=bloco 5 (Região 2 colidiria com o bloco real da NACAB).
+  Confirmado que quem vai popular `ati_orc.meta`/`atividade` é a própria CAMF, a partir dos planos
+  de trabalho oficiais — não é mais um processo de esperar script de ATI. Instrução explícita do
+  usuário: não iniciar a população de meta real nem commitar essas mudanças ainda.
+- 2026-08-12 — **Organização do workspace + repopulação da NACAB + Decisão 6.** (a) Criados
+  `CLAUDE.md` e `demandas.md` no nível da raiz (`..\`), painel das 4 frentes; os itens 1-23 do
+  checklist da Fase 1 foram arquivados em `HISTORICO_FASE1.md`. (b) Material da reunião de 13/08
+  com Poeri e Josi montado em `..\reuniões\13-08\` — inclui `catalogo.md`, documentação do
+  `ati_camf` que não existia. (c) **`ati_orc` da NACAB repopulado** a partir das planilhas
+  oficiais de 31/07/2026 (`documentos-orcamento/NACAB/`), substituindo o que tinha sido extraído
+  por aproximação dos PDFs de 2025 — decisão do usuário: "versão vigente, substitui tudo". As
+  planilhas trazem a coluna `META` preenchida, o que **zerou os 33 placeholders `PENDENTE`**.
+  Valores corrigidos (Anexo I.1 R$ 20,8mi → R$ 13,9mi; período 22 → 13 meses), `orcamento_rubrica`
+  418 → 1.090 linhas, `orcamento_atividade` 2 → 275, somas batendo ao centavo com o contratado.
+  Comando novo `popular_nacab_orc_v2` (o antigo fica como histórico). (d) **Decisão 6**: removido
+  o `unique=True` global de `atividade.descricao` (migration `ati_orc/0006`), que impedia duas
+  ATIs de terem atividades com o mesmo nome. (e) Confirmado com o usuário que **cada ATI presta
+  contas na taxonomia de rubrica dela** — a comparação entre ATIs é no total do plano, então o
+  desenho `nivel_1/2/3` + `rubrica_padrao` está correto como está e **não precisa de mudança
+  estrutural**; registrado em `system_design.md`.
+- 2026-08-12 (tarde) — **Reunião com a NACAB** (Rodrigo/TI + Sarah/BI, com o Carlos). Transcrição
+  e síntese em `..\reuniões\reuniao_nacab_12_08_2026\`. Primeira conversa técnica direta com quem
+  monta o script do lado da ATI. Resultados: (a) **o Rodrigo pediu o banco espelho antes de eu
+  propor** — e quer com o orçamento preenchido, o que conflita com o escopo do item 26 definido
+  de manhã (ver aviso acima do item); (b) **NACAB usa MySQL**, dump roda sem adaptação; (c)
+  portal aprovado **em parte** — CSV é "muito bom", mas cadastro item a item só serve pra
+  `funcionario` (admissões/demissões, poucas por mês); pra lançamento e timesheet "não vai ser
+  prático, os arquivos são muito grandes"; (d) **demanda nova**: lançamento de receita não tem
+  onde entrar (item 28); (e) reunião semanal fixa combinada (item 29); (f) as mudanças do
+  orçamento **não preocupam a NACAB** — "no orçamento é bem tranquilo, não teve muita mudança
+  não"; (g) eles vão regerar todos os scripts de maio pra cá de qualquer forma, porque estão
+  trocando de ERP — nosso banco novo não cria retrabalho extra, pega carona; (h) confirmado
+  início em **maio/2026 sem retroativo**, batendo com as planilhas oficiais usadas na carga.
+- 2026-08-13 — **Duas reuniões. O banco foi VALIDADO pelo Poeri e pela Josi** (manhã), com
+  pedidos de simplificação; e o **finalístico (João + Bárbara)** à tarde mudou o rumo do espaço
+  participativo. Registro completo em `..\reuniões\13-08\` (`resultado.md` com as respostas do
+  usuário item a item, `finalistico_ti.md` com a transcrição, `grill-me.md` com o que falta
+  decidir).
+
+  **Decidido (ainda NÃO implementado)**: excluir `atividade.anexo` (o Carlos estava na reunião e
+  não objetou, apesar de ter sido ele quem pediu na Decisão 5), excluir `categoria_atividade` (a
+  `meta` passa a dar essa granularidade) e excluir `atividade_padrao` (meta é o novo padrão —
+  exige recarregar a NACAB). `produto`/`indicador` ficam em **stand-by**, não escondidos: o
+  finalístico está redesenhando isso agora (a Bárbara: as metas atuais misturam
+  meta/produto/indicador conceitualmente, e a Carol está na "qualificação das metas").
+  `cbo` fica **e será populado**. `instituicao_regiao`, `instituicao_evento`, `plano_parcela` e
+  `evento` ficam como estão.
+
+  **Achados da planilha real do João** (`documentos-equipe/finalistico_espaco_participativo/`,
+  390 espaços da NACAB): (a) **1.263 participantes únicos já identificados** — o
+  `id_participantes` da Fase 3 já existe preenchido; (b) 🔴 **o vínculo espaço↔atividade está em
+  só 18% das linhas, e é texto livre, não ID** — a correlação finalístico↔financeiro que todos
+  querem ainda não é possível; (c) `comunidade` vem como **várias por espaço, com nº de pessoas
+  cada** — nossa FK única não comporta; (d) campos que não temos e estão bem preenchidos:
+  `encaminhamentos` (89%), `demandas` (91%), `origem_demanda` (100%), `equipe_executora` com
+  função+quantidade; (e) 43 de 390 espaços atravessam mais de um dia, então `dt_hora` sozinho não
+  basta.
+
+  **Bloqueante pro espaço participativo**: definir **quem sobe o dado** — a ATI direto (formato
+  cru, cada uma manda diferente) ou o João continua tratando em Python e sobe o consolidado. São
+  schemas diferentes. Ver `grill-me.md`, P6.

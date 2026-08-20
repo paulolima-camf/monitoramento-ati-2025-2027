@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/4.1/ref/settings/
 
 from pathlib import Path
 from dotenv import load_dotenv
+from django.core.exceptions import ImproperlyConfigured
 import os
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -26,12 +27,27 @@ load_dotenv(BASE_DIR / '.env')
 # Gerada nova pra esse projeto (2026-08-06) — a antiga era a mesma commitada em texto puro no
 # projeto de referência. Ainda em texto puro aqui por simplicidade agora, mover pra .env antes
 # de ir pra produção de verdade.
-SECRET_KEY = os.environ.get('SECRET_KEY', 'iao+^8yen0&v=ph11o@i8pb1a)$)(3i$+@sv8(1yiibt@17b=q')
+# Sem valor padrão de propósito: uma chave embutida no código vaza junto com o repositório.
+# Em desenvolvimento ela vem do `.env` (não versionado); em produção, da variável de ambiente.
+SECRET_KEY = os.environ.get('SECRET_KEY')
+if not SECRET_KEY:
+    raise ImproperlyConfigured(
+        'SECRET_KEY não definida. Copie o .env.example para .env e preencha, '
+        'ou defina a variável de ambiente no servidor.'
+    )
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get('DEBUG', 'True') == 'True'
+DEBUG = os.environ.get('DEBUG', 'False') == 'True'
 
-ALLOWED_HOSTS = ['*']
+# Em desenvolvimento aceita o local; em produção, só o que estiver em ALLOWED_HOSTS.
+ALLOWED_HOSTS = [h.strip() for h in os.environ.get('ALLOWED_HOSTS', '').split(',') if h.strip()]
+if DEBUG and not ALLOWED_HOSTS:
+    ALLOWED_HOSTS = ['localhost', '127.0.0.1']
+
+# O Django exige a origem completa (com esquema) para POST em HTTPS.
+CSRF_TRUSTED_ORIGINS = [
+    o.strip() for o in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()
+]
 
 # Application definition
 
@@ -54,6 +70,7 @@ INSTALLED_APPS = [
     'ati_orc',
     'ati_acomp',
     'camf',
+    'portal',
 ]
 # Nota: ati_exporta, relatorio e teste do projeto de referência (monitoramento-ati) não foram
 # portados pra cá — são views/relatórios sobre o schema antigo (granularidade semestral, sem os
@@ -89,6 +106,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'portal.context_processors.tabelas_portal',
             ],
         },
     },
@@ -104,7 +122,8 @@ DATABASES = {
         'ENGINE': 'django.db.backends.mysql',
         'NAME': os.environ.get('DB_NAME', 'monitoramento_ati_2025_2027'),
         'USER': os.environ.get('DB_USER', 'monitoramento_ati'),
-        'PASSWORD': os.environ.get('DB_PASSWORD', 'a%Sj38mH!'),
+        # Sem padrão: senha em código vaza no repositório. Vem do .env ou do ambiente.
+        'PASSWORD': os.environ.get('DB_PASSWORD', ''),
         'HOST': os.environ.get('DB_HOST', 'localhost'),
         'PORT': os.environ.get('DB_PORT', '3306'),
     }

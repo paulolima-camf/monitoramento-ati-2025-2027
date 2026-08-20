@@ -1,0 +1,14 @@
+{# Barra de abas das tabelas do grupo atual. Compartilhada pelas duas listagens (orçamento e RH)
+   para as duas não divergirem.
+
+   Cada aba tem duas linhas: o nome amigável em negrito e, embaixo, o nome real da tabela no banco.
+   As duas linhas são <div> de propósito — elemento de bloco quebra a linha por natureza, sem
+   depender de o CSS estar atualizado no navegador. #}
+<div class="tab-bar">
+  {% for t in tabelas_menu %}
+  <a class="tab-link {% if t.slug == tabela.slug %}active{% endif %}" href="{% url t.rota_lista t.slug %}">
+    <div class="tab-nome">{{ t.nome }}</div>
+    <div class="nome-sql">{{ t.tabela_sql }}</div>
+  </a>
+  {% endfor %}
+</div>

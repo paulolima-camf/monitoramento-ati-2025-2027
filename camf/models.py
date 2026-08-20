@@ -2,8 +2,12 @@ from ati_camf.models import *
 from ati_orc.models import atividade
 
 class comunidade(models.Model):
+    """Catálogo de comunidades da CAMF — reutilizável por qualquer domínio que precise apontar
+    pra uma comunidade (espaço participativo, detalhe de atividade, evento). Decisão P7 da reunião
+    de 13/08: manter UMA tabela de comunidade só, em vez de repetir o nome como texto livre em
+    cada tabela que precisa dela."""
     id = models.AutoField(primary_key=True)
-    plano = models.ForeignKey(plano, models.PROTECT, verbose_name='Plano')
+    plano = models.ForeignKey(plano, models.PROTECT, blank=True, null=True, verbose_name='Plano', db_comment='Passou a ser OPCIONAL em 2026-08-14 (decisão P7): comunidade é catálogo da CAMF, não pertence a um plano só — a mesma comunidade aparece no Anexo I.1 e na Participação Informada, e agora também nos espaços participativos. Continua preenchível pra quem quiser rastrear a origem do cadastro.')
     nome = models.CharField(max_length=100, verbose_name='Nome')
     indica_rural = models.BooleanField(default=0, db_default=0, verbose_name='Rural')
     latitude = models.DecimalField(blank=True, null=True, max_digits=12, decimal_places=10, verbose_name='Latitude')
@@ -16,11 +20,15 @@ class comunidade(models.Model):
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):
-        return f'{self.plano} - {self.nome}'
+        return f'{self.nome} ({self.municipio})'
     class Meta:
         managed, verbose_name, verbose_name_plural = True, 'Comunidade', 'Comunidades'
-        unique_together = (('plano', 'nome'),)
-        ordering = ['plano', 'nome']
+        # Chave única passou de (plano, nome) para (nome, municipio) em 2026-08-14: com `plano`
+        # opcional, (plano, nome) deixaria de proteger — no MySQL dois NULL são distintos entre si,
+        # então a mesma comunidade sem plano poderia ser cadastrada infinitas vezes. Município
+        # entra porque nomes de comunidade se repetem entre municípios ("Zona Rural", "Retiro").
+        unique_together = (('nome', 'municipio'),)
+        ordering = ['municipio', 'nome']
 
 class grupo_social(models.Model):
     id = models.AutoField(primary_key=True)
@@ -141,20 +149,10 @@ class evento_atividade(models.Model):
         unique_together = (('evento', 'atividade'),)
         ordering = ['evento', 'atividade']
 
-class evento_atividade_padrao(models.Model):
-    id = models.AutoField(primary_key=True)
-    evento = models.ForeignKey(evento, models.CASCADE, verbose_name='Evento')
-    atividade_padrao = models.ForeignKey(atividade_padrao, models.PROTECT, verbose_name='Atividade padrão')
-    local = models.TextField(blank=True, null=True, verbose_name='Local')
-    observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
-    dt_criacao = models.DateTimeField(auto_now_add=True)
-    dt_atualizacao = models.DateTimeField(auto_now=True)
-    def __str__(self):
-        return f'{self.evento} - {self.atividade_padrao}'
-    class Meta:
-        managed, verbose_name, verbose_name_plural = True, 'Eventos - Atividade padrão', 'Eventos - Atividades padrão'
-        unique_together = (('evento', 'atividade_padrao'),)
-        ordering = ['evento', 'atividade_padrao']
+# evento_atividade_padrao removido em 2026-08-14 (decisão P1, reunião 13/08): `atividade_padrao`
+# deixou de existir como catálogo — a `meta` passa a dar essa granularidade. O vínculo real do
+# evento com o que foi executado continua em `evento_atividade` (FK pra ati_orc.atividade), que
+# é mais específico. A tabela estava vazia no banco local.
 
 class evento_instituicao(models.Model):
     id = models.AutoField(primary_key=True)

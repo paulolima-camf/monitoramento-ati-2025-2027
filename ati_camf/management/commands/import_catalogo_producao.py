@@ -49,13 +49,8 @@ TABELAS = [
         "dt_criacao datetime(6) NOT NULL, dt_atualizacao datetime(6) NOT NULL, PRIMARY KEY (id))",
         'ati_camf_classificacao_rh',
     ),
-    (
-        'ati_camf_categoria_atividade',
-        "CREATE TABLE zzstage_categoria_atividade (id int(11) NOT NULL, classificacao varchar(10) NOT NULL, "
-        "nome varchar(100) NOT NULL, descricao longtext NOT NULL, dt_criacao datetime(6) NOT NULL, "
-        "dt_atualizacao datetime(6) NOT NULL, PRIMARY KEY (id))",
-        'ati_camf_categoria_atividade',
-    ),
+    # categoria_atividade e atividade_padrao saíram deste import em 2026-08-14 (decisões P1/P2 da
+    # reunião de 13/08) — as tabelas não existem mais no schema. Ver ati_camf/models.py.
     (
         'ati_camf_classificacao_atividade',
         "CREATE TABLE zzstage_classificacao_atividade (id int(11) NOT NULL, nome varchar(50) NOT NULL, "
@@ -67,12 +62,6 @@ TABELAS = [
         "CREATE TABLE zzstage_situacao_atividade (id int(11) NOT NULL, nome varchar(50) NOT NULL, "
         "dt_criacao datetime(6) NOT NULL, dt_atualizacao datetime(6) NOT NULL, PRIMARY KEY (id))",
         'ati_camf_situacao_atividade',
-    ),
-    (
-        'ati_camf_atividade_padrao',
-        "CREATE TABLE zzstage_atividade_padrao (id int(11) NOT NULL, nome varchar(350) NOT NULL, "
-        "dt_criacao datetime(6) NOT NULL, dt_atualizacao datetime(6) NOT NULL, PRIMARY KEY (id))",
-        'ati_camf_atividade_padrao',
     ),
     (
         'ati_camf_indicador_padrao',

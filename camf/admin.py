@@ -87,10 +87,6 @@ class EventoComunidade(admin.TabularInline):
     model = evento_comunidade
     extra = 0
     autocomplete_fields = ['comunidade']
-class EventoAtividadePadrao(admin.TabularInline):
-    model = evento_atividade_padrao
-    extra = 0
-    autocomplete_fields = ['atividade_padrao']
 class EventoAtividade(admin.TabularInline):
     model = evento_atividade
     extra = 0
@@ -111,7 +107,7 @@ class EventoAdmin(BaseAdmin):
     list_filter = [('dt_inicio', ProximosDias), ('indica_cancelado', BooleanFieldListFilter), ('indica_camf', BooleanFieldListFilter), ('instituicao_evento', RelatedDropdownFilter), ('evento_instituicao__instituicao_evento', RelatedDropdownFilter), ('funcionario_camf_evento__funcionario_camf', RelatedDropdownFilter), ('tipo_evento', RelatedDropdownFilter), ('classificacao_evento', RelatedDropdownFilter), ('evento_comunidade__comunidade', RelatedDropdownFilter)]
     list_display = ('inicio', 'fim', 'descricao', 'local', 'exportar_pdf', 'indica_camf', 'indica_cancelado', 'tipo_evento', 'classificacao_evento')
     autocomplete_fields = ['instituicao_evento', 'tipo_evento', 'classificacao_evento']
-    inlines = [EventoInstituicao, EventoDocumento, EventoComunidade, EventoFuncionario, EventoAtividadePadrao, EventoAtividade, EventoOcorrencia]
+    inlines = [EventoInstituicao, EventoDocumento, EventoComunidade, EventoFuncionario, EventoAtividade, EventoOcorrencia]
 
     def inicio(self, obj):
         dias = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
@@ -219,11 +215,6 @@ class EventoAtividadeAdmin(BaseAdmin):
     list_filter = [('atividade__plano', RelatedDropdownFilter)]
     autocomplete_fields = ['evento', 'atividade']
 admin.site.register(evento_atividade, EventoAtividadeAdmin)
-
-class EventoAtividadePadraoAdmin(BaseAdmin):
-    list_display = ('evento', 'atividade_padrao')
-    autocomplete_fields = ['evento', 'atividade_padrao']
-admin.site.register(evento_atividade_padrao, EventoAtividadePadraoAdmin)
 
 class EventoComunidadeAdmin(BaseAdmin):
     list_display = ('evento', 'comunidade', 'num_pessoas')

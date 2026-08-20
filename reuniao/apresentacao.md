@@ -38,7 +38,7 @@ alterado.
 |---|---|
 | Tipo de plano (Anexo I.1, I.2...) representado por 4 colunas booleanas separadas | Um campo único e claro: `tipo_plano` (Anexo I.1 / Participação Informada / Processo) |
 | Vínculo ATI↔Região fixo, sem histórico | Tabela própria com data de início/fim — permite trocar ATI de região sem perder histórico (o que já aconteceu: IBGP e DAI entraram no lugar da AEDAS) |
-| Atividade podia estar ligada a mais de uma meta, dificultando calcular custo por meta | Toda atividade pertence a uma única meta — exigência que a própria CAMF já tinha pedido |
+**| Atividade podia estar ligada a mais de uma meta, dificultando calcular custo por meta | Toda atividade pertence a uma única meta — exigência que a própria CAMF já tinha pedido |**
 | Orçamento por rubrica em blocos de 6 meses (semestre) | Orçamento mês a mês — bate com a forma como a auditoria (Ernst & Young) confere os gastos |
 | Rateio de RH entre os dois planos não existia como dado — só existia "na cabeça" de cada ATI | Tabela própria (`rateio_planejado`) registrando o percentual combinado por funcionário |
 | Conta bancária sem distinção de finalidade | Campo `finalidade` (Operacional / Fundo de Reserva / Reserva Trabalhista) |

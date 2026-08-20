@@ -4,11 +4,26 @@ __pycache__/
 .env
 *.sql
 *.sql.gz
+# Exceção: o MODELO do exemplo de envio não tem dado real — só placeholders <ENTRE_CHEVRONS> e
+# valores inventados. O comando `gerar_exemplo_orc_ati` depende dele, então ele precisa ser
+# versionado, senão o comando quebra em qualquer clone novo do repo.
+!exemplo_envio/exemplo_orc_modelo.sql
+# Scripts de ajuste de ESTRUTURA enviados às ATIs (ALTER TABLE). Não têm dado pessoal — são o
+# registro de como cada mudança de schema foi propagada para quem já tinha restaurado um dump.
+!exemplo_envio/ajuste_*.sql
 *.zip
 venv/
 documentos-equipe/
-static/
-arquivos/
+# APENAS a pasta de collectstatic na raiz (STATIC_ROOT). Sem a barra inicial, `static/` casava em
+# qualquer nível e engolia `portal/static/` — o CSS e o JS do portal ficaram fora do repositório
+# até 19/08/2026 por causa disto. Mesma armadilha vale para `arquivos/` (MEDIA_ROOT).
+/static/
+/arquivos/
 *:Zone.Identifier
 .vscode/
 *.log
+
+# graphify: o grafo e o relatório são os artefatos úteis (ver CLAUDE.md da raiz).
+# O cache e os JSON intermediários são reproduzíveis — 75 arquivos de ruído no diff.
+graphify-out/cache/
+graphify-out/.graphify_*.json

@@ -1,0 +1,115 @@
+# Monitoramento ATI — ciclo 2025-2027
+
+Sistema da **CAMF** (Câmara de acompanhamento) para acompanhar as **ATIs** — Assessorias Técnicas
+Independentes que executam planos de trabalho financiados pelo acordo de reparação de Brumadinho.
+
+Cada ATI tem planos de trabalho que se desdobram em metas, atividades, orçamento mês a mês, folha
+de pagamento e lançamentos financeiros. O sistema é onde isso é registrado e conferido.
+
+> **Django 5.1 · MySQL 8 · Python 3.12**
+
+---
+
+## O que tem aqui
+
+| App | Papel |
+|---|---|
+| `ati_camf` | Catálogos e cadastros base mantidos pela CAMF — rubricas, cargos, CBO, instituições, regiões, planos |
+| `ati_orc` | **O planejado** — metas, atividades e o orçamento mês a mês |
+| `ati_acomp` | **O executado** — RH, folha, lançamentos, timesheet, espaços participativos |
+| `camf` | O que a CAMF registra ao acompanhar (eventos, avaliação de desempenho, monitoramento de metas) |
+| `portal` | Telas para as ATIs preencherem os próprios dados. Sem models — só views e templates |
+
+O `portal` cobre **13 tabelas**, divididas por assunto: Orçamento (4), Acompanhamento (2) e RH (7).
+Ele aceita preenchimento manual, **grade tipo planilha** (com colar direto do Excel) e envio em
+lote por `.xlsx`, CSV ou script SQL. O texto enviado **nunca** é executado como SQL — é parseado e
+validado antes de virar objeto.
+
+---
+
+## Rodando localmente
+
+Precisa de Python 3.12 e um MySQL 8 acessível.
+
+```bash
+python -m venv venv
+venv/Scripts/activate          # Windows;  source venv/bin/activate no Linux/macOS
+pip install -r requirements.txt
+
+cp .env.example .env           # preencha SECRET_KEY, DB_PASSWORD e a porta do seu MySQL
+python manage.py migrate
+python manage.py createsuperuser
+python manage.py runserver
+```
+
+O admin fica em `/admin/` e o portal das ATIs em `/portal/`.
+
+> Nenhum segredo tem valor padrão no código. Se o `.env` estiver faltando, o Django avisa qual
+> variável não foi definida em vez de subir com uma chave embutida.
+
+### Catálogos e dados de exemplo
+
+```bash
+python manage.py seed_grupos_permissoes            # grupos e permissões (CAMF / ATI)
+python manage.py seed_espaco_participativo_catalogo
+python manage.py cadastrar_atis_2025_2027          # as 4 ATIs e os planos do ciclo (idempotente)
+python manage.py seed_demo                         # dados fictícios, só para desenvolvimento
+```
+
+---
+
+## Comandos de gestão
+
+Os que existem para produzir o que é enviado às ATIs:
+
+| Comando | O que faz |
+|---|---|
+| `gerar_dump_ati --ati NOME --saida PASTA` | Dump com a estrutura completa, os catálogos e o cadastro base **só daquela ATI** |
+| `gerar_pdf_ati` / `gerar_docx_ati` | A documentação que acompanha o dump — mesma fonte, dois formatos |
+| `gerar_exemplo_orc_ati --ati NOME` | O `exemplo_orc.sql` daquela ATI, com o bloco de ID e os ids de plano dela |
+| `cadastrar_atis_2025_2027` | Cadastra as 4 ATIs e os 6 planos do ciclo (tem `--dry-run`) |
+| `popular_nacab_orc_v2` | Recarrega o `ati_orc` da NACAB a partir das planilhas oficiais |
+| `importar_espaco_participativo` | Importa a planilha de espaços participativos |
+
+Os dumps gerados **nunca contêm dado de outra ATI** — o isolamento é auditado a cada geração.
+
+### Segurança do arquivo enviado
+
+O dump não tem `DROP DATABASE` nem `DROP TABLE`. Tudo é "crie se não existir"
+(`CREATE TABLE IF NOT EXISTS`, `INSERT IGNORE`), então rodá-lo duas vezes, ou por cima de um banco
+em que a ATI já trabalhou, não apaga nada. O `gerar_dump_ati` **falha** se algum `DROP` escapar
+para o arquivo.
+
+---
+
+## Convenções que não são óbvias
+
+Estão detalhadas em [`system_design.md`](system_design.md). As que mais pegam:
+
+- **Bloco de milhão por ATI.** Cada ATI tem uma faixa de IDs reservada — ADAI 1, NACAB 2,
+  Guaicuy 4, IBGP 5 — usada em todas as tabelas que ela popula por script. Nunca deixe dado de
+  ATI cair em auto-increment.
+- **`orcamento_rubrica` e `orcamento_atividade` descrevem o mesmo dinheiro**, por eixos
+  diferentes. Não se somam: se conferem.
+- **Uma atividade pertence a uma única meta.** É o que torna possível somar custo por meta.
+- **Nomes de model em minúsculo** (`class meta`, `class atividade`) — herdado do schema anterior,
+  mantido de propósito para o de-para continuar legível.
+- **`PROTECT` é o padrão** em `on_delete`.
+
+## Documentação
+
+| Arquivo | Para quê |
+|---|---|
+| [`CLAUDE.md`](CLAUDE.md) | Contexto do projeto e estado atual |
+| [`demandas.md`](demandas.md) | Escopo, fases e o log de decisões |
+| [`system_design.md`](system_design.md) | Convenções técnicas e achados de modelagem |
+| [`explicação/`](explicação/) | O que cada domínio significa no negócio |
+| [`reuniao/`](reuniao/) | Transcrições e sínteses das reuniões |
+
+---
+
+## Licença e dados
+
+Repositório **privado**. O banco contém dado pessoal de pessoas atingidas (CPF, salário) — sujeito
+à LGPD. Por isso `*.sql` é ignorado pelo Git em todos os níveis, com exceção dos modelos de envio
+em `exemplo_envio/`, que só têm placeholders.

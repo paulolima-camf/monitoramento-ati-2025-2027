@@ -81,7 +81,7 @@ novo se mais catálogos precisarem do mesmo tratamento.
 
 | Tabela | Diferença encontrada | Impacto num script real |
 |---|---|---|
-| `atividade` | Removidos os 4 booleanos `indica_anexo_i1/i2/i3_i4/ii` e `indica_organizacao_social`/`indica_reconhecimento` (cruft, já documentado). **Adicionado `meta_id`** (obrigatório) **e `eixo`** (opcional, novo em 2026-08-08). | ✅ Resolvido — meta vem do plano de trabalho, não é a ATI quem cria (ver reunião com Carlos). `eixo` cobre o caso de Participação Informada referenciar anexo específico (1.2/1.3/1.3+1.4), achado na mesma reunião. |
+| `atividade` | Removidos os 4 booleanos `indica_anexo_i1/i2/i3_i4/ii` e `indica_organizacao_social`/`indica_reconhecimento` (cruft, já documentado). **Adicionado `meta_id`** (obrigatório), **`anexo`** (opcional, novo em 2026-08-08, renomeado de `eixo` em 2026-08-09) **e `regiao`** (opcional, novo em 2026-08-09). | ✅ Resolvido — meta vem do plano de trabalho, é a CAMF quem popula (não é a ATI quem cria, ver reunião com Carlos). `anexo` cobre o caso de Participação Informada referenciar anexo específico (1.2/1.3/1.3+1.4), catálogo confirmado correto. `regiao` é campo separado de `plano` (usuário rejeitou a sugestão do Carlos de usar `plano` pra região). |
 | `orcamento_atividade` | Campo `semestre` virou `mes` (decisão consciente, orçamento mensal). | ✅ Resolvido — Carlos confirmou que o orçamento das ATIs já é mensal internamente, não é mudança de processo, só de formato do script. |
 | `orcamento_rubrica` | Mesma mudança `semestre`→`mes`. | Mesmo — resolvido. |
 | `indicador` | Campo se chama `meta_valor` aqui, `meta` em produção. | ✅ **Confirmado proposital** (reunião de 2026-08-08) — nome escolhido pra não colidir conceitualmente com a nova tabela `meta`. Não é bug, não será revertido. |
@@ -107,24 +107,42 @@ novo se mais catálogos precisarem do mesmo tratamento.
 ### `atividade`
 A tabela central deste domínio. Cada atividade pertence a **um único plano** e a **uma única
 meta** (regra da Josi, 2026-08-06 — antes uma atividade podia estar em mais de uma meta, o que
-impedia calcular custo por meta). Campos principais: `plano`, `meta`, `eixo` (opcional, ver
-abaixo), `codigo`, `dt_inicio`, `dt_fim`, `descricao` (única por plano), `descricao_metodologica`,
-`atividade_padrao` (catálogo), `situacao_atividade`, `categoria_atividade`,
-`classificacao_atividade`, três flags (`indica_ausencia_produto`, `indica_ausencia_indicador`,
-`indica_gestao`), `observacao`.
+impedia calcular custo por meta). Campos principais: `plano`, `meta`, `regiao` (opcional, ver
+abaixo), `codigo`, `dt_inicio`, `dt_fim`, `descricao` (única por plano),
+`descricao_metodologica`, `situacao_atividade`, `classificacao_atividade`, três flags
+(`indica_ausencia_produto`, `indica_ausencia_indicador`, `indica_gestao`), `observacao`.
 
 Nota de schema: os 4 booleanos `indica_anexo_i1/i2/i3_i4/ii` do banco antigo **foram cortados de
 propósito** — João confirmou que foi erro de modelagem do Max (ver "Crítica ao schema herdado"
 no `CLAUDE.md`). O tipo de plano já vem de `atividade.plano.tipo_plano`.
 
-**`eixo` — campo novo, adicionado em 2026-08-08.** `plano.tipo_plano` (3 valores) não é granular o
-suficiente: o Carlos explicou, numa sessão prática com ele, que atividades de **Participação
-Informada** frequentemente referenciam um **anexo específico** (1.2, 1.3, 1.3+1.4), e a CAMF faz
-**análise trimestral de orçamento por anexo** — inclusive dentro de Participação Informada. Campo
-único (não voltamos a 4 booleanos — isso continua sendo erro de modelagem), com os 7 valores da
-Nota Técnica 001/2024 (Anexo I.1, I.2, I.3, I.3 e I.4, Gestão, Participação Informada, PCT),
-**opcional** (atividades de Anexo I.1 normalmente não precisam preencher, já que o plano inteiro
-já é esse anexo). Ver `demandas.md` pro detalhe completo da decisão e a transcrição da conversa.
+> ⚠️ **Três campos saíram em 2026-08-14** (decisões P1/P2/P3 da reunião de 13/08):
+> `atividade_padrao`, `categoria_atividade` e `anexo`. **A `meta` passa a ser a única
+> classificação da atividade** — cada atividade pertence a uma meta só, e a meta já é numerada
+> dentro do plano da ATI. Ver `demandas.md`, Decisão 7a.
+
+<details><summary><b><code>anexo</code></b> — existiu entre 08/08 e 14/08/2026 (histórico)</summary>
+
+Adicionado em 2026-08-08 (renomeado de `eixo` em 09/08) porque `plano.tipo_plano` (3 valores) não
+parecia granular o suficiente: o Carlos explicou, numa sessão prática, que atividades de
+**Participação Informada** frequentemente referenciam um **anexo específico** (1.2, 1.3, 1.3+1.4),
+e que a CAMF faz análise trimestral de orçamento por anexo. Eram os 7 valores da Nota Técnica
+001/2024.
+
+**Removido em 14/08** por decisão da reunião de 13/08 — o Carlos estava presente e não objetou à
+saída do campo que ele mesmo pediu. A análise por anexo passa a sair de plano + meta. **Se essa
+análise voltar a ser necessária dentro de Participação Informada, reabrir com ele antes de
+recriar a coluna.**
+
+</details>
+
+**`regiao` — campo novo, adicionado em 2026-08-09.** Na mesma reunião o Carlos sugeriu que `plano`
+deveria representar a região da atividade. O usuário **rejeitou** essa sugestão — `plano` continua
+representando só `tipo_plano`, sem mudar de significado. Em vez disso, criamos um campo **separado**
+`regiao` (FK pra `ati_camf.regiao`, já existente), opcional, direto em `atividade` — dá acesso à
+região (R1-R5) sem depender da cadeia indireta `atividade → plano → instituição →
+instituicao_regiao` (que tem vigência por data). **`regiao` continua existindo** (só o `anexo` saiu
+em 14/08): é um eixo de classificação independente do plano e da meta.
 
 ### `meta`
 Versão mínima da Fase 1 — só `plano` + `codigo_local` (numeração conforme o próprio plano da
@@ -133,9 +151,10 @@ critério de qualidade — isso tudo é `monitoramento.md` (Fase 4). **Confirmad
 2026-08-08)**: as metas não são criadas pela ATI — vêm prontas do plano de trabalho oficial, a ATI
 só aloca atividades a metas já existentes. `codigo_local` único **por plano** (não global) está
 certo: o próprio Carlos confirmou que a "meta 7" de uma ATI não é necessariamente a mesma "meta 7"
-de outra. Pendência real: `meta` precisa estar populada (pela CAMF, a partir do plano de trabalho)
-**antes** da ATI escrever o script de `atividade` que a referencia — falta confirmar o processo
-exato de quando isso acontece.
+de outra. **Confirmado quem popula (usuário, 2026-08-09)**: é a própria CAMF quem cadastra `meta`
+diretamente a partir dos planos de trabalho oficiais — não é algo que se espera receber por script
+de ATI. Documentos das 4 ATIs já localizados (ver `resultado_reuniao_carlos.md`), população real
+ainda não iniciada.
 
 ### `orcamento_atividade`
 Orçamento de uma atividade específica, por rubrica, **mês a mês** (`ano` + `mes` — migrado de
@@ -148,6 +167,29 @@ Orçamento agregado por **plano** inteiro (não por atividade), com hierarquia d
 níveis (`nivel_1`, `nivel_2`, `nivel_3` — só o nível 3 é obrigatório) + `valor` +
 `valor_nao_alocado_atividades` (parte do orçamento que ainda não foi distribuída em nenhuma
 atividade específica). Único por `(plano, ano, mes, nivel_3)`.
+
+> ⚠️ **As duas tabelas acima descrevem o MESMO dinheiro** (confirmado com dado real da NACAB em
+> 2026-08-12: cada uma soma os mesmos R$ 13,9 mi do Anexo I.1). São eixos diferentes do mesmo
+> orçamento — `orcamento_rubrica` por tipo de despesa, `orcamento_atividade` por atividade.
+> **Qualquer relatório que agregue as duas conta o orçamento em dobro.**
+
+#### Onde vive a rubrica real da ATI — e por que "Outros" concentra tanto
+
+Ponto que gera dúvida ao olhar o banco pela primeira vez. Cada ATI usa **sua própria taxonomia**
+de rubricas — a NACAB tem ~53 sub-rubricas ("2.10 Locação e condomínio dos escritórios",
+"6.1 Combustível") — enquanto `rubrica_padrao` (catálogo da CAMF) tem 23 entradas mais grossas.
+Os três níveis existem exatamente para acomodar isso:
+
+| Campo | Papel |
+|---|---|
+| `nivel_1`/`nivel_2`/`nivel_3` | A taxonomia **da ATI**, fiel ao que ela mandou — é onde a prestação de contas dela acontece |
+| `rubrica_padrao` | Classificação grossa **da CAMF**, só para o rollup |
+
+Consequência esperada, **não é defeito**: a distribuição por `rubrica_padrao` fica concentrada
+(na NACAB, 465 das 1.090 linhas caem em "Serviços Terceirizados"). Confirmado com o usuário em
+2026-08-12: **a comparação entre ATIs é no total do plano, não por rubrica fina**. Se um dia a
+CAMF quiser comparar rubrica entre ATIs, aí sim vira mudança estrutural (tabela de sub-rubrica
+com de-para) — hoje não é o caso.
 
 ### `indicador` / `indicador_atividade`
 `indicador`: `nome` (único), `classificacao_indicador` (0=processo, 1=resultado), `meta_valor`
@@ -202,12 +244,12 @@ componentes de folha (salário base, gratificações, INSS, FGTS, benefícios, e
 
 | Tabela | Pra que serve |
 |---|---|
-| `atividade_padrao` | Lista fixa de nomes de atividade "padrão" que a CAMF reconhece |
-| `categoria_atividade` | Classificação macro da atividade orçamentária (ex.: Planejamento e coordenação estratégica, Prestação de contas) — **não confundir** com `categoria_espaco_participativo` (`espacocolaborativo.md`), que é outro conceito |
+| ~~`atividade_padrao`~~ | **Removido em 2026-08-14** (P1) — catálogo de "atividade tipo" que nunca se firmou; as ATIs sempre descreveram a atividade com o texto delas. A `meta` é o novo padrão |
+| ~~`categoria_atividade`~~ | **Removido em 2026-08-14** (P2) — a `meta` passa a dar essa granularidade. Não confundir com `categoria_espaco_participativo` (`espacoparticipativo.md`), que **continua existindo** e é de outro domínio |
 | `classificacao_atividade` | Fim / Apoio / Gestão |
 | `situacao_atividade` | Situação corrente da atividade (catálogo aberto) |
 | `rubrica_padrao` | Catálogo oficial de rubricas orçamentárias — inclui 2 rubricas novas do ciclo 2025-2027 que precisam ser cadastradas manualmente ("Serviços Terceirizados", "Despesas Intercorrentes") |
-| `indicador_padrao` / `produto_padrao` | Catálogos padrão — `produto_padrao` **sem** os 4 booleanos de anexo do schema herdado (cortados de propósito) |
+| `indicador_padrao` / `produto_padrao` | Catálogos padrão — `produto_padrao` **sem** os 4 booleanos de anexo do schema herdado (cortados de propósito). **Mantidos em 14/08** (P5): o usuário vai popular `produto_padrao` à mão. **"Produto" = entrega de relatório ou compromisso firmado, não objeto físico** |
 | `cargo_padrao` / `cbo` / `classificacao_rh` | Catálogos de RH usados em `funcionario_custo` |
 | `plano_parcela` | Cronograma de repasse (6 parcelas trimestrais: 30/15/15/15/15/10%) — portado sem mudança do schema herdado, parece flexível o bastante |
 
