@@ -35,6 +35,9 @@ Uso:
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
+from ati_camf.management.commands._guarda_producao import (
+    argumento_forcar, exigir_ambiente_de_desenvolvimento,
+)
 
 # Tabelas esvaziadas por completo, na ordem de dependência (filhas primeiro).
 # São todas as de ati_orc e ati_acomp, mais o que o `camf` guarda de acompanhamento.
@@ -133,11 +136,13 @@ class Command(BaseCommand):
     help = "Deixa o banco local idêntico ao conteúdo do dump da NACAB."
 
     def add_arguments(self, parser):
+        argumento_forcar(parser)
         parser.add_argument("--ati", default="NACAB", help="ATI de destino do dump")
         parser.add_argument("--confirmar", action="store_true",
                             help="Executa de verdade. Sem isso, só mostra o que faria.")
 
     def handle(self, *args, **opts):
+        exigir_ambiente_de_desenvolvimento(self, opts, 'apaga tudo que não estiver no dump da ATI escolhida')
         db = settings.DATABASES["default"]
         if db["HOST"] not in ("localhost", "127.0.0.1", ""):
             raise CommandError(f"Recusando: host '{db['HOST']}' não é local.")

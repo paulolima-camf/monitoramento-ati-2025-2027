@@ -26,6 +26,9 @@ Uso:
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from ati_camf.management.commands._guarda_producao import (
+    argumento_forcar, exigir_ambiente_de_desenvolvimento,
+)
 
 from ati_camf.models import instituicao, plano, plano_parcela
 from camf.models import comunidade
@@ -53,10 +56,12 @@ class Command(BaseCommand):
     help = "Apaga o dado de demonstração do Guaicuy, deixando só os 2 planos reais da NACAB."
 
     def add_arguments(self, parser):
+        argumento_forcar(parser)
         parser.add_argument("--dry-run", action="store_true", help="Só conta, não apaga")
 
     @transaction.atomic
     def handle(self, *args, **opts):
+        exigir_ambiente_de_desenvolvimento(self, opts, 'apaga as linhas criadas pelo seed_demo')
         gyc = instituicao.objects.filter(nome__icontains="guaicuy").first()
         if gyc is None:
             raise CommandError("Instituição Guaicuy não encontrada.")

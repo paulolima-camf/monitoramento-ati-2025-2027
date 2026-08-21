@@ -48,6 +48,9 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from ati_camf.management.commands._guarda_producao import (
+    argumento_forcar, exigir_ambiente_de_desenvolvimento,
+)
 
 from ati_camf.models import (
     instituicao, plano, regiao, rubrica_padrao,
@@ -132,10 +135,12 @@ class Command(BaseCommand):
     help = "Popula ati_orc da NACAB a partir das planilhas oficiais de 31/07/2026 (substitui popular_nacab_orc)."
 
     def add_arguments(self, parser):
+        argumento_forcar(parser)
         parser.add_argument("--dry-run", action="store_true",
                             help="Mostra o que faria, sem gravar nada.")
 
     def handle(self, *args, **opts):
+        exigir_ambiente_de_desenvolvimento(self, opts, 'recarrega o ati_orc da NACAB, apagando o que já existe')
         try:
             import openpyxl  # noqa
         except ImportError:
