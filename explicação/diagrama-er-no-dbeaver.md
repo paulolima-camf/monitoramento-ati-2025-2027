@@ -124,13 +124,23 @@ remarcar as 24 tabelas.
 
 ---
 
-## Quando usar cada versão
+## Três formas, e quando usar cada uma
 
-| | DBeaver | `manage.py gerar_diagrama_er` |
-|---|---|---|
-| **Formato** | imagem (SVG/PNG) | texto Mermaid, dentro de um `.md` |
-| **Vantagem** | layout arrastável, bonito para anexar | é sempre o schema de hoje; vai para o git com diff legível |
-| **Fraqueza** | a imagem envelhece — schema muda, ninguém reexporta | layout automático, não se arrasta caixa |
+| | DBeaver | `gerar_diagrama_er` | `gerar_diagrama_drawio` |
+|---|---|---|---|
+| **Sai como** | imagem (SVG/PNG) | Mermaid num `.md` | arquivo `.drawio` |
+| **Layout** | automático, por proximidade de FK | automático | **calculado por assunto** |
+| **Arrasta caixa?** | sim | não | **sim, no app.diagrams.net** |
+| **Envelhece?** | sim — schema muda, ninguém reexporta | não, sai dos models | não, sai dos models |
 
-Os dois se complementam: a imagem para anexar ao e-mail, o Mermaid para ser a fonte que não
-desatualiza.
+**Para enviar a uma ATI, use o `.drawio`.** É o único que junta as duas coisas: o layout é
+calculado aqui, agrupado pelo caminho que o dado percorre (o planejado, as pessoas, o dinheiro),
+e ainda assim dá para arrastar e exportar no <https://app.diagrams.net> — gratuito e sem conta.
+
+    python manage.py gerar_diagrama_drawio --saida "c:\...\dumps\NACAB"
+
+Depois: abra o app.diagrams.net, *Open Existing Diagram*, escolha o arquivo. Exporte em
+*File > Export as > PNG/SVG/PDF*.
+
+O DBeaver continua útil para inspecionar o banco de verdade — inclusive tabela por tabela, com a
+aba *Diagrama* de cada uma.
