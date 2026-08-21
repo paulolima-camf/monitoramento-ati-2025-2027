@@ -139,6 +139,18 @@ e ainda assim dá para arrastar e exportar no <https://app.diagrams.net> — gra
 
     python manage.py gerar_diagrama_drawio --saida "c:\...\dumps\NACAB"
 
+O comando tem **dois modos**:
+
+| | `--modo resumo` (padrão) | `--modo colunas` |
+|---|---|---|
+| **O que mostra** | uma caixa por tabela, com o que ela é | **toda coluna**: tipo, PK/FK, para onde a FK aponta e se é obrigatória |
+| **Tamanho** | ~1.100px, cabe numa folha | ~1.830px, 197 colunas em 13 tabelas |
+| **Para quem** | explicar o sistema a quem chega | quem está escrevendo o script de carga |
+
+No modo `colunas`, cada FK diz o destino na própria linha. Verde é FK para outra tabela do
+desenho; cinza é FK para catálogo da CAMF, que já vem preenchido no dump — nesses a linha não é
+puxada, porque cruzaria o desenho inteiro sem informar mais do que o texto já diz.
+
 Depois: abra o app.diagrams.net, *Open Existing Diagram*, escolha o arquivo. Exporte em
 *File > Export as > PNG/SVG/PDF*.
 
