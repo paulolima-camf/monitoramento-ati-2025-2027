@@ -1,0 +1,116 @@
+# Como tirar o diagrama ER pelo DBeaver
+
+> Passo a passo para gerar o diagrama do banco e exportar a imagem. Complementa o
+> `manage.py gerar_diagrama_er`, que produz a versão em Mermaid a partir dos models.
+>
+> Os menus variam um pouco entre versões do DBeaver — os nomes abaixo são os da 24.x. Se algum
+> item estiver com outro rótulo, procure pela palavra-chave (`ER Diagram`, `Export`).
+
+---
+
+## Antes: a conexão precisa estar funcionando
+
+Se der **"Public Key Retrieval is not allowed"**, é o MySQL 8 com `caching_sha2_password`. O
+servidor guarda um cache de autenticação; quando ele é limpo — o que acontece toda vez que a senha
+do usuário muda —, o driver JDBC precisa buscar a chave pública do servidor, e recusa fazer isso
+por padrão em conexão sem SSL.
+
+Na conexão, *Editar conexão*:
+
+- **aba Main** → conferir a senha;
+- **aba Driver properties** → `allowPublicKeyRetrieval` = `true`; se houver `useSSL`, deixar `false`.
+
+É seguro aqui porque o banco é `localhost` — a conexão não sai da máquina. Num banco remoto, o
+certo seria habilitar SSL em vez disso.
+
+---
+
+## Caminho 1 — o banco inteiro, em 3 cliques
+
+Serve para olhar, não para enviar.
+
+1. No **Database Navigator**, expanda a conexão até o banco `monitoramento_ati_2025_2027`.
+2. **Duplo clique no nome do banco** — clique simples só seleciona; é o duplo que abre o editor.
+3. No editor, escolha a aba **ER Diagram** (em algumas versões, *Diagram*).
+
+O DBeaver monta sozinho. São **77 tabelas e ~100 chaves estrangeiras**: o layout automático vira um
+novelo em que não se segue uma linha. Por isso existe o caminho 2.
+
+---
+
+## Caminho 2 — só as tabelas que interessam (é este que se envia)
+
+1. Abra a view **Projects**: menu `Window` → `Show View` → `Projects`.
+2. Dentro do projeto há a pasta **ER Diagrams**. Clique direito → **Create New ER Diagram**.
+3. Dê um nome (ex.: `ATI - tabelas que a assessoria preenche`) e escolha a conexão.
+4. Na árvore, **marque só as tabelas da lista abaixo** e conclua.
+
+### As 13 que a ATI preenche
+
+| Grupo | Tabelas |
+|---|---|
+| **Orçamento** | `ati_orc_meta`<br>`ati_orc_atividade`<br>`ati_orc_orcamento_rubrica`<br>`ati_orc_orcamento_atividade` |
+| **Acompanhamento** | `ati_acomp_fornecedor`<br>`ati_acomp_lancamento` |
+| **RH** | `ati_orc_funcionario`<br>`ati_orc_funcionario_custo`<br>`ati_orc_rateio_planejado`<br>`ati_orc_planejamento_atividade`<br>`ati_acomp_funcionario_cargo`<br>`ati_acomp_funcionario_pagamento`<br>`ati_acomp_timesheet` |
+
+### Mais os 11 catálogos que elas referenciam
+
+Sem eles as chaves estrangeiras ficam apontando para o nada e o diagrama fica com linhas soltas:
+
+```
+ati_acomp_conta_bancaria      ati_camf_plano
+ati_camf_cargo_padrao         ati_camf_regiao
+ati_camf_cbo                  ati_camf_rubrica_padrao
+ati_camf_classificacao_atividade   ati_camf_situacao_atividade
+ati_camf_classificacao_rh     ati_camf_tipo_demissao
+ati_camf_instituicao
+```
+
+São **24 caixas** no total. Cabe numa folha e dá para seguir cada linha.
+
+---
+
+## Deixar legível antes de exportar
+
+Três ajustes que mudam muito o resultado:
+
+**Mostrar só as chaves.** `Window` → `Preferences` → `Editors` → `ER Diagrams` → *Show attributes*:
+troque de `All` para **`Keys only`**. Com `ati_orc_funcionario_custo` (~40 colunas de folha) isso é
+a diferença entre legível e ilegível. Se preferir por diagrama, clique direito no fundo e procure
+as opções de exibição de atributos.
+
+**Desembaraçar.** Clique direito no fundo do diagrama → **Layout** (ou o botão de auto-layout na
+barra). Rode depois de qualquer mudança.
+
+**Agrupar à mão.** O auto-layout não sabe o que é assunto. Vale arrastar as caixas para deixar
+orçamento, RH e financeiro em blocos separados — é o que faz alguém entender o desenho em vez de
+só olhar.
+
+---
+
+## Exportar a imagem
+
+Clique direito no fundo do diagrama → **Export diagram** (em algumas versões, *Save diagram as
+image* ou por `File` → `Export`).
+
+| Formato | Quando usar |
+|---|---|
+| **SVG** | Documento e envio. É vetorial: a pessoa dá zoom sem borrar |
+| **PNG** | Slide, ou quem vai só olhar |
+| JPEG / BMP / GIF | Não usar — comprimem texto fino e o nome das colunas fica sujo |
+
+O diagrama fica salvo no projeto do DBeaver. Da próxima vez é só reabrir e reexportar — não precisa
+remarcar as 24 tabelas.
+
+---
+
+## Quando usar cada versão
+
+| | DBeaver | `manage.py gerar_diagrama_er` |
+|---|---|---|
+| **Formato** | imagem (SVG/PNG) | texto Mermaid, dentro de um `.md` |
+| **Vantagem** | layout arrastável, bonito para anexar | é sempre o schema de hoje; vai para o git com diff legível |
+| **Fraqueza** | a imagem envelhece — schema muda, ninguém reexporta | layout automático, não se arrasta caixa |
+
+Os dois se complementam: a imagem para anexar ao e-mail, o Mermaid para ser a fonte que não
+desatualiza.

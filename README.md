@@ -104,6 +104,7 @@ Estão detalhadas em [`system_design.md`](system_design.md). As que mais pegam:
 | [`demandas.md`](demandas.md) | Escopo, fases e o log de decisões |
 | [`system_design.md`](system_design.md) | Convenções técnicas e achados de modelagem |
 | [`explicação/`](explicação/) | O que cada domínio significa no negócio |
+| [`explicação/diagrama-er-no-dbeaver.md`](explicação/diagrama-er-no-dbeaver.md) | Passo a passo do diagrama ER pelo DBeaver, e quando usar cada versão |
 | [`reuniao/`](reuniao/) | Transcrições e sínteses das reuniões |
 
 ---
