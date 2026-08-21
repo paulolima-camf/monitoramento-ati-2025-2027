@@ -3,8 +3,23 @@
 > Passo a passo para gerar o diagrama do banco e exportar a imagem. Complementa o
 > `manage.py gerar_diagrama_er`, que produz a versão em Mermaid a partir dos models.
 >
-> Os menus variam um pouco entre versões do DBeaver — os nomes abaixo são os da 24.x. Se algum
-> item estiver com outro rótulo, procure pela palavra-chave (`ER Diagram`, `Export`).
+> Escrito para o **DBeaver 26.x em português**, que é o do Paulo.
+
+## Os nomes em português confundem
+
+Quase toda documentação do DBeaver está em inglês, e a interface traduzida usa outros rótulos.
+O de-para que importa:
+
+| Documentação em inglês | Na sua interface |
+|---|---|
+| **Database Navigator** | **Conexões** — a aba do painel esquerdo, onde estão as conexões |
+| ER Diagram | **Diagrama** |
+| Window | **Janela** |
+| Preferences | **Preferências** |
+| File → Export | **Arquivo → Exportar** |
+
+O "Database Navigator" que a documentação manda procurar **é a aba "Conexões"**, e ela já vem
+aberta. A aba **Projects** costuma estar do lado dela.
 
 ---
 
@@ -29,9 +44,13 @@ certo seria habilitar SSL em vez disso.
 
 Serve para olhar, não para enviar.
 
-1. No **Database Navigator**, expanda a conexão até o banco `monitoramento_ati_2025_2027`.
+1. Na aba **Conexões**, abra `monitoramento_ati (LOCAL)` → **Bancos de dados** →
+   `monitoramento_ati_2025_2027`.
 2. **Duplo clique no nome do banco** — clique simples só seleciona; é o duplo que abre o editor.
-3. No editor, escolha a aba **ER Diagram** (em algumas versões, *Diagram*).
+3. No editor, escolha a aba **Diagrama** (fica ao lado de *Propriedades* e *Dados*).
+
+> A mesma aba **Diagrama** existe quando você abre **uma tabela**: mostra só ela e as vizinhas
+> diretas. É útil para entender uma tabela específica, não para o desenho geral.
 
 O DBeaver monta sozinho. São **77 tabelas e ~100 chaves estrangeiras**: o layout automático vira um
 novelo em que não se segue uma linha. Por isso existe o caminho 2.
@@ -40,7 +59,8 @@ novelo em que não se segue uma linha. Por isso existe o caminho 2.
 
 ## Caminho 2 — só as tabelas que interessam (é este que se envia)
 
-1. Abra a view **Projects**: menu `Window` → `Show View` → `Projects`.
+1. Vá para a aba **Projects**, ao lado de *Conexões* no painel esquerdo. Se não estiver
+   visível: menu **Janela** → *Mostrar view* → **Projects**.
 2. Dentro do projeto há a pasta **ER Diagrams**. Clique direito → **Create New ER Diagram**.
 3. Dê um nome (ex.: `ATI - tabelas que a assessoria preenche`) e escolha a conexão.
 4. Na árvore, **marque só as tabelas da lista abaixo** e conclua.
@@ -74,8 +94,8 @@ São **24 caixas** no total. Cabe numa folha e dá para seguir cada linha.
 
 Três ajustes que mudam muito o resultado:
 
-**Mostrar só as chaves.** `Window` → `Preferences` → `Editors` → `ER Diagrams` → *Show attributes*:
-troque de `All` para **`Keys only`**. Com `ati_orc_funcionario_custo` (~40 colunas de folha) isso é
+**Mostrar só as chaves.** Menu **Janela** → **Preferências** → *Editors* → *ER Diagrams* →
+*Show attributes*: troque de `All` para **`Keys only`**. Com `ati_orc_funcionario_custo` (~40 colunas de folha) isso é
 a diferença entre legível e ilegível. Se preferir por diagrama, clique direito no fundo e procure
 as opções de exibição de atributos.
 
@@ -90,8 +110,8 @@ só olhar.
 
 ## Exportar a imagem
 
-Clique direito no fundo do diagrama → **Export diagram** (em algumas versões, *Save diagram as
-image* ou por `File` → `Export`).
+Clique direito no fundo do diagrama → **Exportar diagrama** (ou *Export diagram*; em algumas
+versões fica em **Arquivo → Exportar**).
 
 | Formato | Quando usar |
 |---|---|
