@@ -22,10 +22,11 @@ senha compartilhada circulando.
 
 O USUÁRIO DO PORTAL
 -------------------
-`nacab` (e qualquer outro login de ATI) **não existe no sistema antigo** — o antigo não tem portal.
-Se o id dele colidir com o de alguém da equipe, ele é remanejado para um id livre, mantendo senha,
-grupo e o vínculo com a instituição. Nada de ATI usa id de usuário em URL, então remanejar é
-inofensivo.
+Login de ATI é qualquer usuário com vínculo em `usuario_instituicao` — as contas por pessoa
+(`rodrigo.nacab`, `sarah.nacab`, ...) que a CAMF cria pelo admin. **Não existem no sistema antigo**,
+porque o antigo não tem portal. Se o id de um deles colidir com o de alguém da equipe, ele é
+remanejado para um id livre, mantendo senha, grupo e vínculo — nada de ATI usa id de usuário em
+URL, então remanejar é inofensivo.
 
 Contas criadas em desenvolvimento que não existem no sistema antigo e não são login de ATI
 (`Camf`, `equipe.camf`) são REMOVIDAS: foram andaime, e os usuários reais as substituem.

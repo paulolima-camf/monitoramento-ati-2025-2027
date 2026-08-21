@@ -108,6 +108,31 @@ Estão detalhadas em [`system_design.md`](system_design.md). As que mais pegam:
 
 ---
 
+## Contas de acesso
+
+### Equipe da CAMF
+
+Vêm do sistema anterior pelo `importar_camf_do_antigo`, **com os ids e as senhas que já usavam** —
+o hash é copiado, os dois sistemas são Django e usam `pbkdf2_sha256`. Ninguém precisa redefinir
+nada, e não existe senha compartilhada.
+
+### ATIs — uma conta por pessoa
+
+Criadas à mão pelo admin, no padrão `nome.ati` (`rodrigo.nacab`, `sarah.nacab`, …). Cada ATI pode
+ter quantas contas precisar. Três passos, todos no `/admin/`:
+
+1. **Criar o usuário** em *Usuários*. `is_staff` **não é necessário** — o portal tem login próprio
+   e não passa pelo admin. Só marque se a pessoa também for usar o admin.
+2. **Pôr no grupo `ATI`** — dá add/change/view (sem delete) só nas tabelas que a ATI preenche.
+   Catálogos, avaliação de desempenho e monitoramento continuam exclusivos da CAMF.
+3. **Vincular à instituição** em *Usuário ↔ Instituição*. É esse vínculo que define o que a pessoa
+   enxerga: sem ele o portal não mostra nada, e com ele a pessoa só vê o dado da própria ATI.
+
+O escopo por instituição vale em toda consulta do portal e do admin — não é filtro de tela, é
+filtro de queryset.
+
+---
+
 ## Licença e dados
 
 Repositório **privado**. O banco contém dado pessoal de pessoas atingidas (CPF, salário) — sujeito
