@@ -86,10 +86,13 @@ descoberta em si.
 
 ## 🚨 Prazo crítico (confirmado em reunião, 2026-08-05; data exata confirmada 2026-08-07)
 
-O Carlos (hoje responsável por rodar manualmente os scripts SQL das ATIs em produção) **sai da
-CAMF em 17/08/2026** (confirmado pelo usuário). Combinado com Poeri (liderança CAMF): você assume
-essa responsabilidade. Isso é o driver real de prioridade agora, mais até que qualquer decisão de
-arquitetura "perfeita" — precisamos de algo funcional pra essa transição antes dessa data.
+> ⚠️ **Corrigido em 21/08/2026: o Carlos NÃO saiu da CAMF — tirou férias.** O texto abaixo é
+> registro do que se acreditava durante a construção, e o prazo de fato organizou o trabalho. Ele
+> segue na CAMF e continua rodando os scripts; a passagem do processo virou transição normal.
+
+O Carlos (responsável por rodar manualmente os scripts SQL das ATIs em produção) **sairia da CAMF
+em 17/08/2026**, e o Paulo assumiria essa responsabilidade. Foi o driver real de prioridade até
+21/08.
 
 ## Fases do projeto (detalhado com você, 2026-08-05)
 

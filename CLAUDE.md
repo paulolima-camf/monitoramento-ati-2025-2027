@@ -65,12 +65,14 @@ Informada", "Processo" — ver `tipo_plano` em `ati_camf.plano`).
   `CLAUDE.md` do repo de referência) — um dos motivos concretos pra este projeto nascer do zero
   em vez de herdar as tabelas antigas.
 
-## Prazo crítico
+## Prazo crítico — cumprido, e a premissa estava errada
 
-Segundo Poeri (repassado por João): **o banco de dados precisa estar resolvido até o dia em que
-o Carlos sai da CAMF — confirmado pelo usuário em 2026-08-07: 17/08/2026**. Depois disso, a
-responsabilidade de rodar os scripts SQL das ATIs em produção passa a ser sua. Isso é o principal
-driver de prioridade agora — mais que qualquer refinamento de UX do admin.
+Durante quase todo o projeto o driver de prioridade foi "o banco precisa estar pronto até o Carlos
+sair da CAMF, em 17/08/2026". **Ele não saiu — tirou férias** (corrigido pelo Paulo em 21/08/2026).
+
+O prazo cumpriu o papel de organizar a construção, e o banco ficou pronto. Mas não vale mais como
+urgência: o Carlos segue na CAMF e continua rodando os scripts. A passagem do processo para o
+Paulo deixou de ser um corte com data e virou transição normal.
 
 ## Como este projeto nasceu (pivô importante, 2026-08-06)
 
