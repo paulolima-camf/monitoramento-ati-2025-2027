@@ -31,11 +31,17 @@ from openpyxl.utils import get_column_letter
 from django.core.management.base import BaseCommand, CommandError
 from django.db import models as djm
 
-from ati_camf.models import (classificacao_atividade, instituicao, plano, regiao, rubrica_padrao,
-                             situacao_atividade)
+from ati_camf.models import (cargo_padrao, cbo, classificacao_atividade, classificacao_rh,
+                             instituicao, plano, regiao, rubrica_padrao, situacao_atividade,
+                             tipo_demissao)
 
-# As 4 tabelas do grupo Orçamento, na ordem de carga (cada uma depende da anterior).
-TABELAS = ["meta", "atividade", "orcamento_rubrica", "orcamento_atividade"]
+# TODAS as tabelas de `ati_orc` que a ATI preenche, na ordem de carga — cada uma depende das
+# anteriores. As 4 primeiras são o orçamento do plano; as 4 últimas são o RH planejado (moram em
+# `ati_orc` também, embora o portal as agrupe em "RH").
+TABELAS = [
+    "meta", "atividade", "orcamento_rubrica", "orcamento_atividade",
+    "funcionario", "funcionario_custo", "rateio_planejado", "planejamento_atividade",
+]
 
 BLOCOS = {"ADAI": 1, "NACAB": 2, "GUAICUY": 4, "IBGP": 5}
 
@@ -77,6 +83,24 @@ AJUDA = {
     "valor_nao_alocado_atividades": "Quanto desta rubrica ainda não foi distribuído entre "
                                     "atividades. Se não souber, deixe 0.00.",
     "atividade_id": "O id da ATIVIDADE — o número que você usou na planilha de atividade.",
+    # --- RH planejado
+    "identificador": "O código interno que VOCÊ usa para a pessoa. Não mandamos nome — este "
+                     "código é a identificação. Único dentro da sua instituição.",
+    "dt_contratacao": "Data no formato AAAA-MM-DD.",
+    "dt_demissao": "Só se a pessoa saiu. Em branco se está ativa.",
+    "tipo_demissao_id": "Só se houve demissão. Ver a aba 'ids'.",
+    "funcionario_id": "O id do FUNCIONÁRIO — o número que você usou na planilha de funcionário.",
+    "percentual": "Quanto do tempo da pessoa é deste plano. Ex.: 38.00 para 38%. "
+                  "Os percentuais podem NÃO somar 100%: pode haver parte em plano fora do escopo.",
+    "carga_horaria": "Horas no mês. Número inteiro.",
+    "cargo": "O nome do cargo como está no seu RH (texto livre).",
+    "indica_chefia": "0 ou 1.",
+    "cargo_padrao_id": "O cargo equivalente no catálogo da CAMF. Ver a aba 'ids'.",
+    "cbo_id": "O código CBO. São 2.694 — use a aba 'cbo' para procurar.",
+    "perc_atuacao_acordo": "Percentual do tempo dedicado ao acordo. Ex.: 100.00",
+    "departamento": "Texto livre. Pode ficar em branco.",
+    "equipe": "Texto livre. Pode ficar em branco.",
+    "classificacao_rh_id": "Ver a aba 'ids'. 1=Fim, 2=Apoio, 3=Gestão...",
 }
 
 EXEMPLOS = {
@@ -107,6 +131,26 @@ EXEMPLOS = {
     "orcamento_atividade": [
         {"ano": 2026, "mes": 5, "rubrica_padrao_id": 6, "valor": "8000.00"},
         {"ano": 2026, "mes": 6, "rubrica_padrao_id": 6, "valor": "8000.00"},
+    ],
+    "funcionario": [
+        {"identificador": "F001", "dt_contratacao": "2026-05-01"},
+        {"identificador": "F002", "dt_contratacao": "2026-05-01"},
+    ],
+    "funcionario_custo": [
+        {"ano": 2026, "mes": 5, "carga_horaria": 220, "cargo": "Analista técnico",
+         "indica_chefia": 0, "cargo_padrao_id": 2, "cbo_id": 1,
+         "perc_atuacao_acordo": "100.00", "classificacao_rh_id": 1},
+        {"ano": 2026, "mes": 6, "carga_horaria": 220, "cargo": "Analista técnico",
+         "indica_chefia": 0, "cargo_padrao_id": 2, "cbo_id": 1,
+         "perc_atuacao_acordo": "100.00", "classificacao_rh_id": 1},
+    ],
+    "rateio_planejado": [
+        {"percentual": "70.00"},
+        {"percentual": "30.00"},
+    ],
+    "planejamento_atividade": [
+        {"ano": 2026, "mes": 5, "carga_horaria": 40},
+        {"ano": 2026, "mes": 6, "carga_horaria": 40},
     ],
 }
 
@@ -155,6 +199,8 @@ class Command(BaseCommand):
         colunas = ["id"] + [tabela.model._meta.get_field(c).attname for c in tabela.campos_form]
         if tabela.tem_instituicao_direta:
             colunas.append("instituicao_id")
+        campos_por_attname = {getattr(f, "attname", None): f
+                              for f in tabela.model._meta.get_fields()}
 
         wb = openpyxl.Workbook()
 
@@ -175,7 +221,12 @@ class Command(BaseCommand):
             base = dict(dados)
             base["id"] = primeiro_id + (linha - 2)
             if "plano_id" in colunas:
-                base.setdefault("plano_id", planos[0].id)
+                # `rateio_planejado` é único por (funcionario, plano): as duas linhas de exemplo
+                # precisam de planos diferentes, senão o próprio exemplo colide.
+                if tabela.slug == "rateio_planejado" and len(planos) > 1:
+                    base.setdefault("plano_id", planos[linha - 2].id)
+                else:
+                    base.setdefault("plano_id", planos[0].id)
             if "instituicao_id" in colunas:
                 base.setdefault("instituicao_id", inst.id)
             if "regiao_id" in colunas and regioes:
@@ -184,6 +235,24 @@ class Command(BaseCommand):
                 base.setdefault("meta_id", primeiro_id)
             if "atividade_id" in colunas:
                 base.setdefault("atividade_id", primeiro_id)
+            if "funcionario_id" in colunas:
+                base.setdefault("funcionario_id", primeiro_id)
+            # `funcionario_custo` tem ~30 campos de folha obrigatórios que não aceitam vazio.
+            # Preencher cada um à mão no exemplo seria ruído; o que a ATI precisa ver é que eles
+            # NÃO podem ficar em branco. Numérico obrigatório sem valor no exemplo entra como 0.
+            for c in colunas:
+                if c in base:
+                    continue
+                campo = campos_por_attname.get(c)
+                if campo is None or campo.null or campo.primary_key or campo.is_relation:
+                    continue
+                if isinstance(campo, djm.DecimalField):
+                    base[c] = "0.00"
+                elif isinstance(campo, djm.BooleanField):
+                    base[c] = 0
+                elif isinstance(campo, djm.IntegerField):
+                    base[c] = 0
+
             for i, c in enumerate(colunas, start=1):
                 ws.cell(row=linha, column=i, value=base.get(c, ""))
 
@@ -274,5 +343,29 @@ class Command(BaseCommand):
             secao("rubrica_padrao_id")
             for r in rubrica_padrao.objects.order_by("id"):
                 par(r.id, f"{r.nome}   [{r.tipo}]")
+        if "cargo_padrao_id" in colunas:
+            secao("cargo_padrao_id")
+            for x in cargo_padrao.objects.order_by("id"):
+                par(x.id, x.nome)
+        if "classificacao_rh_id" in colunas:
+            secao("classificacao_rh_id")
+            for x in classificacao_rh.objects.order_by("id"):
+                par(x.id, x.nome)
+        if "tipo_demissao_id" in colunas:
+            secao("tipo_demissao_id")
+            for x in tipo_demissao.objects.order_by("id"):
+                par(x.id, x.nome)
+
+        # O CBO tem 2.694 entradas: aba própria, senão a de ids fica impossível de navegar.
+        if "cbo_id" in colunas:
+            ws4 = wb.create_sheet("cbo")
+            ws4.append(["cbo_id", "ocupação"])
+            for c in ws4[1]:
+                c.font, c.fill = cab, fundo
+            ws4.column_dimensions["A"].width = 12
+            ws4.column_dimensions["B"].width = 90
+            for x in cbo.objects.order_by("id"):
+                ws4.append([x.id, x.nome])
+            ws4.freeze_panes = "A2"
 
         wb.save(arq)
