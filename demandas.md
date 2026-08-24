@@ -84,6 +84,21 @@ documento). Histórico de descoberta (reuniões, leitura de ofícios/planos) foi
 referência `..\monitoramento-ati\` — este documento é a versão já **decidida**, não o processo de
 descoberta em si.
 
+## 🐛 Dois bugs abertos (21/08)
+
+Detalhe completo no [`demandas.md` da raiz](../demandas.md).
+
+**1 · Os exemplos que o portal oferece para download não voltam a subir.** Baixar o `.xlsx` de
+cada tabela e reenviar — o que uma ATI faria — falha em **9 das 13**. Duas causas: as FKs apontam
+para `9000001`, id ilustrativo que não existe em banco nenhum; e **não há coluna `id`**, então o
+registro entra por auto-increment, fora do bloco de milhão da ATI. A segunda falha em silêncio.
+Corrigir em `portal/exemplos.py`, no mesmo espírito do `gerar_exemplos_orcamento`.
+
+**2 · O `gerar_dump_ati` leva o `AUTO_INCREMENT` do banco local.** São 61 ocorrências por arquivo,
+e o valor é o do banco de desenvolvimento: os dumps de ADAI, IBGP e Guaicuy saem com contador na
+faixa **2**, que é da NACAB. Corrigir removendo ` AUTO_INCREMENT=n` no pós-processamento — mesmo
+ponto onde já se troca `CREATE TABLE` por `CREATE TABLE IF NOT EXISTS` — e regerar os 4 dumps.
+
 ## 🚨 Prazo crítico (confirmado em reunião, 2026-08-05; data exata confirmada 2026-08-07)
 
 > ⚠️ **Corrigido em 21/08/2026: o Carlos NÃO saiu da CAMF — tirou férias.** O texto abaixo é
