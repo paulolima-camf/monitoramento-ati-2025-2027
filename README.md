@@ -67,6 +67,8 @@ Os que existem para produzir o que é enviado às ATIs:
 | `gerar_dump_ati --ati NOME --saida PASTA` | Dump com a estrutura completa, os catálogos e o cadastro base **só daquela ATI** |
 | `gerar_pdf_ati` / `gerar_docx_ati` | A documentação que acompanha o dump — mesma fonte, dois formatos |
 | `gerar_exemplo_orc_ati --ati NOME` | O `exemplo_orc.sql` daquela ATI, com o bloco de ID e os ids de plano dela |
+| `gerar_exemplos_orcamento --ati NOME` | Os 4 `.xlsx` de orçamento para a ATI preencher — **com coluna `id`**, os ids reais dela e abas de instrução |
+| `gerar_diagrama_er` / `gerar_diagrama_drawio` | O diagrama do banco, em Mermaid ou `.drawio` |
 | `cadastrar_atis_2025_2027` | Cadastra as 4 ATIs e os 6 planos do ciclo (tem `--dry-run`) |
 | `popular_nacab_orc_v2` | Recarrega o `ati_orc` da NACAB a partir das planilhas oficiais |
 | `importar_espaco_participativo` | Importa a planilha de espaços participativos |
