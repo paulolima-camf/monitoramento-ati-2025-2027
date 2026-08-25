@@ -36,7 +36,6 @@ class atividade(models.Model):
     classificacao_atividade = models.ForeignKey(classificacao_atividade, models.PROTECT, verbose_name='Classificação')
     indica_ausencia_produto = models.BooleanField(default=0, db_default=0, verbose_name='Não gera produto')
     indica_ausencia_indicador = models.BooleanField(default=0, db_default=0, blank=True, null=True, verbose_name='Não possui indicador')
-    indica_gestao = models.BooleanField(default=0, db_default=0, verbose_name='Gestão')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)

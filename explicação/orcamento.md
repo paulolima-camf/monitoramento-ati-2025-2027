@@ -110,7 +110,7 @@ meta** (regra da Josi, 2026-08-06 — antes uma atividade podia estar em mais de
 impedia calcular custo por meta). Campos principais: `plano`, `meta`, `regiao` (opcional, ver
 abaixo), `codigo`, `dt_inicio`, `dt_fim`, `descricao` (única por plano),
 `descricao_metodologica`, `situacao_atividade`, `classificacao_atividade`, três flags
-(`indica_ausencia_produto`, `indica_ausencia_indicador`, `indica_gestao`), `observacao`.
+(`indica_ausencia_produto`, `indica_ausencia_indicador`), `observacao`. Gestão/apoio/fim vive em `classificacao_atividade` — o booleano `indica_gestao`, que duplicava isso, foi removido em 25/08/2026.
 
 Nota de schema: os 4 booleanos `indica_anexo_i1/i2/i3_i4/ii` do banco antigo **foram cortados de
 propósito** — João confirmou que foi erro de modelagem do Max (ver "Crítica ao schema herdado"

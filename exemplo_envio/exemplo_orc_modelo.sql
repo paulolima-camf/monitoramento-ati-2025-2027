@@ -98,26 +98,27 @@ INSERT INTO ati_orc_atividade
   (id, plano_id, meta_id, regiao_id, codigo, dt_inicio, dt_fim,
    descricao, descricao_metodologica,
    situacao_atividade_id, classificacao_atividade_id,
-   indica_ausencia_produto, indica_ausencia_indicador, indica_gestao,
+   indica_ausencia_produto, indica_ausencia_indicador,
    observacao, dt_criacao, dt_atualizacao)
 VALUES
   ({{B}}000001, {{PLANO}}, {{B}}000001, {{REGIAO}}, '<CODIGO_ATIVIDADE>', '2026-05-01', '2027-05-31',
    '<DESCRICAO DA ATIVIDADE>', '<COMO A ATIVIDADE E EXECUTADA — opcional, pode ser NULL>',
    1, 1,
-   0, 0, 0,
+   0, 0,
    NULL, NOW(), NOW()),
 
   ({{B}}000002, {{PLANO}}, {{B}}000002, {{REGIAO}}, '<CODIGO_ATIVIDADE>', '2026-05-01', '2027-05-31',
    '<DESCRICAO DA ATIVIDADE>', NULL,
    1, 2,
-   0, 0, 0,
+   0, 0,
    NULL, NOW(), NOW()),
 
-  -- Atividade de gestão/suporte: indica_gestao = 1
+  -- Atividade de gestão: o que a marca como tal é classificacao_atividade_id = 3
+  -- (1 = Fim, 2 = Apoio, 3 = Gestão). Não há coluna booleana para isso.
   ({{B}}000003, {{PLANO}}, {{B}}000001, {{REGIAO}}, '<CODIGO_ATIVIDADE>', '2026-05-01', '2027-05-31',
    '<DESCRICAO DA ATIVIDADE DE GESTAO>', NULL,
    1, 3,
-   1, 1, 1,
+   1, 1,
    NULL, NOW(), NOW());
 
 

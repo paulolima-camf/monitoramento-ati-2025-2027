@@ -202,12 +202,28 @@ class Command(BaseCommand):
         return obj
 
     # ------------------------------------------------------------------ helpers
+    # Fim / Apoio / Gestão pelo código da atividade. Antes isto era `classificacao_atividade=2`
+    # (Apoio) fixo em TODAS, com o booleano `indica_gestao` marcando MF00/MG00 à parte — ou seja,
+    # o campo bom não distinguia nada e o redundante era o único com sinal. Com o booleano
+    # removido, a classificação passa a carregar a informação, que é o lugar dela.
+    #
+    #   MG00  Gestão                              -> 3 Gestão
+    #   MF00  Suporte às atividades finalísticas  -> 2 Apoio
+    #   MA*/MR*  as finalísticas                  -> 1 Fim
+    #
+    # Ressalva: o catálogo `classificacao_atividade` só tem 3 valores. "Suporte às atividades
+    # finalísticas" seria mais exatamente "Apoio e fim", que existe em `classificacao_rh` (5
+    # valores) mas não aqui. Apoio é a aproximação mais próxima — ver a auditoria de 25/08.
+    CLASSIFICACAO_POR_CODIGO = {"MG00": 3, "MF00": 2}
+
+    def _classificacao(self, cod):
+        return classificacao_atividade.objects.get(pk=self.CLASSIFICACAO_POR_CODIGO.get(cod, 1))
+
     def _defaults_atividade(self):
         # atividade_padrao/categoria_atividade saíram do schema em 2026-08-14 (decisões P1/P2).
         # A `meta` — que a planilha oficial traz preenchida — passa a ser a única classificação.
         return dict(
             situacao_atividade=situacao_atividade.objects.get(pk=1),   # Planejada
-            classificacao_atividade=classificacao_atividade.objects.get(pk=2),
             regiao=regiao.objects.get(codigo="R3"),
         )
 
@@ -275,7 +291,7 @@ class Command(BaseCommand):
                 plano=pl, meta=m, codigo=cod,
                 dt_inicio=date(2026, 5, 1), dt_fim=date(2027, 5, 31),
                 descricao=desc[:300],
-                indica_gestao=cod in ("MF00", "MG00"),
+                classificacao_atividade=self._classificacao(cod),
                 observacao=(f"Fonte: planilha oficial 31/07/2026. Sintético: {info['sintetico']}. "
                             f"Produto: {info['produto']}. Datas previstas: {info['datas']}. "
                             f"ATENÇÃO: `classificacao_atividade` é aproximação — a planilha traz "
@@ -315,7 +331,7 @@ class Command(BaseCommand):
                 plano=pl, meta=m, codigo=cod,
                 dt_inicio=date(2026, 5, 1), dt_fim=date(2027, 5, 31),
                 descricao=desc[:300],
-                indica_gestao=cod in ("MF00", "MG00"),
+                classificacao_atividade=self._classificacao(cod),
                 observacao=f"Fonte: planilha orçamentária Remanescente 31/07/2026. {obs_meta}",
                 **d,
             )

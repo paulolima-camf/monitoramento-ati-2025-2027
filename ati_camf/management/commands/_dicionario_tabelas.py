@@ -79,7 +79,6 @@ ATI_ORC = [
              "pegou — as ATIs sempre descreveram a atividade com o texto delas."),
             ("indica_ausencia_produto", "", "Marca que a atividade não gera produto."),
             ("indica_ausencia_indicador", "", "Marca que a atividade não tem indicador."),
-            ("indica_gestao", "", "Marca atividade de gestão/suporte, não finalística."),
             ("observacao", "", "Livre."),
         ],
         atencao=("As três colunas removidas eram classificações paralelas que se sobrepunham. "

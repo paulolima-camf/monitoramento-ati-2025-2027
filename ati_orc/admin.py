@@ -43,7 +43,7 @@ class AtividadeAdmin(InstituicaoScopedAdminMixin, BaseAdmin):
         ('plano', RelatedDropdownFilter), ('meta', RelatedDropdownFilter),
         ('regiao', RelatedDropdownFilter),
         ('situacao_atividade', RelatedDropdownFilter),
-        ('classificacao_atividade', RelatedDropdownFilter), ('indica_gestao', BooleanFieldListFilter),
+        ('classificacao_atividade', RelatedDropdownFilter),
     ]
     search_fields = ['descricao', 'codigo', 'meta__descricao']
     date_hierarchy = 'dt_inicio'

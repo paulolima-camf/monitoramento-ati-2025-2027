@@ -208,10 +208,12 @@ Já estão na aba **ids** de cada arquivo. Repetidos aqui para consulta rápida:
 | `classificacao_atividade_id` | **sim** | 1, 2 ou 3 |
 | `indica_ausencia_produto` | **sim** | **0** — não pode ficar vazio |
 | `indica_ausencia_indicador` | não | 0 |
-| `indica_gestao` | **sim** | 0, ou 1 se for atividade de gestão |
 | `observacao` | não | livre |
 
-> ⚠️ **Os três `indica_*` não aceitam célula vazia.** Escreva `0` mesmo quando for "não".
+> ⚠️ **Os dois `indica_*` não aceitam célula vazia.** Escreva `0` mesmo quando for "não".
+
+> **Gestão, apoio ou finalística?** Vai em `classificacao_atividade_id` — 1=Fim, 2=Apoio,
+> 3=Gestão. Não existe outra coluna para isso.
 
 > **A regra que mais importa: uma atividade pertence a UMA meta.** É o que permite responder
 > "quanto custou a meta 7?". Se a mesma atividade servisse a duas metas, o mesmo real seria contado
