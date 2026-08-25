@@ -288,6 +288,26 @@ SET FOREIGN_KEY_CHECKS = 0;
         # esquema de blocos existe para impedir.
         corpo_estrutura, n_auto = re.subn(r" AUTO_INCREMENT=\d+", "", corpo_estrutura)
 
+        # Tira os COMMENT das colunas e das tabelas. Os `db_comment` do projeto são notas NOSSAS —
+        # número de decisão ("P12"), data de reunião, quem disse o quê, percentual de
+        # preenchimento da planilha de uma ATI específica — e um deles lista as quatro
+        # assessorias pelo nome. Escritos de dentro para fora, exatamente o que o
+        # `reuniões/17-08/licoes-docx.md` mandou parar de fazer; só que aqui estavam escondidos
+        # dentro do CREATE TABLE, onde ninguém olhava.
+        #
+        # Eles continuam no models.py, que é onde servem. O que a ATI precisa saber sobre cada
+        # tabela está no PDF e no DOCX que acompanham o dump, escritos para ela.
+        #
+        # O `(?:[^'\\]|\\.)*` é para não parar no meio de um comentário que tenha aspas escapadas.
+        corpo_estrutura, n_com_col = re.subn(r" COMMENT '(?:[^'\\]|\\.)*'", "", corpo_estrutura)
+        corpo_estrutura, n_com_tab = re.subn(r" COMMENT='(?:[^'\\]|\\.)*'", "", corpo_estrutura)
+
+        sobrou = re.search(r"COMMENT\s*=?\s*'", corpo_estrutura)
+        if sobrou:
+            raise CommandError(
+                "Sobrou um COMMENT no dump depois da limpeza — pode conter nota interna. "
+                f"Trecho: {corpo_estrutura[max(0, sobrou.start() - 60):sobrou.start() + 90]!r}")
+
         # Rede de segurança: se um dia alguém tirar o --skip-add-drop-table, isto aqui grita em vez
         # de deixar um DROP passar despercebido para dentro do arquivo que vai para a ATI.
         drops = [l for l in corpo_estrutura.splitlines() if l.lstrip().upper().startswith("DROP ")]
@@ -317,6 +337,8 @@ SET FOREIGN_KEY_CHECKS = 0;
         self.stdout.write(f"  catalogos: {len(com_dados)} tabelas com dado")
         self.stdout.write(f"  cadastro:  {len(CADASTRO_BASE_SQL)} tabelas, filtradas para {inst.nome}")
         self.stdout.write(f"  ignoradas: {len(IGNORAR)} (auth/django/admin)")
+        self.stdout.write(f"  limpeza:   {n_auto} AUTO_INCREMENT, "
+                          f"{n_com_col + n_com_tab} COMMENT interno")
 
         # Imprime exatamente os IDs que foram incluídos — os mesmos que o PDF/DOCX listam.
         from ati_camf.models import plano as m_plano
