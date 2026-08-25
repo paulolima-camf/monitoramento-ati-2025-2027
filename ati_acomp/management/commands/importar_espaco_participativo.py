@@ -111,8 +111,38 @@ class Command(BaseCommand):
         linhas = rows[1:]
 
         # ---------------------------------------------------------- o gate do vínculo (P12)
-        atividades = {a.codigo: a for a in atividade.objects.filter(plano__instituicao=inst) if a.codigo}
+        #
+        # O `codigo` da atividade (MA01, MG00...) é o número da ATI, não do banco — e o banco
+        # NÃO exige que ele seja único: `atividade` só tem unique_together em (plano, descricao).
+        # Este índice é montado sobre TODOS os planos da instituição, então dois planos que reusem
+        # o mesmo código fariam o segundo sobrescrever o primeiro em silêncio, e os espaços
+        # participativos iriam parar na atividade errada — sem erro nenhum na carga.
+        #
+        # Repetir código entre planos é NORMAL e esperado: na NACAB, `MF00` (suporte às
+        # finalísticas) e `MG00` (gestão) existem nos dois planos, cada um debaixo da meta de
+        # "Apoio e Gestão" do seu — meta 19 no Anexo I.1, PI-7 na Participação Informada.
+        #
+        # Por isso a checagem é sobre os códigos que o ARQUIVO usa, não sobre todos: um código
+        # ambíguo só é problema se alguma linha o referenciar. Aí sim é erro duro — o vínculo não
+        # pode ser chutado (P12), e um vínculo errado é pior que um ausente, porque ninguém vê.
+        por_codigo = {}
+        for a in atividade.objects.filter(plano__instituicao=inst).select_related("plano"):
+            if a.codigo:
+                por_codigo.setdefault(a.codigo, []).append(a)
+
         col_codigo = "codigo_atividade" if "codigo_atividade" in idx else None
+        usados = {_norm(r[idx[col_codigo]]) for r in linhas} if col_codigo else set()
+        ambiguos = {cod: itens for cod, itens in por_codigo.items()
+                    if len(itens) > 1 and cod in usados}
+        if ambiguos:
+            detalhe = "; ".join(
+                f"{cod} existe nos planos {', '.join(str(a.plano_id) for a in itens)}"
+                for cod, itens in sorted(ambiguos.items())[:5])
+            raise CommandError(
+                f"{len(ambiguos)} codigo(s) usado(s) na planilha existe(m) em mais de um plano de "
+                f"{_ascii(inst.nome)}: {detalhe}. Nao da para saber a qual atividade cada espaco "
+                f"pertence. Peca uma coluna 'plano' na planilha, ou codigos distintos por plano.")
+        atividades = {cod: itens[0] for cod, itens in por_codigo.items() if len(itens) == 1}
         com_codigo = sum(
             1 for r in linhas
             if col_codigo and _norm(r[idx[col_codigo]]) in atividades
