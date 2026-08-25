@@ -30,6 +30,8 @@ from collections import namedtuple
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
+from ati_camf.blocos import faixa as faixa_do_bloco
+
 from .seguranca import AGORA
 
 _COLUNAS_AUTO = ('dt_criacao', 'dt_atualizacao')
@@ -97,6 +99,11 @@ def validar_linhas(tabela, linhas, instituicoes):
     campos_fk_diretos = [f for f in model._meta.fields if f.is_relation]
     unique_together = model._meta.unique_together[0] if model._meta.unique_together else None
 
+    # Faixa de ids da ATI logada, quando ela é uma só. `None` para quem é da CAMF e enxerga
+    # várias — aí não há um bloco a exigir. Ver `ati_camf/blocos.py`.
+    inst_unica = instituicoes.first() if instituicoes.count() == 1 else None
+    limites_bloco = faixa_do_bloco(inst_unica) if inst_unica is not None else None
+
     erros = []
     instancias = []
     vistos_unique = {}
@@ -135,6 +142,30 @@ def validar_linhas(tabela, linhas, instituicoes):
 
         if not linha_ok:
             continue
+
+        # O id tem que cair dentro do bloco de milhão da ATI. Sem esta checagem, escrever `19` na
+        # coluna `id` — o número da meta no plano de trabalho, que é o que vem à cabeça — era
+        # ACEITO: o registro nascia fora do bloco, misturado com o de outra assessoria, e nada
+        # avisava. É o mesmo defeito da coluna `id` ausente, por outro caminho.
+        #
+        # Não se exige sequência nem começo em determinado número: pular ids é livre, e é assim
+        # que a ATI faz quando quer o id refletindo a própria numeração (meta 19 -> 2000019).
+        if id_explicito is not None and limites_bloco is not None:
+            inicio, fim = limites_bloco
+            if not (inicio <= id_explicito <= fim):
+                # Número pequeno é quase sempre a numeração do plano de trabalho escrita na coluna
+                # errada — aí dá para sugerir o id certo. Número grande fora da faixa é o bloco de
+                # outra assessoria, e não há o que sugerir.
+                if id_explicito < 1_000_000:
+                    dica = (f'Se {id_explicito} é o número da sua numeração interna, ele vai na '
+                            f'coluna de código; o id correspondente seria {inicio - 1 + id_explicito}.')
+                else:
+                    dica = 'Esse número está no bloco de outra assessoria.'
+                erros.append(ErroLinha(
+                    n, 'id', None,
+                    f'id={id_explicito} está fora do bloco de {inst_unica.nome}, '
+                    f'que vai de {inicio} a {fim}. {dica}'))
+                continue
 
         if id_explicito is not None and model.objects.filter(pk=id_explicito).exists():
             erros.append(ErroLinha(n, 'id', None,
