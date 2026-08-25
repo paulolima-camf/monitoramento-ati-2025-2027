@@ -53,11 +53,13 @@ COM_DADOS = [
     # --- catálogo de produto/indicador (stand-by, mas o Paulo vai popular à mão — P5)
     "ati_camf_produto_padrao",
     "ati_camf_indicador_padrao",
+    "ati_camf_classificacao_indicador",   # Processo/Resultado (era inteiro solto)
     # --- catálogo de evento e documento
     "ati_camf_tipo_evento",
     "ati_camf_classificacao_evento",
     "ati_camf_tipo_documento_evento",
     "ati_camf_tipo_ocorrencia_evento",
+    "ati_camf_situacao_evento",           # substituiu evento.indica_cancelado
     "ati_camf_tipo_documento_conta_bancaria",
     # ati_camf_instituicao_evento NÃO entra: apesar de parecer catálogo, as 8 linhas nomeiam as
     # ATIs uma a uma (Guaicuy, NACAB, IBGP, ADAI...). Mandar isso é mandar a lista de terceiros

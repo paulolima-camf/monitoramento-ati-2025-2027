@@ -208,13 +208,13 @@ class Command(BaseCommand):
     # removido, a classificação passa a carregar a informação, que é o lugar dela.
     #
     #   MG00  Gestão                              -> 3 Gestão
-    #   MF00  Suporte às atividades finalísticas  -> 2 Apoio
+    #   MF00  Suporte às atividades finalísticas  -> 4 Apoio e fim
     #   MA*/MR*  as finalísticas                  -> 1 Fim
     #
-    # Ressalva: o catálogo `classificacao_atividade` só tem 3 valores. "Suporte às atividades
-    # finalísticas" seria mais exatamente "Apoio e fim", que existe em `classificacao_rh` (5
-    # valores) mas não aqui. Apoio é a aproximação mais próxima — ver a auditoria de 25/08.
-    CLASSIFICACAO_POR_CODIGO = {"MG00": 3, "MF00": 2}
+    # "Apoio e fim" (4) passou a existir em `classificacao_atividade` na migration 0003 de
+    # `ati_camf`, alinhado com `classificacao_rh`. Antes dela, MF00 era classificada como
+    # "Apoio" (2) por falta de valor melhor — ver explicação/auditoria-campos-redundantes.md.
+    CLASSIFICACAO_POR_CODIGO = {"MG00": 3, "MF00": 4}
 
     def _classificacao(self, cod):
         return classificacao_atividade.objects.get(pk=self.CLASSIFICACAO_POR_CODIGO.get(cod, 1))

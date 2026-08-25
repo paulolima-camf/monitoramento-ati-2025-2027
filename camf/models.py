@@ -87,7 +87,8 @@ class evento(models.Model):
     descricao = models.CharField(unique=True, max_length=200, verbose_name='Nome')
     local = models.CharField(max_length=100, verbose_name='Local')
     indica_camf = models.BooleanField(default=0, db_default=0, verbose_name='Tem acompanhamento CAMF')
-    indica_cancelado = models.BooleanField(default=0, db_default=0, verbose_name='Cancelada / Arquivada')
+    situacao_evento = models.ForeignKey(situacao_evento, models.PROTECT, default=1, db_default=1,
+                                        verbose_name='Situação')
     pauta = models.TextField(blank=True, null=True, verbose_name='Pauta')
     dt_inicio = models.DateTimeField(verbose_name='Data início')
     dt_fim = models.DateTimeField(verbose_name='Data fim')

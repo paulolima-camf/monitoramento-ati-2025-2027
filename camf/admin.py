@@ -103,9 +103,9 @@ class EventoAdmin(BaseAdmin):
     date_hierarchy = 'dt_inicio'
     search_fields = ['descricao', 'local']
     list_per_page = 15
-    list_editable = ['indica_camf', 'indica_cancelado']
-    list_filter = [('dt_inicio', ProximosDias), ('indica_cancelado', BooleanFieldListFilter), ('indica_camf', BooleanFieldListFilter), ('instituicao_evento', RelatedDropdownFilter), ('evento_instituicao__instituicao_evento', RelatedDropdownFilter), ('funcionario_camf_evento__funcionario_camf', RelatedDropdownFilter), ('tipo_evento', RelatedDropdownFilter), ('classificacao_evento', RelatedDropdownFilter), ('evento_comunidade__comunidade', RelatedDropdownFilter)]
-    list_display = ('inicio', 'fim', 'descricao', 'local', 'exportar_pdf', 'indica_camf', 'indica_cancelado', 'tipo_evento', 'classificacao_evento')
+    list_editable = ['indica_camf', 'situacao_evento']
+    list_filter = [('dt_inicio', ProximosDias), ('situacao_evento', RelatedDropdownFilter), ('indica_camf', BooleanFieldListFilter), ('instituicao_evento', RelatedDropdownFilter), ('evento_instituicao__instituicao_evento', RelatedDropdownFilter), ('funcionario_camf_evento__funcionario_camf', RelatedDropdownFilter), ('tipo_evento', RelatedDropdownFilter), ('classificacao_evento', RelatedDropdownFilter), ('evento_comunidade__comunidade', RelatedDropdownFilter)]
+    list_display = ('inicio', 'fim', 'descricao', 'local', 'exportar_pdf', 'indica_camf', 'situacao_evento', 'tipo_evento', 'classificacao_evento')
     autocomplete_fields = ['instituicao_evento', 'tipo_evento', 'classificacao_evento']
     inlines = [EventoInstituicao, EventoDocumento, EventoComunidade, EventoFuncionario, EventoAtividade, EventoOcorrencia]
 

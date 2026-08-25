@@ -57,6 +57,8 @@ CATALOGOS = [
     "ati_camf_rubrica_padrao",
     "ati_camf_classificacao_atividade",
     "ati_camf_situacao_atividade",
+    "ati_camf_classificacao_indicador",   # Processo/Resultado — catálogo desde 25/08
+    "ati_camf_situacao_evento",           # substituiu evento.indica_cancelado
     "ati_camf_cargo_padrao",
     "ati_camf_cbo",                      # 2.694 — tabela oficial do Ministério do Trabalho
     "ati_camf_classificacao_rh",

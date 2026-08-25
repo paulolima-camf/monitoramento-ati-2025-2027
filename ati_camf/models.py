@@ -1,4 +1,5 @@
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.safestring import mark_safe
 
@@ -82,11 +83,43 @@ class classificacao_rh(models.Model):
         managed, verbose_name, verbose_name_plural = True, 'Funcionários - Classificação de RH', 'Funcionários - Classificações de RH'
         ordering = ['nome']
 
+class classificacao_indicador(models.Model):
+    """Processo × Resultado. Era um `IntegerField` com o significado escrito só num
+    `db_comment` — `0 - processo 1 - resultado` —, duplicado em `ati_camf.indicador_padrao` e
+    `ati_orc.indicador`. Quem abrisse a tabela via uma coluna de inteiros, e nada impedia gravar
+    `7`: sem `choices`, sem catálogo, sem validação. Virou catálogo em 25/08/2026, igual aos
+    outros (`classificacao_atividade`, `situacao_atividade`)."""
+    id = models.AutoField(primary_key=True)
+    nome = models.CharField(unique=True, max_length=50, verbose_name='Nome')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.nome}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Indicadores - Classificação', 'Indicadores - Classificações'
+        ordering = ['id']
+
+class situacao_evento(models.Model):
+    """Em que pé está o evento. Substitui o booleano `indica_cancelado`, que era rotulado
+    "Cancelada / Arquivada" — dois estados diferentes no mesmo campo: cancelada não aconteceu,
+    arquivada aconteceu e saiu de vista. `evento` era a única tabela de agenda sem catálogo de
+    situação, enquanto `atividade` já tinha o dela."""
+    id = models.AutoField(primary_key=True)
+    nome = models.CharField(unique=True, max_length=50, verbose_name='Nome')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.nome}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Eventos - Situação', 'Eventos - Situações'
+        ordering = ['id']
+
 class indicador_padrao(models.Model):
     id = models.AutoField(primary_key=True)
     nome = models.CharField(unique=True, max_length=50, verbose_name='Nome')
     descricao = models.TextField(verbose_name='Descrição')
-    classificacao_indicador = models.IntegerField(db_comment='0 - processo 1 - resultado')
+    classificacao_indicador = models.ForeignKey(classificacao_indicador, models.PROTECT,
+                                                verbose_name='Classificação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):

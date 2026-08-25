@@ -34,11 +34,40 @@ class atividade(models.Model):
     descricao_metodologica = models.TextField(blank=True, null=True, verbose_name='Descrição metodológica')
     situacao_atividade = models.ForeignKey(situacao_atividade, models.PROTECT, verbose_name='Situação')
     classificacao_atividade = models.ForeignKey(classificacao_atividade, models.PROTECT, verbose_name='Classificação')
+    # Os dois `indica_ausencia_*` PODERIAM ser derivados de `produto_atividade` /
+    # `indicador_atividade` — se não há linha lá, não há produto. Ficam de propósito, porque
+    # "declaro que esta atividade não gera produto" é diferente de "ainda não preenchi", e é essa
+    # diferença que permite à CAMF cobrar quem esqueceu sem cobrar quem já respondeu.
+    #
+    # O risco de manter os dois é a contradição — marcar "não gera produto" E cadastrar produtos.
+    # É o que o `clean()` abaixo impede. Decisão do Paulo, 25/08/2026 (auditoria de campos).
     indica_ausencia_produto = models.BooleanField(default=0, db_default=0, verbose_name='Não gera produto')
     indica_ausencia_indicador = models.BooleanField(default=0, db_default=0, blank=True, null=True, verbose_name='Não possui indicador')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
+
+    def clean(self):
+        """Não deixa a declaração de ausência contradizer o que está cadastrado.
+
+        Sem isto, marcar "não gera produto" e ter três produtos vinculados grava sem reclamar —
+        e aí um relatório de "atividades sem produto" mente. É a trava que justifica manter os
+        dois campos em vez de derivá-los."""
+        super().clean()
+        if not self.pk:
+            return
+        erros = {}
+        if self.indica_ausencia_produto and produto_atividade.objects.filter(atividade=self).exists():
+            erros['indica_ausencia_produto'] = (
+                'Esta atividade está marcada como "não gera produto", mas tem produto '
+                'cadastrado. Desmarque, ou remova os produtos.')
+        if self.indica_ausencia_indicador and indicador_atividade.objects.filter(atividade=self).exists():
+            erros['indica_ausencia_indicador'] = (
+                'Esta atividade está marcada como "não possui indicador", mas tem indicador '
+                'cadastrado. Desmarque, ou remova os indicadores.')
+        if erros:
+            raise ValidationError(erros)
+
     def __str__(self):
         return f'{self.plano} - {self.dt_inicio} - {self.dt_fim} - {self.descricao}'
     class Meta:
@@ -81,7 +110,8 @@ class rateio_planejado(models.Model):
 class indicador(models.Model):
     id = models.AutoField(primary_key=True)
     nome = models.CharField(unique=True, max_length=100, verbose_name='Indicador')
-    classificacao_indicador = models.IntegerField(db_comment='0 - processo 1 - resultado')
+    classificacao_indicador = models.ForeignKey(classificacao_indicador, models.PROTECT,
+                                                verbose_name='Classificação')
     meta_valor = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Meta (valor)')
     indicador_padrao = models.ForeignKey(indicador_padrao, models.PROTECT, verbose_name='Indicador padrão')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
