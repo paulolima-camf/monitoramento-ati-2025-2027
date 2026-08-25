@@ -20,7 +20,7 @@ Um `.xlsx` por tabela, cada um com três abas:
     ids           os números que ela precisa referenciar (planos, região, rubricas...)
 
 Uso:
-    python manage.py gerar_exemplos_orcamento --ati NACAB --saida "c:\\...\\NACAB_exemplos"
+    python manage.py gerar_exemplos_orcamento --ati IBGP --saida "c:\\...\\IBGP_exemplos"
 """
 
 from datetime import date
@@ -33,6 +33,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import models as djm
 
 from ati_camf.blocos import BLOCOS, TAMANHO
+from ati_camf.management.commands import _como_preencher as como_preencher
 from ati_camf.models import (cargo_padrao, cbo, classificacao_atividade, classificacao_rh,
                              instituicao, plano, regiao, rubrica_padrao, situacao_atividade,
                              tipo_demissao)
@@ -48,7 +49,25 @@ TABELAS = [
 VERDE = "1F6F63"
 CINZA_CLARO = "EFEDE6"
 
+
+def ajuda_regiao(regioes):
+    """`regiao_id` é a única ajuda que muda de ATI para ATI — as demais valem para todas.
+
+    Ficava cravada com o valor da NACAB, então Guaicuy, IBGP e ADAI recebiam a instrução de usar
+    a região dela. Erro silencioso: a planilha subiria, com a região errada em toda atividade.
+    """
+    if not regioes:
+        return "Opcional. Ver a aba 'ids'."
+    if len(regioes) == 1:
+        r = regioes[0]
+        return f"Opcional. Para a sua ATI é sempre {r.id} ({r.codigo}). Ver a aba 'ids'."
+    opcoes = ", ".join(f"{r.id} ({r.codigo})" for r in regioes)
+    return (f"Opcional. A sua ATI atende mais de uma região — escolha a da atividade: "
+            f"{opcoes}. Ver a aba 'ids'.")
+
+
 # Texto por coluna. O que não estiver aqui recebe uma descrição derivada do model.
+# `regiao_id` não entra: depende da ATI, ver `ajuda_regiao`.
 AJUDA = {
     "id": "O NÚMERO DA LINHA. Comece no primeiro id livre do seu bloco e vá somando 1. "
           "Nunca deixe em branco e nunca repita.",
@@ -58,7 +77,6 @@ AJUDA = {
     "descricao": "O texto como está no plano de trabalho. Único dentro do plano.",
     "meta_id": "O id da META a que esta atividade pertence — o número que você usou na planilha "
                "de meta. Uma atividade pertence a UMA meta só.",
-    "regiao_id": "Opcional. Para a NACAB é sempre 3 (R3). Ver a aba 'ids'.",
     "codigo": "O código da atividade no seu plano (MA01, MG00...).",
     "dt_inicio": "Data no formato AAAA-MM-DD. Ex.: 2026-05-01",
     "dt_fim": "Data no formato AAAA-MM-DD. Ex.: 2027-05-31",
@@ -188,6 +206,12 @@ class Command(BaseCommand):
             self._planilha(arq, tabela, inst, planos, regioes, primeiro_id, bloco)
             gerados.append(arq.name)
 
+        # O documento sai junto, gerado dos mesmos números — ver `_como_preencher.py` para o
+        # porquê de ele não ser escrito à mão.
+        guia = destino / "COMO_PREENCHER.md"
+        guia.write_text(como_preencher.montar(inst, bloco), encoding="utf-8")
+        gerados.append(guia.name)
+
         self.stdout.write(self.style.SUCCESS(f"Gerados em {destino}:"))
         for g in gerados:
             self.stdout.write(f"  {g}")
@@ -285,7 +309,8 @@ class Command(BaseCommand):
                     break
             obrig = "SIM" if c == "id" or (campo is not None and not campo.null
                                            and not campo.primary_key) else "não"
-            texto = AJUDA.get(c) or (campo.verbose_name if campo is not None else "")
+            texto = (ajuda_regiao(regioes) if c == "regiao_id"
+                     else AJUDA.get(c) or (campo.verbose_name if campo is not None else ""))
             if campo is not None and isinstance(campo, djm.CharField) and c not in AJUDA:
                 texto = f"{texto} (até {campo.max_length} caracteres)"
             linha = ws2.max_row + 1
