@@ -109,6 +109,7 @@ Estão detalhadas em [`system_design.md`](system_design.md). As que mais pegam:
 | [`explicação/`](explicação/) | O que cada domínio significa no negócio |
 | [`explicação/diagrama-er-no-dbeaver.md`](explicação/diagrama-er-no-dbeaver.md) | Passo a passo do diagrama ER pelo DBeaver, e quando usar cada versão |
 | [`explicação/deploy-vm-nova.md`](explicação/deploy-vm-nova.md) | **O procedimento de deploy** na VM do Google Cloud, do `gcloud create` ao backup testado |
+| [`explicação/auditoria-campos-redundantes.md`](explicação/auditoria-campos-redundantes.md) | Os 19 booleanos do schema revisados antes do deploy — o que é redundante, o que fica e por quê |
 | [`reuniao/`](reuniao/) | Transcrições e sínteses das reuniões |
 
 ---
