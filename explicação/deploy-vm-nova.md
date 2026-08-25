@@ -110,8 +110,8 @@ Garanta que ele **não escuta na rede**:
 grep -n bind-address /etc/mysql/mysql.conf.d/mysqld.cnf   # tem que ser 127.0.0.1
 ```
 
-Banco e usuário da aplicação. **Senha nova, gerada agora** — nunca a do ambiente local, e nunca a
-antiga (`a%Sj38mH!`, que segue válida na VM antiga de propósito):
+Banco e usuário da aplicação. **Senha nova, gerada agora** — nunca a do ambiente local, e nunca
+a do sistema antigo, que segue válida na VM antiga de propósito:
 
 ```bash
 sudo mysql
@@ -491,8 +491,8 @@ O `unattended-upgrades` cuida do grosso, mas:
 - **Não rode `importar_camf_do_antigo` na VM.** Ele lê do banco antigo, que não é alcançável de
   lá — e o resultado dele já vem pronto na carga do passo 6.
 - **Não exponha o MySQL.** Para o DBeaver, túnel SSH.
-- **Não reaproveite a senha do banco local nem a da VM antiga.** A antiga (`a%Sj38mH!`) continua
-  válida lá de propósito, e é exatamente por isso que não pode ser a nova.
+- **Não reaproveite a senha do banco local nem a do sistema antigo.** A do sistema antigo
+  continua válida na VM antiga de propósito, e é exatamente por isso que não pode ser a nova.
 - **Não copie a `chave_gcp.pem`** para a máquina nova. Ela é a chave root da VM antiga.
 - **Não mexa na VM antiga.** Ela roda o sistema do ciclo anterior e não será atualizada.
 

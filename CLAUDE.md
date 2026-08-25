@@ -240,8 +240,10 @@ pro tipo de plano; nenhum booleano paralelo foi portado.
 - **Banco**: MySQL Server 8.0 local (Windows), serviço `MySQL80`, porta **3307**. Banco
   `monitoramento_ati_2025_2027` (criado 2026-08-06, mesmo servidor local do repo de referência,
   mas banco separado — o banco `monitoramento_ati` do repo de referência continua intocado).
-  Usuário `monitoramento_ati` / senha `a%Sj38mH!` (mesmas credenciais de app do repo de
-  referência, reaproveitadas por conveniência local — óbvio que isso muda antes de produção).
+  Usuário `monitoramento_ati`. **A senha não fica aqui**: este arquivo é versionado, e o valor
+  que estava escrito neste ponto era o mesmo do sistema antigo — que continua válido na VM antiga
+  de propósito. Foi trocada em 19/08/2026; a nova está no `.env` (não versionado) e, para consulta
+  humana, no `CLAUDE.md` da raiz do workspace, que não é repositório.
 - **Python**: venv em `venv/` (gitignored), Python 3.12, dependências de `requirements.txt`
   (mesma lista limpa do repo de referência, + `reportlab`/`Unidecode`/`pillow` que já vinham
   nela). Instalado e testado com sucesso em 2026-08-06.
