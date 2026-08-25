@@ -85,6 +85,44 @@ para o arquivo.
 
 ---
 
+## Onde ficam os entregáveis das ATIs
+
+Fora do repositório, em `~/Documents/dumps/` — `*.sql` é gitignored em todo nível, mas o
+conteúdo continua sendo dado sensível no disco.
+
+**Uma pasta por ATI, com tudo dentro.** É a regra desde 25/08/2026, depois de uma cópia
+desatualizada das planilhas da ADAI ficar num lugar enquanto a boa estava em outro:
+
+```
+~/Documents/dumps/<ATI>/
+    monitoramento_ati_2025_2027_estrutura_<ATI>_<data>.sql   o dump
+    Banco_Dados_2025-2027_documentacao_<ATI>_<data>.pdf      a documentação
+    Banco_Dados_2025-2027_documentacao_<ATI>_<data>.docx     a mesma, em Word
+    exemplo_orc.sql                                          o modelo de script
+    <ATI>_exemplos/                                          as 8 planilhas + COMO_PREENCHER.md
+    _substituidos/                                           as versões anteriores
+```
+
+`_substituidos/` existe para não haver dois arquivos parecidos na hora de enviar. Nada é
+apagado; o que foi superado só sai da frente.
+
+Gerar o pacote de uma ATI são cinco comandos, nesta ordem:
+
+```bash
+D=~/Documents/dumps/IBGP
+python manage.py gerar_dump_ati           --ati IBGP --saida "$D"
+python manage.py gerar_pdf_ati            --ati IBGP --saida "$D"
+python manage.py gerar_docx_ati           --ati IBGP --saida "$D"
+python manage.py gerar_exemplo_orc_ati    --ati IBGP --saida "$D"
+python manage.py gerar_exemplos_orcamento --ati IBGP --saida "$D/IBGP_exemplos"
+```
+
+> ⚠️ Antes de enviar, o checklist do [`CLAUDE.md` da raiz](../CLAUDE.md): abrir o `.docx` e
+> **ler**, conferir o bloco impresso (ADAI 1 · NACAB 2 · Guaicuy 4 · IBGP 5), conferir os ids de
+> plano contra o banco, e conferir que o `exemplo_orc.sql` usa o bloco daquela ATI.
+
+---
+
 ## Convenções que não são óbvias
 
 Estão detalhadas em [`system_design.md`](system_design.md). As que mais pegam:

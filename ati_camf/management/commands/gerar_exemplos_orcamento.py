@@ -19,8 +19,11 @@ Um `.xlsx` por tabela, cada um com três abas:
     como preencher  coluna por coluna: o que é, obrigatório, formato, cuidados
     ids           os números que ela precisa referenciar (planos, região, rubricas...)
 
-Uso:
-    python manage.py gerar_exemplos_orcamento --ati IBGP --saida "c:\\...\\IBGP_exemplos"
+Uso — a saída vai DENTRO da pasta da ATI, junto com o dump e a documentação. Uma pasta por
+ATI, com tudo dentro, é a regra desde 25/08/2026 (ver README, "Onde ficam os entregáveis"):
+
+    python manage.py gerar_exemplos_orcamento --ati IBGP \\
+        --saida "c:\\Users\\PauloLima\\Documents\\dumps\\IBGP\\IBGP_exemplos"
 """
 
 from datetime import date
