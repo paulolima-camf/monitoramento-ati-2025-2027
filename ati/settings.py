@@ -49,6 +49,28 @@ CSRF_TRUSTED_ORIGINS = [
     o.strip() for o in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()
 ]
 
+# Endurecimento de HTTPS. Ligado por variável porque em desenvolvimento o sistema roda em HTTP
+# puro — com `SECURE_SSL_REDIRECT` ligado, o `runserver` entraria em laço de redirecionamento.
+#
+# Quem termina o TLS é o nginx; o Django recebe a requisição em HTTP pelo socket local e só sabe
+# que a origem era HTTPS pelo cabeçalho `X-Forwarded-Proto`. Sem `SECURE_PROXY_SSL_HEADER` ele
+# acharia que tudo é HTTP e redirecionaria em laço.
+#
+# ⚠️ Esse cabeçalho só pode ser confiado porque o nginx o DEFINE em toda requisição
+# (`proxy_set_header X-Forwarded-Proto $scheme`), sobrescrevendo o que o cliente mandar. Se um dia
+# o gunicorn ficar exposto direto, tire isto — senão qualquer um se declara HTTPS.
+USAR_HTTPS = os.environ.get('USAR_HTTPS', 'False') == 'True'
+if USAR_HTTPS:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    # O banco tem CPF, salário e dado de pessoa atingida: a sessão não pode trafegar em claro
+    # nem uma vez. Um ano, com subdomínios — só depois de confirmar que o certificado renova.
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
+
 # Application definition
 
 INSTALLED_APPS = [

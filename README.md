@@ -67,7 +67,8 @@ Os que existem para produzir o que é enviado às ATIs:
 | `gerar_dump_ati --ati NOME --saida PASTA` | Dump com a estrutura completa, os catálogos e o cadastro base **só daquela ATI** |
 | `gerar_pdf_ati` / `gerar_docx_ati` | A documentação que acompanha o dump — mesma fonte, dois formatos |
 | `gerar_exemplo_orc_ati --ati NOME` | O `exemplo_orc.sql` daquela ATI, com o bloco de ID e os ids de plano dela |
-| `gerar_exemplos_orcamento --ati NOME` | Os 4 `.xlsx` de orçamento para a ATI preencher — **com coluna `id`**, os ids reais dela e abas de instrução |
+| `gerar_exemplos_orcamento --ati NOME` | Os 8 `.xlsx` de orçamento para a ATI preencher — **com coluna `id`**, os ids reais dela e abas de instrução |
+| `gerar_dump_producao --saida PASTA` | A **carga inicial do banco de produção**: só catálogo, cadastro e dado da CAMF, com os ids originais. Recusa gerar se houver dado de ATI |
 | `gerar_diagrama_er` / `gerar_diagrama_drawio` | O diagrama do banco, em Mermaid ou `.drawio` |
 | `cadastrar_atis_2025_2027` | Cadastra as 4 ATIs e os 6 planos do ciclo (tem `--dry-run`) |
 | `popular_nacab_orc_v2` | Recarrega o `ati_orc` da NACAB a partir das planilhas oficiais |
@@ -107,6 +108,7 @@ Estão detalhadas em [`system_design.md`](system_design.md). As que mais pegam:
 | [`system_design.md`](system_design.md) | Convenções técnicas e achados de modelagem |
 | [`explicação/`](explicação/) | O que cada domínio significa no negócio |
 | [`explicação/diagrama-er-no-dbeaver.md`](explicação/diagrama-er-no-dbeaver.md) | Passo a passo do diagrama ER pelo DBeaver, e quando usar cada versão |
+| [`explicação/deploy-vm-nova.md`](explicação/deploy-vm-nova.md) | **O procedimento de deploy** na VM do Google Cloud, do `gcloud create` ao backup testado |
 | [`reuniao/`](reuniao/) | Transcrições e sínteses das reuniões |
 
 ---

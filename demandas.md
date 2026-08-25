@@ -124,6 +124,31 @@ que tinham cópia própria (`gerar_exemplos_orcamento`, `gerar_exemplo_orc_ati`,
 **deixou de ter `2` como padrão** — rodar `--ati IBGP` sem passar o bloco imprimia bloco 2 no
 documento da IBGP. Agora o bloco vem da ATI, e o argumento só existe para sobrepor de propósito.
 
+## 🚀 Procedimento de deploy — escrito em 25/08
+
+[`explicação/deploy-vm-nova.md`](explicação/deploy-vm-nova.md), 12 passos. Escrito, **não
+executado** — a criação da VM depende da aprovação de custo, e o e-mail foi para a gestão em
+25/08.
+
+O que mudou no código por causa dele:
+
+- **`gerar_dump_producao`** — a carga inicial do banco de produção. 28 tabelas, 7.652 linhas: os
+  catálogos (CBO com 2.694), o cadastro base (5 instituições, 8 planos, as regiões), o domínio da
+  CAMF (24 funcionários, 9 objetivos, 4.688 relatos) e `auth_user` com as 28 contas. **Ids
+  originais** — a equipe usa URL do admin com o id dentro. **Hash de senha preservado** — os dois
+  sistemas são Django e usam `pbkdf2_sha256`, então ninguém redefine nada. E uma trava: o comando
+  **recusa gerar** se qualquer tabela de `ati_orc` ou `ati_acomp` tiver linha.
+- **`USAR_HTTPS`** no `settings.py` — `SECURE_SSL_REDIRECT`, cookie seguro, HSTS e
+  `SECURE_PROXY_SSL_HEADER`, ligados por variável para o `runserver` local (HTTP puro) não entrar
+  em laço de redirecionamento. Sem isso, `check --deploy` acusava 4 avisos de segurança; com as
+  variáveis de produção sobra **um**, o `X_FRAME_OPTIONS='SAMEORIGIN'` herdado do sistema antigo,
+  que está documentado no checklist como item a testar — não a trocar no dia do deploy.
+
+Uma coisa **não** foi possível verificar aqui: o ensaio da carga num banco limpo. O usuário
+`monitoramento_ati` do MySQL local não tem privilégio para criar banco — o que está **certo** e é
+a mesma restrição que o procedimento manda aplicar na VM. O ensaio é o passo 5 do procedimento,
+onde há root.
+
 ## 🐛 Aberto — nenhuma conta bancária cadastrada
 
 `lancamento` aponta para `conta_bancaria`, e **não existe nenhuma no banco** (a limpeza do
