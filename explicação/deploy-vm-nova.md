@@ -18,7 +18,7 @@ juntaria o novo ao que já se decidiu não mexer.
 | | |
 |---|---|
 | **Custo aprovado?** | E-mail enviado à gestão em 25/08. **Não crie a VM antes da resposta.** |
-| **Domínio** | Precisa de um subdomínio novo. `monitoramentoati.camf.org.br` é do sistema **antigo** e continua apontando para a VM antiga. Sugestão: `monitoramento2025.camf.org.br`. Quem controla o DNS da `camf.org.br` precisa criar o registro A antes do passo 9 (certbot) |
+| **Domínio** | Decisão à parte, com três caminhos e uma recomendação — ver a seção **"O domínio"** logo abaixo. O DNS da `camf.org.br` fica na **A2 Hosting**, não no Google |
 | **Acesso ao repositório** | O repo é **privado**. A VM precisa de uma *deploy key* (chave SSH só-leitura cadastrada no repositório) — não use a sua chave pessoal na máquina |
 | **A carga inicial** | Gerada no seu Windows por `gerar_dump_producao` (passo 6). Ela tem hash de senha e dado pessoal: sobe por `scp`, carrega, e é apagada da VM |
 | **Chave da VM antiga** | `credencial_db/chave_gcp.pem` é a chave **root da VM antiga**. Não reaproveite: a VM nova nasce com chave própria e sem login de root |
@@ -27,6 +27,105 @@ juntaria o novo ao que já se decidiu não mexer.
 volume é pequeno e o Cloud SQL dobraria o custo), gunicorn atrás do nginx, TLS pelo certbot.
 
 Ao longo do texto, `SUBSTITUA` marca o que muda de instalação para instalação.
+
+---
+
+## O domínio
+
+**Onde ele mora**: o DNS da `camf.org.br` está na **A2 Hosting** — os servidores autoritativos são
+`ns1..ns4.a2hosting.com`. Não é no Google Cloud DNS. Então toda mudança de nome é feita no painel
+da A2 (cPanel → **Zone Editor**), e não por `gcloud`.
+
+**Como está hoje**: `monitoramentoati.camf.org.br` → `34.23.115.242`, que é a VM antiga.
+TTL de 3 horas — importa para a janela de troca.
+
+### As três opções
+
+| | Como funciona | Veredito |
+|---|---|---|
+| **A · Subdomínio novo** `monitoramento2025.camf.org.br` | Um registro A novo apontando para o IP da VM nova. O antigo continua no ar, intocado | Funciona. Mais um nome para as ATIs decorarem |
+| **B · Caminho** `monitoramentoati.camf.org.br/2026` | **DNS não faz isso.** Nome resolve para IP, e IP não tem caminho. Só um servidor web na frente pode dividir por `/2026` | ❌ **Não fazer** — ver abaixo |
+| **C · Reaproveitar o nome** — apontar `monitoramentoati.camf.org.br` para a VM nova e deixar a antiga sem domínio | Editar o registro A que já existe. A VM antiga passa a ser acessada só por IP, via túnel SSH no DBeaver | ✅ **Recomendado** |
+
+### Por que a B não
+
+Para `/2026` cair na VM nova, alguém teria que receber a requisição em
+`monitoramentoati.camf.org.br` e repassar. Esse alguém seria o **nginx da VM antiga** — a máquina
+que a gente decidiu **não atualizar nunca mais**. Consequências:
+
+- O sistema novo passa a **depender da máquina que não recebe patch**. Ela cair, ou ser invadida,
+  derruba (ou compromete) o novo junto. É exatamente o acoplamento que a decisão de 21/08 evitou
+  ao recusar dividir a mesma VM.
+- O certificado TLS ficaria na VM antiga, e o tráfego faria **São Paulo → Virgínia → São Paulo**
+  (a VM antiga está em `us-east1`), a cada requisição.
+- O Django precisaria de `FORCE_SCRIPT_NAME='/2026'`, com `STATIC_URL` e `MEDIA_URL` prefixados —
+  e todo caminho absoluto em template teria que ser revisado. Trabalho real, para piorar a
+  arquitetura.
+
+Dá para fazer sem a VM antiga, colocando um balanceador do GCP na frente dos dois com regra por
+caminho. Aí não há acoplamento — mas é um componente pago a mais, para resolver um problema que a
+opção C resolve com uma linha no painel.
+
+### Por que a C
+
+O nome que as ATIs, a Josi e o Carlos já conhecem continua valendo, e não há nada novo para
+comunicar. E tem um ganho de segurança que vale por si:
+
+> Fechando 80 e 443 na VM antiga, **um Django sem manutenção deixa de estar exposto à internet**.
+> Hoje ele está — com `Allow HTTP traffic` e `Allow HTTPS traffic` ligados, numa máquina cujo
+> sistema não será mais atualizado.
+
+O acesso ao banco antigo continua igual ao de hoje: **túnel SSH pelo DBeaver**, que usa a porta 22
+e não depende de domínio nenhum.
+
+**Antes de decidir pela C, confirme que ninguém usa o Django antigo.** Não vale confiar na
+memória — o log diz:
+
+```bash
+# na VM antiga, requisições reais dos últimos 30 dias (fora robô e monitor)
+sudo zgrep -h "" /var/log/nginx/access.log* \
+  | grep -vE "bot|crawl|spider|health|uptime" \
+  | awk '{print $4}' | cut -d: -f1 | tr -d '[' | sort | uniq -c | tail -30
+```
+
+Se aparecer movimento humano, pare e descubra de quem é antes de trocar.
+
+### Passo a passo da troca (opção C)
+
+Como o TTL é de 3 horas, uma troca feita sem preparo deixa o nome oscilando entre as duas máquinas
+por até 3 horas. Faça em duas etapas:
+
+**Um dia antes** — cPanel da A2 Hosting → **Zone Editor** → domínio `camf.org.br` → **Manage**:
+localize o registro **A** de `monitoramentoati`, clique em **Edit** e **só baixe o TTL para
+`300`**. Não mexa no IP ainda. Espere as 3 horas do TTL antigo passarem.
+
+**No dia** — com a VM nova pronta até o passo 8 (o site respondendo por IP, ainda sem
+certificado):
+
+1. Zone Editor → **Edit** no registro A de `monitoramentoati` → troque o IP para o da VM nova.
+2. Espere ~5 minutos e confira: `nslookup monitoramentoati.camf.org.br` tem que devolver o IP
+   novo. (No Windows, `ipconfig /flushdns` limpa o cache local.)
+3. **Só então** rode o certbot na VM nova (passo 9) — ele valida o domínio acessando `http://` no
+   IP que o DNS aponta. Antes disso ele falha, e falhar demais bate no limite de emissão do Let's
+   Encrypt.
+4. Na VM antiga: desligue a renovação, que agora falharia para sempre, e feche as portas web:
+   ```bash
+   sudo systemctl disable --now certbot.timer     # na VM antiga
+   ```
+   E no console do GCP, na VM antiga: **desmarque** `Allow HTTP traffic` e
+   `Allow HTTPS traffic`.
+5. Volte o TTL para `3600` no cPanel.
+
+**Se der errado**: é reversível em 5 minutos — Zone Editor, aponte o A de volta para
+`34.23.115.242`, e religue os dois firewalls da VM antiga. Foi justamente para isso que o TTL
+ficou em 300.
+
+> Se preferir a opção A (subdomínio novo), o caminho é o mesmo, só que em vez de **Edit** você usa
+> **+ A Record**: *Name* `monitoramento2025`, *TTL* `3600`, *Record Type* `A`, *Address* o IP da
+> VM nova. Nada precisa ser desligado na VM antiga — e nada de segurança melhora nela também.
+
+Onde quer que a escolha caia, o nome escolhido tem que aparecer em **três lugares**:
+`ALLOWED_HOSTS` e `CSRF_TRUSTED_ORIGINS` no `.env` (passo 4), e `server_name` no nginx (passo 9).
 
 ---
 
@@ -40,7 +139,7 @@ gcloud compute instances create monitoramento-ati-2025 \
   --machine-type=e2-small \
   --image-family=ubuntu-2404-lts-amd64 \
   --image-project=ubuntu-os-cloud \
-  --boot-disk-size=30GB \
+  --boot-disk-size=20GB \
   --boot-disk-type=pd-balanced \
   --tags=http-server,https-server \
   --metadata=enable-oslogin=TRUE
@@ -53,6 +152,26 @@ suba para `e2-medium`; é troca de tipo de máquina com a VM desligada, não rei
 
 **`enable-oslogin`** faz o acesso SSH usar a identidade Google de cada pessoa, em vez de uma chave
 solta no disco. É o que evita repetir o problema da `chave_gcp.pem`.
+
+**Por que 20 GB e não mais**: o Ubuntu ocupa ~3 GB, o venv ~400 MB, e o banco inteiro é ridículo
+de pequeno — a carga inicial completa tem 1,2 MB, e com índices o MySQL não passa de algumas
+dezenas de MB. Os backups locais são 14 arquivos de ~2 MB. É a mesma medida da VM antiga, que roda
+desde março/2025 sem apertar.
+
+A única coisa que cresce de verdade é **`arquivos/`** (o `MEDIA_ROOT`): comprovante, extrato
+bancário e **foto de lista de presença**, que sai de celular com 2–5 MB cada. Se a CAMF passar a
+registrar muito evento com foto, é aí que o disco enche.
+
+Disco no GCP **cresce sem desligar a máquina, e nunca encolhe** — então começar pequeno é a opção
+sem arrependimento. Se um dia o `df -h` passar de 70%:
+
+```bash
+gcloud compute disks resize monitoramento-ati-2025 --size=40GB --zone=southamerica-east1-a
+# na VM, sem reiniciar:
+sudo growpart /dev/sda 1 && sudo resize2fs /dev/sda1
+```
+
+Ficar de olho no `df -h` é um item da rotina mensal (passo 12).
 
 IP estático (senão ele muda a cada reinício e o DNS aponta para o vazio):
 
@@ -153,8 +272,8 @@ sudo chmod 600 .env
 ```ini
 SECRET_KEY=            # gere: python3 -c "import secrets; print(secrets.token_urlsafe(50))"
 DEBUG=False
-ALLOWED_HOSTS=monitoramento2025.camf.org.br
-CSRF_TRUSTED_ORIGINS=https://monitoramento2025.camf.org.br
+ALLOWED_HOSTS=monitoramentoati.camf.org.br
+CSRF_TRUSTED_ORIGINS=https://monitoramentoati.camf.org.br
 USAR_HTTPS=False       # vira True só no passo 9, depois que o certificado existir
 DB_NAME=monitoramento_ati_2025_2027
 DB_USER=monitoramento_ati
@@ -326,7 +445,7 @@ sudo systemctl status monitoramento.service
 ```nginx
 server {
     listen 80;
-    server_name monitoramento2025.camf.org.br;   # SUBSTITUA
+    server_name monitoramentoati.camf.org.br;   # SUBSTITUA
 
     client_max_body_size 25M;   # upload de .xlsx e de script SQL
 
@@ -349,7 +468,7 @@ sudo rm -f /etc/nginx/sites-enabled/default
 sudo nginx -t && sudo systemctl reload nginx
 
 sudo apt install -y certbot python3-certbot-nginx
-sudo certbot --nginx -d monitoramento2025.camf.org.br
+sudo certbot --nginx -d monitoramentoati.camf.org.br
 ```
 
 O certbot instala o timer de renovação sozinho. Confirme: `systemctl list-timers | grep certbot`.
