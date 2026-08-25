@@ -279,6 +279,13 @@ SET FOREIGN_KEY_CHECKS = 0;
         corpo_estrutura, n_create = re.subn(
             r"^CREATE TABLE `", "CREATE TABLE IF NOT EXISTS `", corpo_estrutura, flags=re.M)
 
+        # Tira o contador de auto-increment. O mysqldump o inclui no CREATE TABLE, e ele vem do
+        # banco de DESENVOLVIMENTO — então os dumps de ADAI, IBGP e Guaicuy saíam com contador na
+        # faixa 2, que é da NACAB, resíduo de teste local. Se uma delas deixasse o banco escolher
+        # um id, ele nasceria dentro do bloco de outra assessoria: exatamente a colisão que o
+        # esquema de blocos existe para impedir.
+        corpo_estrutura, n_auto = re.subn(r" AUTO_INCREMENT=\d+", "", corpo_estrutura)
+
         # Rede de segurança: se um dia alguém tirar o --skip-add-drop-table, isto aqui grita em vez
         # de deixar um DROP passar despercebido para dentro do arquivo que vai para a ATI.
         drops = [l for l in corpo_estrutura.splitlines() if l.lstrip().upper().startswith("DROP ")]

@@ -3,12 +3,13 @@
 
 POR QUE NÃO O EXEMPLO DO PORTAL
 -------------------------------
-O portal já baixa um exemplo por tabela, mas ele **não traz a coluna `id`** — no portal o id é
-atribuído na hora. Num arquivo que a ATI preenche e devolve, isso é problema: sem `id` explícito o
-banco usaria auto-increment, e o dado cairia **fora do bloco de milhão** reservado à ATI.
+O portal baixa um exemplo por tabela — e desde 24/08/2026 ele também traz a coluna `id` no bloco
+da ATI (antes não trazia, e o dado entrava por auto-increment fora do bloco). Os dois caminhos
+concordam; o que este comando faz a mais é o **pacote para trabalhar fora do sistema**: as 8
+tabelas de uma vez, com duas linhas de exemplo, a aba de instruções coluna a coluna e a aba de
+ids para consultar. É o que vai para o Drive quando a ATI ainda não usa o portal.
 
-Aqui o `id` é a primeira coluna, já com o número inicial do bloco no exemplo. O importador aceita
-`id` vindo do arquivo e recusa duplicata (ver `portal/importador.py`).
+O importador aceita `id` vindo do arquivo e recusa duplicata (ver `portal/importador.py`).
 
 O QUE SAI
 ---------
@@ -31,6 +32,7 @@ from openpyxl.utils import get_column_letter
 from django.core.management.base import BaseCommand, CommandError
 from django.db import models as djm
 
+from ati_camf.blocos import BLOCOS, TAMANHO
 from ati_camf.models import (cargo_padrao, cbo, classificacao_atividade, classificacao_rh,
                              instituicao, plano, regiao, rubrica_padrao, situacao_atividade,
                              tipo_demissao)
@@ -42,8 +44,6 @@ TABELAS = [
     "meta", "atividade", "orcamento_rubrica", "orcamento_atividade",
     "funcionario", "funcionario_custo", "rateio_planejado", "planejamento_atividade",
 ]
-
-BLOCOS = {"ADAI": 1, "NACAB": 2, "GUAICUY": 4, "IBGP": 5}
 
 VERDE = "1F6F63"
 CINZA_CLARO = "EFEDE6"
@@ -179,7 +179,7 @@ class Command(BaseCommand):
 
         destino = Path(opts["saida"])
         destino.mkdir(parents=True, exist_ok=True)
-        primeiro_id = bloco * 1_000_000 + 1
+        primeiro_id = bloco * TAMANHO + 1
 
         gerados = []
         for ordem, slug in enumerate(TABELAS, start=1):

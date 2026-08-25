@@ -84,20 +84,56 @@ documento). Histórico de descoberta (reuniões, leitura de ofícios/planos) foi
 referência `..\monitoramento-ati\` — este documento é a versão já **decidida**, não o processo de
 descoberta em si.
 
-## 🐛 Dois bugs abertos (21/08)
+## ✅ Os dois bugs de 21/08 — corrigidos em 24/08
 
-Detalhe completo no [`demandas.md` da raiz](../demandas.md).
+**1 · Os exemplos do portal não voltavam a subir.** Baixar o `.xlsx` de cada tabela e reenviar —
+o que uma ATI faz — falhava em 9 das 13. Duas causas: as FKs apontavam para `9000001`, id
+ilustrativo que não existe em banco nenhum; e **não havia coluna `id`**, então o registro entrava
+por auto-increment, fora do bloco de milhão da ATI — essa falhava em silêncio.
 
-**1 · Os exemplos que o portal oferece para download não voltam a subir.** Baixar o `.xlsx` de
-cada tabela e reenviar — o que uma ATI faria — falha em **9 das 13**. Duas causas: as FKs apontam
-para `9000001`, id ilustrativo que não existe em banco nenhum; e **não há coluna `id`**, então o
-registro entra por auto-increment, fora do bloco de milhão da ATI. A segunda falha em silêncio.
-Corrigir em `portal/exemplos.py`, no mesmo espírito do `gerar_exemplos_orcamento`.
+O que mudou em [`portal/exemplos.py`](portal/exemplos.py):
 
-**2 · O `gerar_dump_ati` leva o `AUTO_INCREMENT` do banco local.** São 61 ocorrências por arquivo,
-e o valor é o do banco de desenvolvimento: os dumps de ADAI, IBGP e Guaicuy saem com contador na
-faixa **2**, que é da NACAB. Corrigir removendo ` AUTO_INCREMENT=n` no pós-processamento — mesmo
-ponto onde já se troca `CREATE TABLE` por `CREATE TABLE IF NOT EXISTS` — e regerar os 4 dumps.
+| | |
+|---|---|
+| `id` virou a **primeira coluna** dos três formatos | e vem com o próximo id livre do bloco da ATI, não com o começo fixo do bloco — quem baixa depois de já ter carregado dado não recebe "id duplicado" |
+| FK deixou de ser número inventado | resolve contra o banco: primeiro o registro da própria ATI (via `fk_restritas`), depois o catálogo da CAMF; só cai no bloco quando o pai ainda não existe — e aí o número é o que ela vai usar mesmo |
+| Aviso novo na tela de envio | quando uma FK obrigatória não tem **nenhuma** opção para a ATI, a tela diz isso antes, em vez de deixar a pessoa descobrir pelo erro de validação (`fks_sem_opcao`) |
+
+**Verificado**, e é o teste que faltava: as 13 planilhas baixadas e reenviadas pelo caminho real
+do importador, na ordem de carga, dentro de uma transação desfeita — **12 de 13 gravam** com id
+no bloco 2. A 13ª é `lancamento`, e não é defeito de código: ver o item aberto logo abaixo.
+Pelo navegador, com o login `rodrigo.nacab`, as 13 telas de envio e os 39 downloads respondem 200.
+
+**2 · O `gerar_dump_ati` levava o `AUTO_INCREMENT` do banco local.** Eram 61 ocorrências por
+arquivo, com o contador do banco de desenvolvimento: ADAI, IBGP e Guaicuy saíam com contador na
+faixa **2**, que é da NACAB. Resolvido com um `re.subn(r" AUTO_INCREMENT=\d+", "", ...)` no mesmo
+pós-processamento que troca `CREATE TABLE` por `CREATE TABLE IF NOT EXISTS`. A palavra-chave
+`AUTO_INCREMENT` na coluna `id` continua onde tem que estar; só o contador saiu.
+
+**Os 4 pacotes foram regerados em 24/08** e conferidos por script: `0` DROP, `0`
+`AUTO_INCREMENT=`, e todo id de exemplo impresso no `.docx` e no `exemplo_orc.sql` dentro do
+bloco certo — ADAI 1 · NACAB 2 · Guaicuy 4 · IBGP 5. As versões antigas foram para
+`_substituidos/` dentro de cada pasta, para não haver dois arquivos parecidos na hora de enviar.
+
+### De quebra: uma única tabela de blocos
+
+A troca IBGP↔ADAI de 18/08 aconteceu porque o mapa de blocos estava escrito à mão em vários
+lugares. Agora existe [`ati_camf/blocos.py`](ati_camf/blocos.py) e mais nenhum: os três comandos
+que tinham cópia própria (`gerar_exemplos_orcamento`, `gerar_exemplo_orc_ati`, e o par
+`gerar_pdf_ati`/`gerar_docx_ati`) importam de lá. Nos geradores de PDF e DOCX, `--bloco-id`
+**deixou de ter `2` como padrão** — rodar `--ati IBGP` sem passar o bloco imprimia bloco 2 no
+documento da IBGP. Agora o bloco vem da ATI, e o argumento só existe para sobrepor de propósito.
+
+## 🐛 Aberto — nenhuma conta bancária cadastrada
+
+`lancamento` aponta para `conta_bancaria`, e **não existe nenhuma no banco** (a limpeza do
+`seed_demo` levou as de demonstração). Enquanto isso, nenhuma ATI consegue enviar lançamento:
+a validação recusa, corretamente, um `conta_bancaria_id` que não existe.
+
+A conta é cadastrada **pela CAMF**, pelo admin — não há tela no portal para ela, de propósito.
+Campos obrigatórios: `plano`, `finalidade`, `nome`, `saldo_inicial_extrato`, `nome_diretorio`.
+Não dá para inventar: o dado é bancário e real. **Falta o Paulo levantar as contas de cada plano
+e cadastrar.** A tela de envio já avisa a ATI enquanto isso não acontece.
 
 ## 🚨 Prazo crítico (confirmado em reunião, 2026-08-05; data exata confirmada 2026-08-07)
 

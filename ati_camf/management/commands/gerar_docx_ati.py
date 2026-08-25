@@ -18,7 +18,9 @@ from datetime import date
 from pathlib import Path
 
 from django.apps import apps
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
+
+from ati_camf.blocos import BLOCOS
 
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
@@ -53,14 +55,29 @@ def _sombrear(celula, hexcor):
     tc.append(shd)
 
 
+
+def _bloco_da_ati(ati):
+    """O bloco de milhão da ATI, de `ati_camf/blocos.py`.
+
+    O número vai IMPRESSO no documento que a ATI recebe: se sair errado, ela monta o script
+    inteiro na faixa de outra assessoria. Por isso é erro duro, não um valor padrão qualquer.
+    """
+    bloco = BLOCOS.get(ati.strip().upper())
+    if bloco is None:
+        raise CommandError(
+            f"Não sei o bloco de ID da ATI '{ati}'. Cadastre em ati_camf/blocos.py "
+            f"ou passe --bloco-id explicitamente.")
+    return str(bloco)
+
+
 class Command(BaseCommand):
     help = "Gera a documentação do banco em .docx editável (mesmo conteúdo do PDF)."
 
     def add_arguments(self, parser):
         parser.add_argument("--saida", required=True)
         parser.add_argument("--ati", default="NACAB", help="ATI de destino — filtra os IDs listados")
-        parser.add_argument("--bloco-id", default="2",
-                            help="Bloco de milhão usado no exemplo de INSERT")
+        parser.add_argument("--bloco-id", default=None,
+                            help="Bloco de milhão da ATI. Por padrão vem de ati_camf/blocos.py — só passe para sobrepor.")
 
     # ------------------------------------------------------------------ helpers
     def _h1(self, doc, texto):
@@ -143,7 +160,7 @@ class Command(BaseCommand):
         destino.mkdir(parents=True, exist_ok=True)
         ati = opts["ati"]
         arq = destino / f"Banco_Dados_2025-2027_documentacao_{ati}_{date.today():%Y%m%d}.docx"
-        bloco = opts["bloco_id"]
+        bloco = opts["bloco_id"] or _bloco_da_ati(ati)
 
         doc = Document()
         sec = doc.sections[0]

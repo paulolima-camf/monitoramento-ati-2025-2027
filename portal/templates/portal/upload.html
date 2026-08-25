@@ -14,6 +14,15 @@
   </div>
 </div>
 
+{% if fks_sem_opcao %}
+<div class="erro-box">
+  <h4>Ainda não dá para enviar esta tabela</h4>
+  <p>Ela depende de <strong>{{ fks_sem_opcao|join:", " }}</strong>, e não há nenhum registro
+    disponível para a sua instituição. Cadastre primeiro (ou peça à CAMF, quando o cadastro for
+    dela) — qualquer envio feito agora seria recusado na validação.</p>
+</div>
+{% endif %}
+
 {% if erros %}
 <div class="erro-box">
   <h4>{{ erros|length }} problema(s) encontrado(s) — nada foi salvo:</h4>

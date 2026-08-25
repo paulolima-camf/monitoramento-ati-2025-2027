@@ -32,12 +32,10 @@ import pathlib
 
 from django.core.management.base import BaseCommand, CommandError
 
+from ati_camf.blocos import bloco_da
 from ati_camf.models import instituicao, instituicao_regiao, plano
 
 MODELO = pathlib.Path(__file__).resolve().parents[3] / "exemplo_envio" / "exemplo_orc_modelo.sql"
-
-# Bloco de milhão reservado a cada ATI. Ver docstring — não confiar no CLAUDE.md da raiz.
-BLOCOS = {"ADAI": "1", "NACAB": "2", "GUAICUY": "4", "IBGP": "5"}
 
 
 class Command(BaseCommand):
@@ -47,7 +45,7 @@ class Command(BaseCommand):
         parser.add_argument("--saida", required=True, help="Pasta de destino (fora do repositório)")
         parser.add_argument("--ati", required=True, help="Nome (ou parte) da ATI")
         parser.add_argument("--bloco-id", default=None,
-                            help="Sobrepõe o bloco padrão da tabela BLOCOS")
+                            help="Sobrepõe o bloco vindo de ati_camf/blocos.py")
 
     def handle(self, *args, **opts):
         if not MODELO.exists():
@@ -60,10 +58,12 @@ class Command(BaseCommand):
                 instituicao.objects.filter(tipo="ATI").values_list("nome", flat=True))
             raise CommandError(f"ATI '{alvo}' não encontrada. Disponíveis: {disponiveis}")
 
-        bloco = opts["bloco_id"] or BLOCOS.get(inst.nome.upper())
+        bloco = opts["bloco_id"] or bloco_da(inst)
         if not bloco:
             raise CommandError(
-                f"Sem bloco de ID conhecido para '{inst.nome}'. Informe --bloco-id.")
+                f"Sem bloco de ID conhecido para '{inst.nome}'. Cadastre em ati_camf/blocos.py "
+                f"ou informe --bloco-id.")
+        bloco = str(bloco)
 
         planos = list(plano.objects.filter(instituicao=inst).order_by("id"))
         if not planos:

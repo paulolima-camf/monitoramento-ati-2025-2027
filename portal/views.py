@@ -450,24 +450,25 @@ def upload_view(request, tabela_slug):
     return render(request, 'portal/upload.html', _contexto_tabela(insts, tabela, {
         'erros': erros,
         'aba_ativa': 'sql' if aba_ativa == 'sql' else 'planilha',
-        'campos_esperados': [tabela.model._meta.get_field(c).attname for c in tabela.campos_form],
-        'exemplo_csv': exemplos.gerar_exemplo_csv(tabela),
-        'exemplo_sql': exemplos.gerar_exemplo_sql(tabela, _id_inst(insts)),
+        'campos_esperados': exemplos.colunas_csv(tabela),
+        'fks_sem_opcao': exemplos.fks_sem_opcao(tabela, insts),
+        'exemplo_csv': exemplos.gerar_exemplo_csv(tabela, insts),
+        'exemplo_sql': exemplos.gerar_exemplo_sql(tabela, insts),
     }))
 
 
 @login_required(login_url='portal:login')
 def exemplo_download_view(request, tabela_slug, formato):
     tabela = get_tabela_ou_404(tabela_slug)
+    insts = instituicoes_do_usuario(request.user)
     if formato == 'csv':
-        conteudo = exemplos.gerar_exemplo_csv(tabela)
+        conteudo = exemplos.gerar_exemplo_csv(tabela, insts)
         content_type = 'text/csv; charset=utf-8'
     elif formato == 'sql':
-        conteudo = exemplos.gerar_exemplo_sql(
-            tabela, _id_inst(instituicoes_do_usuario(request.user)))
+        conteudo = exemplos.gerar_exemplo_sql(tabela, insts)
         content_type = 'text/plain; charset=utf-8'
     elif formato == 'xlsx':
-        conteudo = exemplos.gerar_exemplo_xlsx(tabela)
+        conteudo = exemplos.gerar_exemplo_xlsx(tabela, insts)
         content_type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     else:
         raise Http404('Formato de exemplo não reconhecido.')

@@ -24,7 +24,9 @@ from datetime import date
 from pathlib import Path
 
 from django.apps import apps
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
+
+from ati_camf.blocos import BLOCOS
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_JUSTIFY
@@ -117,13 +119,29 @@ SEIS_TABELAS = [
 ]
 
 
+
+def _bloco_da_ati(ati):
+    """O bloco de milhão da ATI, de `ati_camf/blocos.py`.
+
+    O número vai IMPRESSO no documento que a ATI recebe: se sair errado, ela monta o script
+    inteiro na faixa de outra assessoria. Por isso é erro duro, não um valor padrão qualquer.
+    """
+    bloco = BLOCOS.get(ati.strip().upper())
+    if bloco is None:
+        raise CommandError(
+            f"Não sei o bloco de ID da ATI '{ati}'. Cadastre em ati_camf/blocos.py "
+            f"ou passe --bloco-id explicitamente.")
+    return str(bloco)
+
+
 class Command(BaseCommand):
     help = "Gera o PDF de documentação do banco que acompanha o dump da ATI."
 
     def add_arguments(self, parser):
         parser.add_argument("--saida", required=True)
         parser.add_argument("--ati", default="NACAB")
-        parser.add_argument("--bloco-id", default="2", help="Bloco de milhão reservado à ATI")
+        parser.add_argument("--bloco-id", default=None,
+                            help="Bloco de milhão da ATI. Por padrão vem de ati_camf/blocos.py — só passe para sobrepor.")
 
     # ------------------------------------------------------------------ estilos
     def _estilos(self):
@@ -310,7 +328,8 @@ class Command(BaseCommand):
     def handle(self, *args, **opts):
         destino = Path(opts["saida"])
         destino.mkdir(parents=True, exist_ok=True)
-        ati, bloco = opts["ati"], opts["bloco_id"]
+        ati = opts["ati"]
+        bloco = opts["bloco_id"] or _bloco_da_ati(ati)
         arq = destino / f"Banco_Dados_2025-2027_documentacao_{ati}_{date.today():%Y%m%d}.pdf"
 
         e = self._estilos()
