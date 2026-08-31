@@ -124,11 +124,22 @@ que tinham cópia própria (`gerar_exemplos_orcamento`, `gerar_exemplo_orc_ati`,
 **deixou de ter `2` como padrão** — rodar `--ati IBGP` sem passar o bloco imprimia bloco 2 no
 documento da IBGP. Agora o bloco vem da ATI, e o argumento só existe para sobrepor de propósito.
 
-## 🚀 Procedimento de deploy — escrito em 25/08
+## 🚀 Deploy — procedimento escrito, e DESTRAVADO em 31/08
 
-[`explicação/deploy-vm-nova.md`](explicação/deploy-vm-nova.md), 12 passos. Escrito, **não
-executado** — a criação da VM depende da aprovação de custo, e o e-mail foi para a gestão em
-25/08.
+[`explicação/deploy-vm-nova.md`](explicação/deploy-vm-nova.md), 12 passos. Escrito, revisado e
+**ainda não executado** — mas o bloqueio caiu: **o custo da VM foi aprovado em 31/08**.
+
+O que falta antes de executar:
+
+1. **Decidir o subdomínio.** Reaproveitar `monitoramentoati.camf.org.br` apontando para a VM nova
+   (recomendado — de quebra fecha 80/443 na VM antiga, tirando da internet um Django sem
+   manutenção) ou criar `monitoramento2025`. O DNS fica na **A2 Hosting**, não no Google Cloud
+   DNS, e o registro tem TTL de 3 horas: baixar para 300 um dia antes.
+2. **Definir quem faz o patch do sistema operacional.** É o maior risco da escolha por VM, e o
+   motivo de o Render ter sido considerado.
+
+> ⚠️ **Nunca executar deploy sem confirmação explícita do Paulo na conversa.** Aprovação de custo
+> não é autorização de execução.
 
 O que mudou no código por causa dele:
 
@@ -148,6 +159,40 @@ Uma coisa **não** foi possível verificar aqui: o ensaio da carga num banco lim
 `monitoramento_ati` do MySQL local não tem privilégio para criar banco — o que está **certo** e é
 a mesma restrição que o procedimento manda aplicar na VM. O ensaio é o passo 5 do procedimento,
 onde há root.
+
+## ✅ Auditoria de campos — 25/08
+
+Antes de o dado real entrar, revisamos os **19 campos booleanos** dos 4 apps procurando o problema
+do `indica_gestao`: booleano que duplica catálogo, ou booleano onde deveria haver escolha. O
+levantamento completo, com o motivo de cada campo que **ficou**, está em
+[`explicação/auditoria-campos-redundantes.md`](explicação/auditoria-campos-redundantes.md).
+
+Quatro achados. Três corrigidos, um mantido de propósito:
+
+| | o que era | o que virou |
+|---|---|---|
+| `atividade.indica_gestao` | duplicava `classificacao_atividade`, e podia contradizê-la | **removido** (migration `ati_orc` 0002) |
+| `indicador.classificacao_indicador` | `IntegerField` com o significado só num `db_comment`, duplicado em duas tabelas; nada impedia gravar `7` | **catálogo** `classificacao_indicador` (migration `ati_camf` 0002) |
+| `evento.indica_cancelado` | rotulado "Cancelada / Arquivada" — dois estados num campo só | **catálogo** `situacao_evento`, com 4 valores |
+| `atividade.indica_ausencia_produto` / `_indicador` | deriváveis de `produto_atividade` / `indicador_atividade` | **mantidos**, com `clean()` impedindo a contradição — "declaro que não gera produto" ≠ "ainda não preenchi" |
+
+E `classificacao_atividade` ganhou **"Apoio e fim"** e **"Apoio e Gestão"** (migration `ati_camf`
+0003), com os mesmos ids do catálogo de RH. Veio da conversa com a NACAB: `MF00` é "Suporte às
+atividades finalísticas", que é exatamente "Apoio e fim" — valor que existia só do lado do RH.
+
+**Não unificamos os dois catálogos.** Seria migration com remapeamento e depende de a Josi
+confirmar que é o mesmo eixo. É a pergunta em aberto.
+
+### Outras correções do mesmo dia
+
+- **Id fora do bloco passou a ser recusado no envio.** Escrever `19` na coluna `id` — o número da
+  meta no plano de trabalho, que é o que vem à cabeça — era **aceito**, e o registro nascia fora
+  do bloco da ATI sem nada avisar. Mesmo defeito da coluna `id` ausente, por outro caminho.
+- **Gate do espaço participativo ficou preciso**: só barra código ambíguo que a planilha
+  realmente usa. Repetir `MF00`/`MG00` entre os dois planos é normal na NACAB, e a versão
+  anterior do gate teria bloqueado o import legítimo.
+- **`COMMENT` interno saiu do dump das ATIs** — eram 13 por arquivo, com número de decisão, data
+  de reunião, quem disse o quê, e um que listava as quatro assessorias pelo nome.
 
 ## 🐛 Aberto — nenhuma conta bancária cadastrada
 
