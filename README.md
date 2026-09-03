@@ -125,7 +125,7 @@ python manage.py gerar_exemplos_orcamento --ati IBGP --saida "$D/IBGP_exemplos"
 
 ## Convenções que não são óbvias
 
-Estão detalhadas em [`system_design.md`](system_design.md). As que mais pegam:
+Estão detalhadas em `system_design.md`, que fica em `Projetos/historico/monitoramento-ati-2025-2027/` (ver a seção **Documentação**). As que mais pegam:
 
 - **Bloco de milhão por ATI.** Cada ATI tem uma faixa de IDs reservada — ADAI 1, NACAB 2,
   Guaicuy 4, IBGP 5 — usada em todas as tabelas que ela popula por script. Nunca deixe dado de
@@ -141,14 +141,26 @@ Estão detalhadas em [`system_design.md`](system_design.md). As que mais pegam:
 
 | Arquivo | Para quê |
 |---|---|
-| [`CLAUDE.md`](CLAUDE.md) | Contexto do projeto e estado atual |
-| [`demandas.md`](demandas.md) | Escopo, fases e o log de decisões |
-| [`system_design.md`](system_design.md) | Convenções técnicas e achados de modelagem |
-| [`explicação/`](explicação/) | O que cada domínio significa no negócio |
-| [`explicação/diagrama-er-no-dbeaver.md`](explicação/diagrama-er-no-dbeaver.md) | Passo a passo do diagrama ER pelo DBeaver, e quando usar cada versão |
-| [`explicação/deploy-vm-nova.md`](explicação/deploy-vm-nova.md) | **O procedimento de deploy** na VM do Google Cloud, do `gcloud create` ao backup testado |
-| [`explicação/auditoria-campos-redundantes.md`](explicação/auditoria-campos-redundantes.md) | Os 19 booleanos do schema revisados antes do deploy — o que é redundante, o que fica e por quê |
-| [`reuniao/`](reuniao/) | Transcrições e sínteses das reuniões |
+**A documentação de projeto não fica neste repositório.** Em 03/09/2026 ela foi movida para
+fora, junto com o histórico de decisões, para que o repositório — e a VM — tenham só o código e o
+necessário para rodar. Ela continua existindo, no workspace do Paulo:
+
+```
+Projetos/historico/monitoramento-ati-2025-2027/
+```
+
+| Arquivo | Para quê |
+|---|---|
+| `CLAUDE.md` | Contexto do projeto e estado |
+| `demandas.md` | Escopo, fases e o log de decisões |
+| `system_design.md` | Convenções técnicas e achados de modelagem |
+| `explicação/` | O que cada domínio significa no negócio |
+| `explicação/deploy-vm-nova.md` | O procedimento de deploy na VM do Google Cloud |
+| `explicação/auditoria-campos-redundantes.md` | Os 19 booleanos do schema revisados antes do deploy |
+| `reuniao/` | Transcrições e sínteses das reuniões |
+
+O histórico dessas decisões **não se perdeu do Git**: os arquivos estiveram versionados até
+03/09/2026, então `git log --follow -- CLAUDE.md` continua mostrando tudo.
 
 ---
 
