@@ -28,6 +28,26 @@ def _gera_competencias(ano_inicio, mes_inicio, ano_fim, mes_fim):
 
 competencias = _gera_competencias(2025, 1, 2027, 12)
 
+
+def competencia_atual():
+    """A competência do mês corrente, como `default` dos campos `competencia`.
+
+    Tem que ser FUNÇÃO, não valor. Antes era `default=datetime.now().strftime('%Y%m')`, que o
+    Python avalia **uma vez, ao importar o módulo**. Dois estragos:
+
+    1. O valor entrava congelado na migration. Quando o mês virava, o Django via diferença entre
+       o model e a migration e queria gerar um `AlterField` — todo mês, para sempre. Apareceu de
+       verdade em 03/09/2026: a migration de agosto tinha `'202608'` e o `makemigrations --check`
+       passou a acusar mudança pendente, o que atrapalharia a conferência no deploy.
+    2. Pior em produção: o worker do gunicorn importa o módulo ao subir e guarda aquele valor.
+       Um processo iniciado em setembro continuaria preenchendo `202609` em outubro, até alguém
+       reiniciar.
+
+    Passando a função, o Django guarda a REFERÊNCIA na migration (estável) e chama a cada linha
+    inserida (sempre o mês certo).
+    """
+    return datetime.now().strftime('%Y%m')
+
 ######################################
 # atividade_padrao removido em 2026-08-14 (decisão P1, reunião 13/08): era um catálogo de
 # "atividade tipo" da CAMF que nunca se firmou — as ATIs sempre descreveram a atividade com o
