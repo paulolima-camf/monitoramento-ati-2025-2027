@@ -1,0 +1,10 @@
+{% extends "_erro.html" %}
+{% block titulo %}Requisição inválida{% endblock %}
+{% block codigo %}Erro 400 · requisição inválida{% endblock %}
+{% block cabecalho %}O pedido chegou malformado{% endblock %}
+{% block explicacao %}
+  <p>O servidor não entendeu a requisição. Isso costuma acontecer quando a página ficou muito
+     tempo aberta e a sessão expirou no meio de um envio.</p>
+  <p><strong>Recarregue a página e tente de novo.</strong> Se você estava enviando uma planilha,
+     confira antes se o arquivo foi gravado — nada é salvo pela metade.</p>
+{% endblock %}

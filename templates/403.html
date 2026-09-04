@@ -1,0 +1,9 @@
+{% extends "_erro.html" %}
+{% block titulo %}Sem permissão{% endblock %}
+{% block codigo %}Erro 403 · acesso negado{% endblock %}
+{% block cabecalho %}Você não tem acesso a esta página{% endblock %}
+{% block explicacao %}
+  <p>Sua conta está válida, mas não tem permissão para o que foi pedido. No portal, cada pessoa
+     enxerga apenas o dado da própria instituição — não é possível abrir o de outra.</p>
+  <p>Se você deveria ter esse acesso, peça à CAMF para conferir o seu vínculo e o seu grupo.</p>
+{% endblock %}

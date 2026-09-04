@@ -1,0 +1,11 @@
+{% extends "_erro.html" %}
+{% block titulo %}Erro no servidor{% endblock %}
+{% block codigo %}Erro 500 · falha no servidor{% endblock %}
+{% block cabecalho %}Alguma coisa quebrou do nosso lado{% endblock %}
+{% block explicacao %}
+  <p>Não foi culpa do que você fez. O erro foi registrado e a coordenação de TI da CAMF consegue
+     ver o que aconteceu.</p>
+  <p><strong>Se você estava enviando dados, eles não foram gravados pela metade</strong> — todo
+     envio acontece dentro de uma transação: ou entra inteiro, ou não entra. Pode tentar de novo
+     sem medo de duplicar.</p>
+{% endblock %}

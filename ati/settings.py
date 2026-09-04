@@ -99,7 +99,11 @@ INSTALLED_APPS = [
 # campos novos do ciclo 2025-2027). Recriar como views/relatórios novos quando fizer sentido,
 # não antes.
 
-X_FRAME_OPTIONS='SAMEORIGIN' # only if django version >= 3.0
+# 'DENY' desde 03/09/2026. Estava 'SAMEORIGIN', herdado do sistema antigo — e o padrão do
+# próprio Django é DENY desde a versão 3.0, então SAMEORIGIN era um afrouxamento sem motivo
+# registrado. Impede que qualquer página embuta o sistema num iframe (clickjacking).
+# As 155 telas do admin foram testadas depois da troca: nenhuma usa iframe.
+X_FRAME_OPTIONS = 'DENY'
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -113,14 +117,42 @@ MIDDLEWARE = [
 ]
 
 DJANGO_HORIZONTAL_LIST_FILTER_USE_SELECT2 = True
-DATA_UPLOAD_MAX_NUMBER_FIELDS = None
+
+# Teto de campos por requisição. O padrão do Django é 1000, e ele existe contra POST com dezenas
+# de milhares de campos, que consome CPU só de ser lido — negação de serviço barata de disparar.
+#
+# Estava `None`, ou seja, SEM teto nenhum. Foi desligado por causa da grade tipo planilha, e a
+# necessidade é real: a grade manda um campo por coluna por linha (`c-{i}-{coluna}`, ver
+# `portal/grade.py`). Mas `None` é a solução mais larga possível.
+#
+# Medido em 03/09/2026, tabela por tabela. O pior caso é `funcionario_custo`, com 43 colunas:
+#
+#     200 linhas ->  8.600 campos
+#     500 linhas -> 21.500 campos
+#     800 linhas -> 34.400 campos   (~50 pessoas x 16 meses do ciclo — o cenário real mais pesado)
+#
+# 50.000 acomoda isso com folga e ainda barra o abuso, que é da ordem de centenas de milhares.
+# Se um dia a grade recusar um envio legítimo com "too many fields", o número sobe — mas com
+# medição nova, não no chute.
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 50_000
+
+# Sessão de 10 horas, decisão do Paulo em 03/09/2026 (o padrão do Django é 14 dias).
+# Cobre um dia de trabalho sem obrigar a religar no meio, e um notebook perdido deixa de ficar
+# logado por duas semanas — o banco tem CPF e salário. Expira ao fechar o navegador, então a
+# sessão não sobrevive à máquina emprestada.
+SESSION_COOKIE_AGE = 10 * 60 * 60
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 
 ROOT_URLCONF = 'ati.urls'
 
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [],
+        # `templates/` na raiz: as telas de erro (400/403/404/500) e o que mais for do
+        # projeto, não de um app. Estava vazio, e havia um `TEMPLATE_DIRS` logo abaixo que é o
+        # nome do Django 1.x e não fazia nada — o `templates/admin/base.html` que existia aqui
+        # nunca chegou a ser carregado (era sobra do projeto de referência, e foi removido).
+        'DIRS': [BASE_DIR / 'templates'],
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
@@ -195,4 +227,4 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 MEDIA_URL = '/arquivos/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'arquivos')
 
-TEMPLATE_DIRS = [os.path.join(BASE_DIR, 'templates')]
+# (TEMPLATE_DIRS era o nome do Django 1.x e não fazia nada — ver 'DIRS' em TEMPLATES.)

@@ -132,7 +132,7 @@ admin.site.register(planejamento_atividade, PlanejamentoAtividadeAdmin)
 
 class IndicadorAdmin(BaseAdmin):
     list_display = ('nome', 'classificacao_indicador', 'meta_valor', 'indicador_padrao')
-    list_filter = [('classificacao_indicador', DropdownFilter), ('indicador_padrao', RelatedDropdownFilter)]
+    list_filter = [('classificacao_indicador', RelatedDropdownFilter), ('indicador_padrao', RelatedDropdownFilter)]
     search_fields = ['nome']
     autocomplete_fields = ['indicador_padrao']
 admin.site.register(indicador, IndicadorAdmin)

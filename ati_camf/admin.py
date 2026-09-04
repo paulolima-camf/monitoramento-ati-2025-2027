@@ -211,7 +211,7 @@ admin.site.register(produto_padrao, ProdutoPadraoAdmin)
 
 class IndicadorPadraoAdmin(BaseAdmin):
     list_display = ('nome', 'classificacao_indicador')
-    list_filter = [('classificacao_indicador', DropdownFilter)]
+    list_filter = [('classificacao_indicador', RelatedDropdownFilter)]
     search_fields = ['nome', 'descricao']
 admin.site.register(indicador_padrao, IndicadorPadraoAdmin)
 
