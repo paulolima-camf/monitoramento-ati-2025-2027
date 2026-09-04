@@ -46,8 +46,21 @@ admin.site.site_title = 'CAMF Monitoramento'
 admin.site.index_title = 'Painel administrativo — ciclo 2025-2027'
 
 
-class BaseAdmin(admin.ModelAdmin):
-    """Base comum — paginação confortável pra tabelas maiores."""
+class BaseAdmin(ExportActionMixin, admin.ModelAdmin):
+    """Base comum a todas as telas do admin.
+
+    `ExportActionMixin` (django-import-export) acrescenta a ação **"Exportar"** na listagem: a
+    pessoa filtra, marca as linhas e baixa em CSV, XLSX ou JSON. Vale para TODA tela que herda
+    daqui, que são todas as nossas.
+
+    O import já existia desde o começo do projeto e nunca tinha sido usado — a biblioteca estava
+    instalada, indo para produção, sem entregar nada. Ligada em 03/09/2026, junto com a busca em
+    `objetivo_camf_relatorio`: são os dois lados da mesma necessidade da equipe financeira, que
+    hoje acha o dado no admin e recopia à mão para o Excel.
+
+    A exportação respeita o queryset da tela, então o escopo por instituição
+    (`InstituicaoScopedAdminMixin`) continua valendo — ninguém exporta o que não enxerga.
+    """
     list_per_page = 40
 
 

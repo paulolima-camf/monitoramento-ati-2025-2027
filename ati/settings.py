@@ -83,11 +83,11 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'django_admin_listfilter_dropdown',
-    'django_simple_tags',
-    'django_middleware_global_request',
-    'django_horizontal_list_filter',
-    'django_admin_inline_paginator',
-    'import_export',
+    'import_export',   # ExportActionMixin no BaseAdmin — exporta CSV/XLSX de qualquer listagem
+    # Saíram em 03/09/2026, por não terem NENHUM uso fora desta lista: django_simple_tags,
+    # django_middleware_global_request, django_horizontal_list_filter,
+    # django_admin_inline_paginator. Cada app carregada é código que vai para a VM e precisa de
+    # atualização; quatro delas não entregavam nada. Voltam em uma linha se um dia servirem.
     'ati_camf',
     'ati_orc',
     'ati_acomp',
@@ -113,7 +113,6 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    'django_middleware_global_request.middleware.GlobalRequestMiddleware',
 ]
 
 DJANGO_HORIZONTAL_LIST_FILTER_USE_SELECT2 = True

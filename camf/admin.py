@@ -290,6 +290,20 @@ class RelatorioCamf(BaseAdmin):
     date_hierarchy = 'dt_relatorio'
     autocomplete_fields = ['objetivo_camf', 'funcionario_camf']
 
+    # Busca acrescentada em 03/09/2026. É a maior tabela de trabalho da CAMF — 4.688 relatos — e
+    # era a única grande sem `search_fields`: dava para filtrar por pessoa, objetivo e data, mas
+    # não para procurar uma PALAVRA dentro do relato. Quem precisava achar "o relato em que
+    # falamos de tal comunidade" tinha que paginar.
+    #
+    # `relato` é TextField e a busca vira LIKE '%...%', que não usa índice. Com 4.688 linhas isso
+    # é irrelevante; se um dia passar de algumas dezenas de milhares, vale trocar por busca
+    # fulltext do MySQL.
+    search_fields = ['relato', 'funcionario_camf__nome', 'objetivo_camf__nome']
+
+    # `list_display` mostra dois FK: sem isto, a listagem faz uma consulta por linha para buscar
+    # o nome de cada um (o clássico N+1). Com 100 linhas por página são 200 consultas a menos.
+    list_select_related = ('objetivo_camf', 'funcionario_camf')
+
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
         if (request.user.is_superuser) or (request.user.pk in [3, 4, 6]): # Poueri, Bárbara, Josimara

@@ -4,11 +4,7 @@ gunicorn==23.0.0
 django-admin-interface==0.29.4
 django-colorfield==0.12.0
 django-admin-list-filter-dropdown==1.0.3
-django-horizontal-list-filter==0.2.9
-django-admin-inline-paginator==0.4.0
 django-import-export==4.3.7
-django-simple-tags==0.6.1
-django-middleware-global-request==0.3.5
 python-dateutil==2.9.0.post0
 Unidecode==1.3.8
 pillow==11.1.0
