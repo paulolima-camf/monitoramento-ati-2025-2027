@@ -333,16 +333,16 @@ SELECT
      JOIN ati_orc_atividade a ON a.id = oa.atividade_id
     WHERE a.plano_id = {{PLANO}})                                                          AS por_atividade;
 
--- 4) Todos os ids estão dentro do bloco da sua ATI? (troque {{B}}000000/{{B}}999999 pelo seu bloco)
+-- 4) Todos os ids estão dentro do bloco da sua ATI? (troque {{B}}000001/{{B}}999999 pelo seu bloco)
 SELECT 'atividade' AS tabela, COUNT(*) AS fora_do_bloco
   FROM ati_orc_atividade
- WHERE plano_id = {{PLANO}} AND (id < {{B}}000000 OR id > {{B}}999999)
+ WHERE plano_id = {{PLANO}} AND (id < {{B}}000001 OR id > {{B}}999999)
 UNION ALL
 SELECT 'meta', COUNT(*) FROM ati_orc_meta
- WHERE plano_id = {{PLANO}} AND (id < {{B}}000000 OR id > {{B}}999999)
+ WHERE plano_id = {{PLANO}} AND (id < {{B}}000001 OR id > {{B}}999999)
 UNION ALL
 SELECT 'funcionario', COUNT(*) FROM ati_orc_funcionario
- WHERE instituicao_id = {{INST}} AND (id < {{B}}000000 OR id > {{B}}999999);
+ WHERE instituicao_id = {{INST}} AND (id < {{B}}000001 OR id > {{B}}999999);
 -- Todas as linhas devem retornar 0.
 
 

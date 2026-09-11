@@ -1,4 +1,5 @@
 {% extends 'portal/_base_app.html' %}
+{% load portal_extras %}
 {% block titulo %}Atividades & orçamento{% endblock %}
 {% block titulo_pagina %}Atividades & orçamento{% endblock %}
 {% block subtitulo_pagina %}Planejamento por atividade, meta e região{% endblock %}
@@ -25,7 +26,7 @@
           <td class="cell-muted">{{ a.plano.get_tipo_plano_display }}</td>
           <td class="cell-muted">{{ a.meta.codigo_local }} — {{ a.meta.descricao|truncatechars:40 }}</td>
           <td class="cell-muted">{{ a.regiao.nome|default:"—" }}</td>
-          <td><span class="pill pill-good">{{ a.situacao_atividade.nome }}</span></td>
+          <td><span class="pill {{ a.situacao_atividade.nome|classe_situacao }}">{{ a.situacao_atividade.nome|default:"—" }}</span></td>
         </tr>
         {% empty %}
         <tr class="empty-row"><td colspan="6">Nenhuma atividade cadastrada ainda.</td></tr>
@@ -35,7 +36,7 @@
   </div>
 </div>
 
-<div class="page-head" style="margin-top:32px;">
+<div class="page-head page-head-secao">
   <div>
     <h2>Orçamento por rubrica</h2>
     <p>Soma de todos os meses do ciclo por rubrica orçamentária, agrupado por plano de trabalho.</p>
@@ -47,12 +48,12 @@
   <div class="panel-head"><h3>{{ grupo.grouper }}</h3></div>
   <div class="table-wrap">
     <table class="data">
-      <thead><tr><th>Rubrica</th><th style="text-align:right">Total (22 meses)</th></tr></thead>
+      <thead><tr><th>Rubrica</th><th class="cell-num">Total do ciclo</th></tr></thead>
       <tbody>
         {% for linha in grupo.list %}
         <tr>
           <td class="cell-primary">{{ linha.rubrica_padrao__nome }}</td>
-          <td style="text-align:right">R$ {{ linha.total|floatformat:2 }}</td>
+          <td class="cell-num">{{ linha.total|dinheiro }}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -60,6 +61,10 @@
   </div>
 </div>
 {% empty %}
-<div class="panel"><div class="panel-body"><table class="data"><tbody><tr class="empty-row"><td>Nenhum orçamento cadastrado ainda.</td></tr></tbody></table></div></div>
+<div class="panel"><div class="panel-body vazio">
+  <strong>Nenhum orçamento cadastrado ainda.</strong>
+  <span class="sub">O orçamento por rubrica é o primeiro dos dois eixos. Envie a planilha de
+    <em>orçamento por rubrica</em> para ele aparecer aqui.</span>
+</div></div>
 {% endfor %}
 {% endblock %}

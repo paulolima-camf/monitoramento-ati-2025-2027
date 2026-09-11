@@ -1,4 +1,5 @@
 {% extends 'portal/_base_app.html' %}
+{% load portal_extras %}
 {% block titulo %}Conferência{% endblock %}
 {% block titulo_pagina %}Conferência do orçamento{% endblock %}
 {% block subtitulo_pagina %}As somas contra o valor contratado, e os dois eixos um contra o outro{% endblock %}
@@ -16,12 +17,12 @@
 <div class="stat-grid">
   <div class="stat-card">
     <div class="stat-label">Total por rubrica</div>
-    <div class="stat-value" style="font-size: 20px;">R$ {{ total_geral_rubrica|floatformat:2 }}</div>
+    <div class="stat-value stat-value-dinheiro">{{ total_geral_rubrica|dinheiro }}</div>
     <div class="stat-delta">soma de <code>orcamento_rubrica</code></div>
   </div>
   <div class="stat-card">
     <div class="stat-label">Total por atividade</div>
-    <div class="stat-value" style="font-size: 20px;">R$ {{ total_geral_atividade|floatformat:2 }}</div>
+    <div class="stat-value stat-value-dinheiro">{{ total_geral_atividade|dinheiro }}</div>
     <div class="stat-delta">soma de <code>orcamento_atividade</code></div>
   </div>
   <div class="stat-card is-good">
@@ -40,11 +41,11 @@
       <thead>
         <tr>
           <th>Plano</th>
-          <th style="text-align:right">Contratado</th>
-          <th style="text-align:right">Por rubrica</th>
-          <th style="text-align:right">Por atividade</th>
-          <th style="text-align:right">Rubrica − contratado</th>
-          <th style="text-align:right">Rubrica − atividade</th>
+          <th class="cell-num">Contratado</th>
+          <th class="cell-num">Por rubrica</th>
+          <th class="cell-num">Por atividade</th>
+          <th class="cell-num">Rubrica − contratado</th>
+          <th class="cell-num">Rubrica − atividade</th>
           <th>Preenchimento</th>
         </tr>
       </thead>
@@ -53,31 +54,31 @@
         <tr>
           <td>
             {{ l.plano.nome }}
-            <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">
+            <div class="sub">
               {{ l.num_metas }} meta(s) · {{ l.num_atividades_cad }} atividade(s)
             </div>
           </td>
-          <td style="text-align:right; white-space:nowrap;">R$ {{ l.contratado|floatformat:2 }}</td>
-          <td style="text-align:right; white-space:nowrap;">
-            R$ {{ l.total_rubrica|floatformat:2 }}
-            <div style="font-size:11.5px; color:var(--muted);">{{ l.num_rubrica }} linha(s)</div>
+          <td class="cell-num">{{ l.contratado|dinheiro }}</td>
+          <td class="cell-num">
+            {{ l.total_rubrica|dinheiro }}
+            <div class="sub">{{ l.num_rubrica }} linha(s)</div>
           </td>
-          <td style="text-align:right; white-space:nowrap;">
-            R$ {{ l.total_atividade|floatformat:2 }}
-            <div style="font-size:11.5px; color:var(--muted);">{{ l.num_atividade }} linha(s)</div>
+          <td class="cell-num">
+            {{ l.total_atividade|dinheiro }}
+            <div class="sub">{{ l.num_atividade }} linha(s)</div>
           </td>
-          <td style="text-align:right; white-space:nowrap;">
+          <td class="cell-num">
             {% if l.bate_contratado %}
               <span class="pill pill-good">bate</span>
             {% else %}
-              R$ {{ l.dif_contratado|floatformat:2 }}
+              {{ l.dif_contratado|dinheiro }}
             {% endif %}
           </td>
-          <td style="text-align:right; white-space:nowrap;">
+          <td class="cell-num">
             {% if l.bate_eixos %}
               <span class="pill pill-good">bate</span>
             {% else %}
-              R$ {{ l.dif_eixos|floatformat:2 }}
+              {{ l.dif_eixos|dinheiro }}
             {% endif %}
           </td>
           <td>
@@ -103,18 +104,18 @@
     <h3>Mês a mês</h3>
     <span class="pill pill-muted">{{ linhas_mes|length }} mês(es) com lançamento</span>
   </div>
-  <div style="padding:6px 20px 16px;">
+  <div class="panel-body">
     {% for m in linhas_mes %}
     <div class="barra-mes">
       <span class="rot">{{ m.mes }}/{{ m.ano }}</span>
       <div class="trilho"><div class="preenche" style="width:{{ m.pct }}%"></div></div>
-      <span class="val">R$ {{ m.rubrica|floatformat:2 }}</span>
-      <span class="dif" style="color:{% if m.bate %}var(--good){% else %}var(--warn){% endif %};">
-        {% if m.bate %}bate{% else %}R$ {{ m.dif|floatformat:2 }}{% endif %}
+      <span class="val">{{ m.rubrica|dinheiro }}</span>
+      <span class="dif {% if m.bate %}dif-bate{% else %}dif-difere{% endif %}">
+        {% if m.bate %}bate{% else %}{{ m.dif|dinheiro }}{% endif %}
       </span>
     </div>
     {% empty %}
-    <p style="padding:24px 2px; text-align:center; color:var(--muted); font-size:13px;">Nenhum valor
+    <p class="vazio">Nenhum valor
       de orçamento lançado ainda. Preencha pela grade em <strong>Orçamento</strong> ou envie a planilha.</p>
     {% endfor %}
   </div>

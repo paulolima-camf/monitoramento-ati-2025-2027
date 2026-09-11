@@ -13,7 +13,7 @@
       só. Só é gravado se <em>todas</em> as linhas estiverem certas.
       {% if tabela.ajuda %}<br>{{ tabela.ajuda }}{% endif %}</p>
   </div>
-  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+  <div class="btn-row-sm">
     <a class="btn btn-ghost btn-sm" href="{% url tabela.rota_lista tabela.slug %}">Ver o que já está salvo</a>
     <a class="btn btn-ghost btn-sm" href="{% url 'portal:upload' tabela.slug %}">↑ Enviar planilha ou script</a>
   </div>

@@ -62,10 +62,14 @@ a { color: inherit; }
   width: 100%; max-width: 380px; background: var(--surface); border: 1px solid var(--line);
   border-radius: 24px; box-shadow: var(--shadow); padding: 36px 32px 28px;
 }
+/* Assinatura tipográfica. Era um quadrado de 44px com a letra "C" — placeholder que nunca virou
+   marca, e que em 10/09/2026 ainda estava em produção. Não há logo da CAMF em arquivo, então a
+   marca é o próprio nome, no tipo de display. O `--accent-strong` já tem versão para modo
+   escuro, então isto acompanha o tema sem regra extra. */
 .login-mark {
-  width: 44px; height: 44px; border-radius: 14px; background: var(--accent-strong); color: var(--on-accent);
-  display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; font-size: 19px;
-  margin-bottom: 18px;
+  font-family: var(--font-display); font-weight: 700; font-size: 15px;
+  letter-spacing: .16em; color: var(--accent-strong);
+  margin-bottom: 22px;
 }
 .login-card h1 { font-size: 22px; margin-bottom: 4px; }
 .login-sub { color: var(--muted); font-size: 13.5px; margin: 0 0 26px; }
@@ -94,7 +98,6 @@ a { color: inherit; }
 .app-shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
 .sidebar { background: linear-gradient(178deg, color-mix(in srgb, var(--accent-strong) 88%, var(--accent)) 0%, var(--accent-strong) 55%, color-mix(in srgb, var(--accent-strong) 82%, #000) 100%); color: var(--on-accent); padding: 22px 15px; display: flex; flex-direction: column; gap: 20px; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; }
-.brand-mark { width: 30px; height: 30px; border-radius: 10px; background: rgba(245,251,249,0.14); display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; }
 .brand-text { font-family: var(--font-display); font-size: 15px; line-height: 1.2; }
 .brand-text small { display: block; font-family: var(--font-body); font-size: 11px; opacity: .7; font-weight: 400; margin-top: 1px; }
 .nav { display: flex; flex-direction: column; gap: 2px; }
@@ -197,13 +200,46 @@ table.data tbody tr:hover { background: var(--surface-2); }
 .panel-head .nome-sql { margin-top: 4px; font-size: 11.5px; }
 .dropzone-static { border: 1.5px dashed var(--line); border-radius: var(--radius); background: var(--surface); padding: 32px 24px; text-align: center; }
 .dropzone-static .ic { font-size: 24px; margin-bottom: 8px; }
-.code-box { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px 14px; font-family: ui-monospace, 'SF Mono', Consolas, monospace; font-size: 12px; color: var(--ink-soft); }
+.code-box { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px 14px; font-family: ui-monospace, 'SF Mono', Consolas, monospace; font-size: 12px; color: var(--ink-soft); white-space: pre-wrap; }
 .safety-note { display: flex; gap: 10px; background: var(--warn-soft); color: var(--warn); border-radius: var(--radius-sm); padding: 12px 14px; font-size: 12.5px; margin-top: 14px; }
 .select-tabela { max-width: 420px; }
 
+/* ---------- Navegação em tela estreita ----------
+   Até 10/09/2026 este bloco era só `.sidebar { display: none }`, sem botão de menu nenhum: no
+   celular a navegação simplesmente desaparecia e não havia como sair do painel.
+   Agora a sidebar vira gaveta. Tudo em CSS — sem JS, que pode não ter carregado. */
+.menu-toggle {
+  /* escondido, mas ainda focável por teclado (não usar `hidden`, que o remove da a11y) */
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip-path: inset(50%); border: 0;
+}
+.menu-btn, .menu-overlay { display: none; }
+
 @media (max-width: 760px) {
   .app-shell { grid-template-columns: 1fr; }
-  .sidebar { display: none; }
+
+  .menu-btn {
+    display: inline-grid; place-items: center; width: 38px; height: 38px; flex: none;
+    margin-right: 10px; border-radius: var(--radius-sm); cursor: pointer;
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  }
+  .menu-btn:hover { background: var(--surface-2); }
+  .menu-toggle:focus-visible ~ .app-shell .menu-btn { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .sidebar {
+    position: fixed; top: 0; bottom: 0; left: 0; width: 260px; z-index: 40;
+    transform: translateX(-100%); transition: transform .18s ease;
+    overflow-y: auto;
+  }
+  .menu-toggle:checked ~ .app-shell .sidebar { transform: none; }
+
+  /* Véu para fechar tocando fora da gaveta. */
+  .menu-overlay { position: fixed; inset: 0; z-index: 39; background: rgba(0,0,0,.38); }
+  .menu-toggle:checked ~ .menu-overlay { display: block; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar { transition: none; }
 }
 
 /* =============================================================================================
@@ -309,3 +345,99 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
   .grade-wrap { max-height: none; }
   .barra-mes .trilho { display: none; }
 }
+
+/* =============================================================================================
+   UTILITÁRIOS
+   Substituem os `style="..."` que estavam espalhados nos templates. Até 10/09/2026 a mesma
+   intenção — alinhar um valor à direita, empilhar botões, escrever uma linha secundária — era
+   reescrita inline em cada tela, e por isso a mesma coluna de dinheiro aparecia alinhada numa
+   tela e não em outra.
+   ============================================================================================= */
+
+/* Célula (ou cabeçalho) de número: direita, sem quebrar, e algarismos de largura fixa para as
+   casas decimais alinharem entre as linhas. */
+.cell-num {
+  text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+
+/* Coluna de ações no fim da linha. */
+.acoes { text-align: right; white-space: nowrap; }
+
+/* Fileira de botões — no cabeçalho de painel, nos atalhos, nos formulários. */
+.btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.panel-body.btn-row { padding: 18px 20px; }
+
+/* O "Excluir" das listagens. Era `style="color:var(--bad)"` em três templates. */
+.btn-danger { color: var(--bad); }
+.btn-danger:hover { background: var(--bad-soft); border-color: var(--bad); }
+
+/* Linha secundária: a explicação miúda embaixo de um valor ou de um título. */
+.sub {
+  display: block; font-size: 11.5px; color: var(--muted); line-height: 1.45;
+  margin-top: 2px; white-space: normal;
+}
+
+/* Ícone dentro de botão — o mesmo traço dos ícones da navegação, para os botões pararem de usar
+   glifo de texto (`↑`, `▦`, `+`) enquanto a sidebar usa SVG. */
+.ic-btn { width: 14px; height: 14px; flex: none; }
+.btn .ic-btn { margin-right: -2px; }
+
+/* Só para leitor de tela: rótulo de coluna sem cabeçalho visível. */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip-path: inset(50%); border: 0; white-space: nowrap;
+}
+
+/* Valor monetário no cartão de estatística: menor que a contagem, porque tem muito mais dígito. */
+.stat-value-dinheiro { font-size: 20px; }
+
+/* Segunda seção da mesma tela. */
+.page-head-secao { margin-top: 32px; }
+
+/* Estado vazio fora de tabela. Em `atividades.html` isso era uma tabela FALSA dentro do painel,
+   só para poder usar a `.empty-row`. */
+.vazio { padding: 26px 20px; text-align: center; color: var(--ink-soft); }
+.vazio .sub { max-width: 62ch; margin: 6px auto 0; }
+
+/* O estado vazio DENTRO de tabela ganha o mesmo tratamento de duas linhas. */
+.empty-row .sub { max-width: 68ch; margin: 6px auto 0; }
+.empty-row td { text-align: center; }
+
+/* Conferência: a coluna de diferença. Era cor inline calculada no template. */
+.dif-bate { color: var(--good); }
+.dif-difere { color: var(--warn); }
+
+/* ---------- O que estava inline porque faltava regra aqui ---------- */
+
+/* `.panel-body` tem `padding: 4px 0` porque foi desenhada para painel COM TABELA — a
+   `.table-wrap` cuida do próprio espaçamento. Painel de conteúdo (formulário, upload) precisa de
+   padding de verdade, e cinco templates o escreviam inline, cada um com um valor. */
+.panel-body.pad { padding: 22px 24px; }
+
+/* Título de seção dentro de formulário. Esta classe era usada em `upload.html` e **não tinha
+   regra nenhuma**: o `style` inline era o estilo, repetido nos dois blocos. */
+.form-section-title {
+  margin-top: 24px; margin-bottom: 8px; font-size: 11.5px; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--muted); font-weight: 700;
+}
+
+/* Botão de ação destrutiva, preenchido — diferente do `.btn-danger`, que é só texto vermelho
+   numa listagem. Aqui é o "Excluir" que confirma de verdade. */
+.btn-perigo { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn-perigo:hover { background: color-mix(in srgb, var(--bad) 86%, #000); }
+
+/* Formulário de uma coluna, para não esticar campo curto na largura da tela. */
+.form-estreito { max-width: 480px; }
+
+/* Fileira de botões mais junta — usada nas barras das grades. */
+.btn-row-sm { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Campo dentro de fileira horizontal: sem a margem de baixo que o `.field` tem por padrão. */
+.field-inline { margin-bottom: 0; }
+
+/* Input de arquivo, que precisa respirar depois do texto explicativo. */
+.campo-arquivo { margin-top: 14px; }
+
+/* Painel de filtro acima da grade. */
+.panel-filtro { margin-bottom: 18px; }
+.panel-filtro .panel-body { padding: 14px 18px; }

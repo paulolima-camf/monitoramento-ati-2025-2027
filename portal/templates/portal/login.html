@@ -7,10 +7,10 @@
   <link rel="stylesheet" href="{% static 'portal/style.css' %}">
 </head>
 <body>
-  <div class="proto-badge">Ciclo 2025-2027 — ambiente de desenvolvimento</div>
+  {% if ambiente_dev %}<div class="proto-badge" title="Esta faixa não aparece em produção">ambiente de desenvolvimento · banco local</div>{% endif %}
   <div class="login-screen">
     <div class="login-card">
-      <div class="login-mark">C</div>
+      <div class="login-mark">CAMF</div>
       <h1>Portal de Dados das ATIs</h1>
       <p class="login-sub">Sistema de Monitoramento CAMF · ciclo 2025–2027</p>
       {% if erro %}<div class="login-erro">{{ erro }}</div>{% endif %}

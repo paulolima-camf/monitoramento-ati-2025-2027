@@ -13,7 +13,7 @@
       vez e distribua o valor pelos meses, como no plano de trabalho.
       {% if tabela.ajuda %}<br>{{ tabela.ajuda }}{% endif %}</p>
   </div>
-  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+  <div class="btn-row-sm">
     <a class="btn btn-ghost btn-sm" href="{% url tabela.rota_lista tabela.slug %}">Ver o que já está salvo</a>
     <a class="btn btn-ghost btn-sm" href="{% url 'portal:conferencia' %}">Conferência das somas</a>
   </div>
@@ -24,19 +24,19 @@
   <div><strong>Copie o bloco direto do Excel e cole aqui.</strong> Clique na primeira célula e Ctrl+V — as linhas que faltarem são criadas sozinhas. Meses em branco não geram linha.</div>
 </div>
 
-<div class="panel" style="margin-bottom:18px;">
-  <div class="panel-body" style="padding:14px 18px;">
+<div class="panel panel-filtro">
+  <div class="panel-body">
     <form method="get" class="linha-meses">
-      <div class="field" style="margin:0;">
+      <div class="field field-inline">
         <label for="mes_inicio">Do mês</label>
         <input type="month" id="mes_inicio" name="mes_inicio" value="{{ mes_inicio }}">
       </div>
-      <div class="field" style="margin:0;">
+      <div class="field field-inline">
         <label for="mes_fim">até o mês</label>
         <input type="month" id="mes_fim" name="mes_fim" value="{{ mes_fim }}">
       </div>
       <button type="submit" class="btn btn-secondary btn-sm">Aplicar intervalo</button>
-      <span class="field-hint" style="margin:0;">Padrão: o ciclo 2025-2027 (mai/26 a ago/27). Cada
+      <span class="field-hint field-inline">Padrão: o ciclo 2025-2027 (mai/26 a ago/27). Cada
         ATI usa o intervalo do próprio termo — a NACAB, por exemplo, vai até mai/27.</span>
     </form>
   </div>

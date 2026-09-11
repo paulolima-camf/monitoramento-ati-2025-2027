@@ -7,11 +7,16 @@
   <link rel="stylesheet" href="{% static 'portal/style.css' %}">
 </head>
 <body>
-  <div class="proto-badge">Ciclo 2025-2027 — ambiente de desenvolvimento</div>
+  {% if ambiente_dev %}<div class="proto-badge" title="Esta faixa não aparece em produção">ambiente de desenvolvimento · banco local</div>{% endif %}
+  <!-- Gaveta de navegação para tela estreita. Em CSS puro, de propósito: navegação não deve
+       depender de JavaScript ter carregado. O checkbox é escondido por CSS, não por `hidden`,
+       para continuar acessível por teclado e leitor de tela. -->
+  <input type="checkbox" id="menu-toggle" class="menu-toggle" aria-label="Abrir o menu de navegação">
+  <label class="menu-overlay" for="menu-toggle" aria-hidden="true"></label>
+
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-mark">C</div>
         <div class="brand-text">CAMF<small>Monitoramento das ATIs</small></div>
       </div>
       <nav class="nav">
@@ -31,6 +36,9 @@
 
     <div class="main-col">
       <header class="topbar">
+        <label class="menu-btn" for="menu-toggle" title="Menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </label>
         <div>
           <div class="topbar-title">{% block titulo_pagina %}Visão geral{% endblock %}</div>
           <div class="topbar-sub">{% block subtitulo_pagina %}{{ instituicao_atual.nome }}{% endblock %}</div>

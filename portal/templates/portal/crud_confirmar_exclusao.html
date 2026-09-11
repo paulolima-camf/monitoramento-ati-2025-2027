@@ -5,13 +5,13 @@
 
 {% block conteudo %}
 <div class="panel">
-  <div class="panel-body" style="padding: 22px 24px;">
+  <div class="panel-body pad">
     <p>Tem certeza que quer excluir <strong>{{ objeto }}</strong>? Essa ação não pode ser desfeita.</p>
     <form method="post">
       {% csrf_token %}
       <div class="form-actions">
         <a class="btn btn-ghost" href="{% url tabela.rota_lista tabela.slug %}">Cancelar</a>
-        <button type="submit" class="btn btn-primary" style="background:var(--bad);">Excluir</button>
+        <button type="submit" class="btn btn-perigo">Excluir</button>
       </div>
     </form>
   </div>

@@ -1,0 +1,69 @@
+# -*- coding: utf-8 -*-
+"""Filtros do portal.
+
+Existe por dois motivos concretos, achados na auditoria dos templates em 10/09/2026:
+
+1. `R$ {{ x|floatformat:2 }}` aparecia em **15 lugares**, escrito à mão em cada um. Além da
+   repetição, com valor nulo aquilo renderizava `R$ ` sozinho — um "R$" pendurado sem número.
+
+2. A situação da atividade era pintada com `pill pill-good` **fixo**, então os quatro estados
+   (Planejada, Em execução, Finalizada, Outro) saíam todos verdes. Uma atividade apenas planejada
+   parecia concluída, e a cor deixava de informar qualquer coisa.
+"""
+from decimal import Decimal, InvalidOperation
+
+from django import template
+from django.utils.formats import number_format
+from unidecode import unidecode
+
+register = template.Library()
+
+
+@register.filter
+def dinheiro(valor):
+    """`R$ 7.496.024,58`, no formato brasileiro, com travessão quando não há valor.
+
+    A formatação vem do `number_format` do Django, que respeita o `LANGUAGE_CODE='pt-br'` — não
+    há separador escrito à mão aqui.
+    """
+    if valor is None or valor == '':
+        return '—'
+    try:
+        valor = Decimal(valor)
+    except (InvalidOperation, TypeError, ValueError):
+        return valor
+    return 'R$ ' + number_format(valor, decimal_pos=2, force_grouping=True)
+
+
+@register.filter
+def numero(valor, casas=2):
+    """Como o `dinheiro`, sem o `R$` — para hora, percentual e quantidade."""
+    if valor is None or valor == '':
+        return '—'
+    try:
+        valor = Decimal(valor)
+    except (InvalidOperation, TypeError, ValueError):
+        return valor
+    return number_format(valor, decimal_pos=casas, force_grouping=True)
+
+
+# O mapa é por NOME, não por id, de propósito: id chumbado em código é a armadilha que este
+# projeto já tem em `camf/admin.py` (a lista `[3, 4, 6]` de quem vê os relatos). Nome sobrevive a
+# recadastro do catálogo, e um estado novo cai no fallback em vez de mentir.
+_CORES_SITUACAO = {
+    'planejada': 'pill-muted',
+    'em execucao': 'pill-accent',
+    'finalizada': 'pill-good',
+    'outro': 'pill-warn',
+}
+
+
+@register.filter
+def classe_situacao(situacao):
+    """A classe de cor da etiqueta, a partir do nome da situação.
+
+    Fallback em `pill-muted`: um estado desconhecido fica cinza, e não verde. Preferir "não sei"
+    a "está tudo certo" quando o sistema não sabe.
+    """
+    nome = unidecode(str(situacao or '')).strip().lower()
+    return _CORES_SITUACAO.get(nome, 'pill-muted')

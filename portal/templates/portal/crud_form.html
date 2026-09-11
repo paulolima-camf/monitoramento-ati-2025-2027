@@ -5,7 +5,7 @@
 
 {% block conteudo %}
 <div class="panel">
-  <div class="panel-body" style="padding: 22px 24px;">
+  <div class="panel-body pad">
     {% if form.non_field_errors %}
     <div class="erro-box">
       <ul>{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>

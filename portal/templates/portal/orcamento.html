@@ -15,44 +15,5 @@
 
 {% include 'portal/_abas_tabela.html' %}
 
-<div class="panel">
-  <div class="panel-head">
-    <div>
-      <h3>{{ tabela.nome }}</h3>
-      <div class="nome-sql">{{ tabela.tabela_sql }}</div>
-    </div>
-    <div style="display:flex; gap:10px; flex-wrap:wrap;">
-      {% if tabela.tem_grade %}
-      <a class="btn btn-primary btn-sm" href="{% url 'portal:grade' tabela.slug %}">▦ Preencher em grade</a>
-      {% endif %}
-      <a class="btn btn-ghost btn-sm" href="{% url 'portal:upload' tabela.slug %}">↑ Enviar planilha ou script</a>
-      <a class="btn btn-ghost btn-sm" href="{% url 'portal:crud_novo' tabela.slug %}">+ Novo</a>
-    </div>
-  </div>
-  <div class="table-wrap">
-    <table class="data">
-      <thead>
-        <tr>
-          {% for c in colunas %}<th>{{ c }}</th>{% endfor %}
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for linha in linhas %}
-        <tr>
-          {% for v in linha.valores %}<td>{{ v }}</td>{% endfor %}
-          <td style="text-align:right; white-space:nowrap;">
-            <a class="btn btn-ghost btn-sm" href="{% url 'portal:crud_editar' tabela.slug linha.obj.pk %}">Editar</a>
-            <a class="btn btn-ghost btn-sm" href="{% url 'portal:crud_excluir' tabela.slug linha.obj.pk %}" style="color:var(--bad);">Excluir</a>
-          </td>
-        </tr>
-        {% empty %}
-        <tr class="empty-row"><td colspan="{{ colunas|length|add:1 }}">Nenhum registro ainda.
-          {% if tabela.tem_grade %}Use "Preencher em grade" para lançar várias linhas de uma vez{% else %}Use "+ Novo"{% endif %},
-          ou envie a planilha.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
+{% include 'portal/_lista_tabela.html' %}
 {% endblock %}

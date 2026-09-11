@@ -1,0 +1,67 @@
+{% comment %}
+  A tela de listagem de uma tabela do portal — painel, ações e a tabela com editar/excluir.
+
+  POR QUE ESTE ARQUIVO EXISTE
+  ---------------------------
+  Até 10/09/2026 este bloco estava COPIADO em `orcamento.html`, `acompanhamento.html` e `rh.html`.
+  Os dois últimos eram byte-idênticos (mesmo md5 das linhas 16-57) e o primeiro só diferia no
+  texto de estado vazio. Eram ~38 linhas repetidas três vezes: qualquer melhoria na tabela tinha
+  de ser feita em três lugares, e ia divergir na primeira vez que alguém esquecesse um.
+
+  Espera no contexto: `tabela`, `colunas`, `linhas`.
+{% endcomment %}
+{% load portal_extras %}
+<div class="panel">
+  <div class="panel-head">
+    <div>
+      <h3>{{ tabela.nome }}</h3>
+      <div class="nome-sql">{{ tabela.tabela_sql }}</div>
+    </div>
+    <div class="btn-row">
+      {% if tabela.tem_grade %}
+      <a class="btn btn-primary btn-sm" href="{% url 'portal:grade' tabela.slug %}">
+        <svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/></svg>
+        Preencher em grade</a>
+      {% endif %}
+      <a class="btn btn-ghost btn-sm" href="{% url 'portal:upload' tabela.slug %}">
+        <svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="M7.5 8.5 12 4l4.5 4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        Enviar planilha ou script</a>
+      <a class="btn btn-ghost btn-sm" href="{% url 'portal:crud_novo' tabela.slug %}">
+        <svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        Novo</a>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr>
+          {% for c in colunas %}<th>{{ c }}</th>{% endfor %}
+          <th><span class="sr-only">Ações</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for linha in linhas %}
+        <tr>
+          {% for v in linha.valores %}<td>{{ v }}</td>{% endfor %}
+          <td class="acoes">
+            <a class="btn btn-ghost btn-sm" href="{% url 'portal:crud_editar' tabela.slug linha.obj.pk %}">Editar</a>
+            <a class="btn btn-ghost btn-sm btn-danger" href="{% url 'portal:crud_excluir' tabela.slug linha.obj.pk %}">Excluir</a>
+          </td>
+        </tr>
+        {% empty %}
+        {# Estado vazio que ENSINA o caminho, em vez de só dizer que está vazio. #}
+        <tr class="empty-row">
+          <td colspan="{{ colunas|length|add:1 }}">
+            <strong>Nenhum registro em {{ tabela.nome|lower }} ainda.</strong>
+            <span class="sub">
+              {% if tabela.tem_grade %}Para lançar várias linhas de uma vez, use <em>Preencher em grade</em>.
+              Para uma só, <em>Novo</em>.{% else %}Use <em>Novo</em> para cadastrar uma linha.{% endif %}
+              Se você já tem os dados em planilha, <em>Enviar planilha ou script</em> é o caminho mais rápido.
+            </span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
