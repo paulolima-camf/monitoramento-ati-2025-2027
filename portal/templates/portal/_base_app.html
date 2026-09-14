@@ -46,6 +46,7 @@
         <div class="topbar-user">
           <div class="user-meta"><strong>{{ instituicao_atual.nome }}</strong><span>{{ request.user.username }}</span></div>
           <div class="avatar">{{ instituicao_atual.nome|slice:":2"|upper }}</div>
+          <a class="btn btn-ghost btn-sm" href="{% url 'portal:alterar_senha' %}">Minha senha</a>
           <a class="btn btn-ghost btn-sm" href="{% url 'portal:logout' %}">Sair</a>
         </div>
       </header>

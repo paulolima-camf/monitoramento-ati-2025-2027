@@ -218,6 +218,31 @@ USE_THOUSAND_SEPARATOR=True
 
 STATIC_URL = '/static/'
 STATIC_ROOT = os.path.join(BASE_DIR, 'static/')
+
+# Nome de arquivo com o hash do conteúdo: `style.css` -> `style.a1b2c3d4e5f6.css`.
+#
+# POR QUE ISTO EXISTE (14/09/2026). No deploy de hoje o portal apareceu com um checkbox solto no
+# topo de toda tela — era o `#menu-toggle` da gaveta do celular, que a regra `.menu-toggle`
+# esconde. O servidor estava certo; o NAVEGADOR tinha o `style.css` antigo em cache, e naquele a
+# regra não existia. HTML novo com CSS velho é a pior falha visual que existe: não quebra, só
+# fica errado, e parece bug de código.
+#
+# O nginx serve `/static/` sem `Cache-Control` — sobra ETag/Last-Modified, e o navegador decide
+# sozinho se revalida. Com o hash no nome, a pergunta desaparece: versão nova é URL nova, e o
+# cache antigo deixa de ser alcançável em vez de precisar ser invalidado.
+#
+# Só em produção: o manifesto exige `collectstatic` rodado, e em desenvolvimento o CSS é editado
+# direto. E é seguro aqui porque nenhum CSS do projeto usa `url()` — o Manifest reescreve
+# referências dentro do CSS, e é aí que ele costuma quebrar com "file not found".
+if not DEBUG:
+    STORAGES = {
+        'default': {
+            'BACKEND': 'django.core.files.storage.FileSystemStorage',
+        },
+        'staticfiles': {
+            'BACKEND': 'django.contrib.staticfiles.storage.ManifestStaticFilesStorage',
+        },
+    }
 # Default primary key field type
 # https://docs.djangoproject.com/en/4.1/ref/settings/#default-auto-field
 

@@ -1,0 +1,55 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Minha senha{% endblock %}
+{% block titulo_pagina %}Minha senha{% endblock %}
+{% block subtitulo_pagina %}{{ request.user.username }}{% endblock %}
+
+{% block conteudo %}
+<div class="page-head">
+  <div>
+    <h2>Alterar minha senha</h2>
+    <p>Para confirmar que é você, a senha <strong>atual</strong> é pedida junto com a nova. A troca
+      vale na hora, e você continua conectado.</p>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-body pad">
+    <form method="post" class="form-estreito">
+      {% csrf_token %}
+
+      {% if form.non_field_errors %}
+      <div class="erro-box">
+        {% for erro in form.non_field_errors %}<div>{{ erro }}</div>{% endfor %}
+      </div>
+      {% endif %}
+
+      {% for campo in form %}
+      <div class="field">
+        <label for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+        {{ campo }}
+        {% comment %} O erro fica ao LADO do campo que o causou, não numa lista no topo: numa tela de
+           senha com três campos parecidos, uma lista solta não diz qual deles está errado.
+           `{{ campo.errors }}` renderiza `<ul class="errorlist">`, que o `style.css` já estiliza
+           na regra `.field .errorlist` — não precisa de classe nova. {% endcomment %}
+        {{ campo.errors }}
+        {% if campo.help_text %}<span class="field-hint">{{ campo.help_text|safe }}</span>{% endif %}
+      </div>
+      {% endfor %}
+
+      <div class="form-actions btn-row">
+        <button type="submit" class="btn btn-primary">Alterar senha</button>
+        <a class="btn btn-ghost" href="{% url 'portal:dashboard' %}">Cancelar</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-body pad">
+    <div class="form-section-title">Se você esqueceu a senha</div>
+    <p class="field-hint">Esta tela serve para quem <strong>já conseguiu entrar</strong> e quer
+      trocar a senha. Quem não consegue entrar precisa falar com a equipe de TI da CAMF, que
+      redefine o acesso.</p>
+  </div>
+</div>
+{% endblock %}

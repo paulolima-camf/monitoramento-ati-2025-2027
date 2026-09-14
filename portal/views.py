@@ -1,8 +1,9 @@
 from decimal import Decimal
 
 from django.contrib import messages
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.forms import PasswordChangeForm
 from django.db.models import Sum
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -71,6 +72,31 @@ def login_view(request):
 def logout_view(request):
     logout(request)
     return redirect('portal:login')
+
+
+@login_required(login_url='portal:login')
+def alterar_senha_view(request):
+    """Troca da própria senha, para quem já está autenticado.
+
+    Usa o `PasswordChangeForm` do Django de propósito, por três motivos que não são óbvios:
+
+    1. Ele **exige a senha atual**. Sem isso, um notebook deixado aberto numa mesa vira troca de
+       senha por quem passar na frente — e aí a pessoa perde a conta para outra.
+    2. Ele roda os 4 validadores de `AUTH_PASSWORD_VALIDATORS`, que já estão configurados
+       (comprimento mínimo, senha comum, só-números, e semelhança com o nome de usuário).
+    3. `update_session_auth_hash` abaixo: trocar a senha invalida o hash da sessão. **Sem essa
+       chamada a pessoa é deslogada no meio da operação**, e a tela de login aparecendo depois de
+       "salvar" parece que deu erro — quando na verdade deu certo.
+    """
+    if request.method == 'POST':
+        form = PasswordChangeForm(request.user, request.POST)
+        if form.is_valid():
+            update_session_auth_hash(request, form.save())
+            messages.success(request, 'Senha alterada. Ela já vale para o próximo acesso.')
+            return redirect('portal:dashboard')
+    else:
+        form = PasswordChangeForm(request.user)
+    return render(request, 'portal/alterar_senha.html', {'form': form})
 
 
 @login_required(login_url='portal:login')

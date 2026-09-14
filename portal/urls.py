@@ -6,6 +6,7 @@ app_name = 'portal'
 urlpatterns = [
     path('', views.login_view, name='login'),
     path('logout/', views.logout_view, name='logout'),
+    path('minha-senha/', views.alterar_senha_view, name='alterar_senha'),
     path('dashboard/', views.dashboard_view, name='dashboard'),
     path('atividades/', views.atividades_view, name='atividades'),
     path('conferencia/', views.conferencia_view, name='conferencia'),

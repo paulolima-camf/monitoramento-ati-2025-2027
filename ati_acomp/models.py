@@ -208,7 +208,16 @@ class funcionario_cargo(models.Model):
 
 class lancamento(models.Model):
     id = models.AutoField(primary_key=True)
-    conta_bancaria = models.ForeignKey(conta_bancaria, models.PROTECT, verbose_name='Conta bancária')
+    # OPCIONAL desde 14/09/2026, por decisão do Paulo. Era NOT NULL, e isso travava o uso do
+    # sistema: nenhuma ATI conseguia enviar um lançamento enquanto a CAMF não cadastrasse
+    # contas — e não havia nenhuma cadastrada.
+    #
+    # ⚠️ O custo: este campo está na chave única de 9 colunas abaixo. Com ele nulo, o MySQL
+    # trata NULL como distinto, então dois lançamentos idênticos SEM conta não colidem. Para
+    # esses, o que diferencia é `num_documento` + `competencia` + `valor_lancamento` +
+    # `descricao`. Quem preenche a conta continua protegido como antes.
+    conta_bancaria = models.ForeignKey(conta_bancaria, models.PROTECT, null=True, blank=True,
+                                       verbose_name='Conta bancária')
     descricao = models.CharField(max_length=150, verbose_name='Descrição')
     dt_lancamento = models.DateField(blank=True, null=True, verbose_name='Pago em')
     competencia = models.CharField(max_length=6, choices=competencias, default=competencia_atual, verbose_name='Competência')

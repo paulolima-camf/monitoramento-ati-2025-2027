@@ -18,9 +18,9 @@
     <form method="get" class="form-estreito">
       <div class="field">
         <label for="tabela">Qual tabela é essa planilha ou script?</label>
-        {# Todas as tabelas do portal, separadas pelos mesmos 3 grupos do menu lateral.
+        {% comment %} Todas as tabelas do portal, separadas pelos mesmos 3 grupos do menu lateral.
            Nome + tabela real entre parênteses — não travessão, porque vários nomes já têm um
-           ("Funcionário — Cargo"). #}
+           ("Funcionário — Cargo"). {% endcomment %}
         <select id="tabela" name="tabela">
           {% for g in grupos_portal %}
           <optgroup label="{{ g.rotulo }}">

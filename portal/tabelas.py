@@ -22,7 +22,7 @@ Três modos de grade (`grade`):
 """
 
 from ati_acomp.models import conta_bancaria, fornecedor, funcionario_cargo, funcionario_pagamento, lancamento, timesheet
-from ati_camf.models import plano
+from ati_camf.models import plano, regiao
 from ati_orc.models import (atividade, funcionario, funcionario_custo, meta, orcamento_atividade,
                             orcamento_rubrica, planejamento_atividade, rateio_planejado)
 
@@ -111,6 +111,20 @@ def _funcionarios_da_ati(inst):
     return funcionario.objects.filter(instituicao__in=inst)
 
 
+def _regioes_da_ati(inst):
+    """As regiões que a ATI de fato atende, por `instituicao_regiao`.
+
+    Três das quatro ATIs têm UMA região só (NACAB R3, IBGP R1, ADAI R2) — para elas o seletor
+    oferecia cinco opções com uma única resposta possível, digitada linha a linha. Só o Guaicuy
+    tem duas (R4 e R5).
+
+    E o ganho maior não é na tela: `validar_linhas` usa `fk_restritas` para checar as FKs do
+    arquivo importado. Sem isto, um script da NACAB com `regiao_id=5` era **aceito em silêncio**,
+    e a atividade nascia na região de outra assessoria.
+    """
+    return regiao.objects.filter(instituicao_regiao__instituicao__in=inst).distinct()
+
+
 TABELAS = {
     # ------------------------------------------------------------------ ati_orc (Fase 2)
     'meta': Tabela(
@@ -149,7 +163,8 @@ TABELAS = {
             'indica_ausencia_produto': '0', 'indica_ausencia_indicador': '0',
             'observacao': '',
         },
-        fk_restritas={'plano': _planos_da_ati, 'meta': _metas_da_ati},
+        fk_restritas={'plano': _planos_da_ati, 'meta': _metas_da_ati,
+                      'regiao': _regioes_da_ati},
         colunas_lista=['codigo', 'descricao', 'plano', 'meta', 'situacao_atividade'],
         ordering=['plano', 'codigo'],
         ajuda='Cada atividade pertence a um plano e a uma única meta — é essa regra que permite '
