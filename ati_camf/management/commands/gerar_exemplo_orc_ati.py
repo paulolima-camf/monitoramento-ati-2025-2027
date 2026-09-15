@@ -75,18 +75,31 @@ class Command(BaseCommand):
         if not regioes:
             raise CommandError(f"'{inst.nome}' não tem região vinculada.")
 
-        # A primeira região é a que vai nos INSERT de exemplo; as demais entram como observação,
-        # porque o Guaicuy é a única ATI com duas (R4 e R5) e a pessoa precisa saber que pode usar
-        # as duas na coluna `atividade.regiao`.
-        regiao_principal = regioes[0].regiao
+        # A região do exemplo sai do PLANO do exemplo, não da lista de regiões da ATI.
+        #
+        # ⚠️ ISTO MUDOU EM 15/09/2026, e o motivo importa: `atividade.clean()` passou a recusar
+        # atividade cuja região contradiga a do plano. Antes daqui saía `regioes[0]`, escolhido
+        # independentemente do plano — para o Guaicuy dava R4 com o plano 6 (R4), que bate por
+        # sorte da ordenação. Bastava a ordem mudar para o exemplo que a CAMF ENVIA ser recusado
+        # pelo próprio sistema.
+        plano_exemplo = planos[0]
+        if plano_exemplo.regiao_id:
+            regiao_principal = plano_exemplo.regiao
+        else:
+            regiao_principal = regioes[0].regiao
+
         if len(regioes) > 1:
-            outras = ", ".join(r.regiao.codigo for r in regioes[1:])
-            rotulo_regiao = f"{regiao_principal.codigo}  (você também atende {outras})"
+            pares = ", ".join(f"plano {p.id} usa {p.regiao.codigo}"
+                              for p in planos if p.regiao_id)
+            rotulo_regiao = (f"{regiao_principal.codigo}  (este é o do plano "
+                             f"{plano_exemplo.id}. A região TEM de ser a do plano: {pares})")
         else:
             rotulo_regiao = regiao_principal.codigo
 
         linhas_plano = "\n".join(
-            f"--    plano_id       = {p.id}    {p.nome}" for p in planos)
+            f"--    plano_id       = {p.id}    {p.nome}"
+            f"{('    [região ' + str(p.regiao.id) + ' = ' + p.regiao.codigo + ']') if p.regiao_id else ''}"
+            for p in planos)
 
         texto = MODELO.read_text(encoding="utf-8")
         for chave, valor in (

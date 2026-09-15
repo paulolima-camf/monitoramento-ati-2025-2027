@@ -53,17 +53,30 @@ VERDE = "1F6F63"
 CINZA_CLARO = "EFEDE6"
 
 
-def ajuda_regiao(regioes):
+def ajuda_regiao(regioes, planos=None):
     """`regiao_id` é a única ajuda que muda de ATI para ATI — as demais valem para todas.
 
     Ficava cravada com o valor da NACAB, então Guaicuy, IBGP e ADAI recebiam a instrução de usar
     a região dela. Erro silencioso: a planilha subiria, com a região errada em toda atividade.
+
+    ⚠️ E desde 15/09/2026 a instrução para ATI de mais de uma região MUDOU. Antes dizia "escolha a
+    da atividade", o que era verdade quando um plano cobria R4 e R5. Com um plano POR REGIÃO, a
+    região tem de ser **a do plano** — `atividade.clean()` recusa a contradição. Seguir a
+    instrução antiga produziria script recusado, e é por isso que ela é montada a partir dos
+    planos, não escrita à mão.
     """
     if not regioes:
         return "Opcional. Ver a aba 'ids'."
     if len(regioes) == 1:
         r = regioes[0]
         return f"Opcional. Para a sua ATI é sempre {r.id} ({r.codigo}). Ver a aba 'ids'."
+
+    com_regiao = [p for p in (planos or []) if getattr(p, "regiao_id", None)]
+    if com_regiao:
+        pares = " · ".join(f"plano {p.id} → {p.regiao.id} ({p.regiao.codigo})"
+                           for p in com_regiao)
+        return ("Opcional, MAS se preencher tem de ser a região DO PLANO da linha — o sistema "
+                f"recusa a contradição. {pares}. Ver a aba 'ids'.")
     opcoes = ", ".join(f"{r.id} ({r.codigo})" for r in regioes)
     return (f"Opcional. A sua ATI atende mais de uma região — escolha a da atividade: "
             f"{opcoes}. Ver a aba 'ids'.")
@@ -256,7 +269,15 @@ class Command(BaseCommand):
             if "instituicao_id" in colunas:
                 base.setdefault("instituicao_id", inst.id)
             if "regiao_id" in colunas and regioes:
-                base.setdefault("regiao_id", regioes[0].id)
+                # A região vem do PLANO usado NESTA linha, não de `regioes[0]`. Com um plano por
+                # região (Guaicuy desde 15/09/2026), pegar a primeira região da ATI produziria
+                # uma linha de exemplo que o próprio sistema recusa — `atividade.clean()` exige
+                # que a região bata com a do plano.
+                plano_da_linha = next((p for p in planos if p.id == base.get("plano_id")), None)
+                if plano_da_linha is not None and plano_da_linha.regiao_id:
+                    base.setdefault("regiao_id", plano_da_linha.regiao_id)
+                else:
+                    base.setdefault("regiao_id", regioes[0].id)
             if "meta_id" in colunas:
                 base.setdefault("meta_id", primeiro_id)
             if "atividade_id" in colunas:
@@ -311,7 +332,7 @@ class Command(BaseCommand):
                     break
             obrig = "SIM" if c == "id" or (campo is not None and not campo.null
                                            and not campo.primary_key) else "não"
-            texto = (ajuda_regiao(regioes) if c == "regiao_id"
+            texto = (ajuda_regiao(regioes, planos) if c == "regiao_id"
                      else AJUDA.get(c) or (campo.verbose_name if campo is not None else ""))
             if campo is not None and isinstance(campo, djm.CharField) and c not in AJUDA:
                 texto = f"{texto} (até {campo.max_length} caracteres)"
@@ -350,7 +371,12 @@ class Command(BaseCommand):
                    f"{bloco}000001 e {bloco}999999")
         secao("plano_id")
         for p in planos:
-            par(p.id, f"{p.nome}   (contratado R$ {p.valor_contratado:,.2f})")
+            # A região do plano aparece aqui de propósito: com um plano por região, é este par
+            # que a pessoa precisa ter à vista ao preencher `regiao_id`.
+            reg = f"   ·   região {p.regiao.id} ({p.regiao.codigo})" if p.regiao_id else ""
+            val = (f"contratado R$ {p.valor_contratado:,.2f}" if p.valor_contratado
+                   else "valor contratado a preencher")
+            par(p.id, f"{p.nome}   ({val}){reg}")
         secao("instituicao_id")
         par(inst.id, inst.nome)
         if "regiao_id" in colunas:

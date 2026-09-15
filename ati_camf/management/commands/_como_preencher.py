@@ -59,13 +59,29 @@ def montar(inst, bloco):
         frase_regiao = f"`regiao_id` = **{regioes[0].id}** ({regioes[0].codigo})"
         celula_regiao = str(regioes[0].id)
     else:
-        nomes = ", ".join(f"**{r.id}** ({r.codigo})" for r in regioes)
-        frase_regiao = (f"`regiao_id` — a {nome} atende **mais de uma região**: {nomes}. "
-                        f"Escolha a da atividade")
-        celula_regiao = ids_regiao
+        # ⚠️ Esta frase dizia "Escolha a da atividade", e isso valia quando UM plano cobria as duas
+        # regiões. Com um plano POR REGIÃO (Guaicuy desde 15/09/2026) ficou errada: a região tem
+        # de ser a do plano, e o sistema recusa a contradição. Seguir a instrução antiga geraria
+        # script recusado.
+        com_regiao = [p for p in planos if p.regiao_id]
+        if com_regiao:
+            pares = " · ".join(f"plano **{p.id}** → **{p.regiao.id}** ({p.regiao.codigo})"
+                               for p in com_regiao)
+            frase_regiao = (f"`regiao_id` — a {nome} tem **um plano por região**, então a região "
+                            f"tem de ser **a do plano** da linha: {pares}")
+            celula_regiao = "a região do plano da linha"
+        else:
+            nomes = ", ".join(f"**{r.id}** ({r.codigo})" for r in regioes)
+            frase_regiao = (f"`regiao_id` — a {nome} atende **mais de uma região**: {nomes}. "
+                            f"Escolha a da atividade")
+            celula_regiao = ids_regiao
 
     linhas_plano = "\n".join(
-        f"| **{p.id}** | {p.nome} | {_moeda(p.valor_contratado)} |" for p in planos)
+        # Valor zerado sai como "a preencher": num documento que a ATI lê, "R$ 0,00" parece
+        # defeito, e o que é verdade é que o valor por região ainda vai ser informado.
+        f"| **{p.id}** | {p.nome} | {p.regiao.codigo if p.regiao_id else '—'} "
+        f"| {_moeda(p.valor_contratado) if p.valor_contratado else 'a preencher'} |"
+        for p in planos)
 
     linhas_rubrica = "\n".join(
         f"| {r.id} | {r.nome} | {r.tipo or ''} |"
@@ -143,8 +159,8 @@ Já estão na aba **ids** de cada arquivo. Repetidos aqui para consulta rápida:
 
 ### `plano_id`
 
-| id | Plano | Valor contratado |
-|---|---|---|
+| id | Plano | Região | Valor contratado |
+|---|---|---|---|
 {linhas_plano}
 
 ### `instituicao_id` = **{inst.id}** · {frase_regiao}

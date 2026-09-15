@@ -31,7 +31,7 @@
 --    SELECT id, nome, tipo FROM ati_camf_instituicao;
 --    SELECT id, instituicao_id, nome, tipo_plano FROM ati_camf_plano;
 --
---  Para a {{ATI}}, no dump enviado em agosto/2026:
+--  Para a {{ATI}}, no dump que acompanha este arquivo:
 --
 --    instituicao_id = {{INST}}    {{ATI}}
 {{LINHAS_PLANO}}
@@ -90,6 +90,11 @@ VALUES
 --    situacao_atividade_id       1=Planejada  2=Em execução  3=Finalizada  4=Outro
 --    classificacao_atividade_id  1=Fim        2=Apoio        3=Gestão
 --    regiao_id                   1=R1  2=R2  3=R3  4=R4  5=R5   (opcional)
+--
+--    ⚠️  SE VOCÊ PREENCHER `regiao_id`, ELE TEM DE SER A REGIÃO DO `plano_id` DA MESMA LINHA.
+--        O sistema recusa a contradição e diz qual é a região de cada um. As regiões dos seus
+--        planos estão listadas no cabeçalho deste arquivo, ao lado de cada `plano_id`.
+--        Pode deixar em branco: com um plano por região, a região é dedutível do plano.
 --
 --  codigo: opcional no banco, mas MANDE SEMPRE — é como a CAMF liga a atividade ao seu plano,
 --          e é o mesmo código que pedimos no arquivo de espaço participativo.
