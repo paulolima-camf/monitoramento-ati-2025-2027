@@ -18,9 +18,7 @@
       <div class="nome-sql">{{ tabela.tabela_sql }}</div>
     </div>
     <div class="btn-row">
-      {# Só o ícone, com `title` e `aria-label`: os dois rótulos somados eram mais largos que o
-         título do painel, e o cabeçalho quebrava em três linhas. O `Novo` abaixo mantém o texto
-         de propósito — é a ação que quem chega procura primeiro. #}
+
       {% if tabela.tem_grade %}
       <a class="btn btn-primary btn-sm btn-ic" href="{% url 'portal:grade' tabela.slug %}"
          title="Preencher em grade" aria-label="Preencher em grade">
@@ -52,7 +50,7 @@
           </td>
         </tr>
         {% empty %}
-        {# Estado vazio que ENSINA o caminho, em vez de só dizer que está vazio. #}
+
         <tr class="empty-row">
           <td colspan="{{ colunas|length|add:1 }}">
             <strong>Nenhum registro em {{ tabela.nome|lower }} ainda.</strong>

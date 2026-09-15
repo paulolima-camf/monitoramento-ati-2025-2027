@@ -31,13 +31,12 @@
         <div class="nav-label">Envio de dados</div>
         <a class="nav-item {% if pagina_ativa == 'enviar' %}active{% endif %}" href="{% url 'portal:enviar' %}" title="Enviar planilha ou script"><svg class="ic" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="M7.5 8.5 12 4l4.5 4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg> <span class="nav-text">Enviar planilha ou script</span></a>
       </nav>
-      <div class="sidebar-foot">{{ instituicao_atual.nome }}<br>Termo de Compromisso 2025–2027</div>
+      <div class="sidebar-foot">{% if instituicao_atual %}{{ instituicao_atual.nome }}<br>{% endif %}Termo de Compromisso 2025–2027</div>
     </aside>
 
     <div class="main-col">
       <header class="topbar">
-        {# Um controle só, quatro ícones: qual aparece é decidido pelo CSS (largura da tela e
-           estado da caixa de seleção). Ver "Recolher a navegação" em style.css. #}
+
         <label class="menu-btn" for="menu-toggle" title="Recolher ou expandir a navegação">
           <svg class="ic-recolher" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 7l-5 5 5 5"/><path d="M19 7l-5 5 5 5"/></svg>
           <svg class="ic-expandir" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7l5 5-5 5"/><path d="M5 7l5 5-5 5"/></svg>
@@ -46,11 +45,11 @@
         </label>
         <div>
           <div class="topbar-title">{% block titulo_pagina %}Visão geral{% endblock %}</div>
-          <div class="topbar-sub">{% block subtitulo_pagina %}{{ instituicao_atual.nome }}{% endblock %}</div>
+          {% block subtitulo_pagina %}{% if instituicao_atual %}<div class="topbar-sub">{{ instituicao_atual.nome }}</div>{% endif %}{% endblock %}
         </div>
         <div class="topbar-user">
-          <div class="user-meta"><strong>{{ instituicao_atual.nome }}</strong><span>{{ request.user.username }}</span></div>
-          <div class="avatar">{{ instituicao_atual.nome|slice:":2"|upper }}</div>
+          <div class="user-meta">{% if instituicao_atual %}<strong>{{ instituicao_atual.nome }}</strong><span>{{ request.user.username }}</span>{% else %}<strong>{{ request.user.username }}</strong>{% endif %}</div>
+          <div class="avatar">{% if instituicao_atual %}{{ instituicao_atual.nome|slice:":2"|upper }}{% else %}{{ request.user.username|slice:":2"|upper }}{% endif %}</div>
           <a class="btn btn-ghost btn-sm" href="{% url 'portal:alterar_senha' %}">Minha senha</a>
           <a class="btn btn-ghost btn-sm" href="{% url 'portal:logout' %}">Sair</a>
         </div>

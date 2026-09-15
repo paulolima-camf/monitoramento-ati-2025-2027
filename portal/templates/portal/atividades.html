@@ -42,9 +42,7 @@
     <p>Soma de todos os meses do ciclo por rubrica orçamentária, agrupado por plano de trabalho.</p>
   </div>
 </div>
-{# Um painel por plano, lado a lado. Cada um é uma tabela de duas colunas: empilhados em largura
-   cheia sobrava 70% de espaço vazio à direita, e com o Guaicuy em 4 planos (15/09/2026) eram 4
-   faixas estreitas em fila. #}
+
 {% regroup linhas_orcamento by plano__nome as grupos_plano %}
 <div class="panel-grid">
 {% for grupo in grupos_plano %}

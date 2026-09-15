@@ -31,7 +31,7 @@
 {% endif %}
 
 <div class="tab-bar tab-bar-simples">
-  {# a aba padrão da view é 'planilha'; testar por != 'sql' evita a tela abrir sem aba nenhuma marcada #}
+
   <a class="tab-link {% if aba_ativa != 'sql' %}active{% endif %}" href="?aba=planilha">Planilha (Excel ou CSV)</a>
   <a class="tab-link {% if aba_ativa == 'sql' %}active{% endif %}" href="?aba=sql">Script SQL</a>
 </div>

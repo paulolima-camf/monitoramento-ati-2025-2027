@@ -2,7 +2,7 @@
 {% load portal_extras %}
 {% block titulo %}Visão geral{% endblock %}
 {% block titulo_pagina %}Visão geral{% endblock %}
-{% block subtitulo_pagina %}{{ instituicao_atual.nome }} — panorama dos planos de trabalho{% endblock %}
+{% block subtitulo_pagina %}{% if instituicao_atual %}{{ instituicao_atual.nome }} — {% endif %}panorama dos planos de trabalho{% endblock %}
 
 {% block conteudo %}
 <div class="stat-grid">
@@ -24,8 +24,6 @@
   </div>
 </div>
 
-{# Os dois painéis dividem a linha: o de planos ocupa 2/3 e os atalhos 1/3. Antes eram dois
-   blocos de largura cheia empilhados, e o de atalhos — quatro botões — sozinho numa faixa. #}
 <div class="panel-grid panel-grid-principal">
 <div class="panel">
   <div class="panel-head"><h3>Planos de trabalho</h3></div>
@@ -38,8 +36,7 @@
           <tr>
             <td class="cell-primary">{{ p.nome }}</td>
             <td><span class="pill pill-accent">{{ p.get_tipo_plano_display }}</span></td>
-            {# Desde 15/09/2026 o plano tem região. Sem esta coluna, os dois planos "Anexo I.1"
-               do Guaicuy se distinguiriam só pelo "(R4)"/"(R5)" no fim do nome. #}
+
             <td>{{ p.regiao.codigo|default:"—" }}</td>
             <td class="cell-num">{{ p.valor_contratado|dinheiro }}</td>
           </tr>

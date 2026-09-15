@@ -25,15 +25,13 @@
     <div class="stat-value stat-value-dinheiro">{{ total_geral_atividade|dinheiro }}</div>
     <div class="stat-delta">soma de <code>orcamento_atividade</code></div>
   </div>
-  <div class="stat-card is-good">
+  <div class="stat-card">
     <div class="stat-label">Planos</div>
     <div class="stat-value">{{ linhas|length }}</div>
     <div class="stat-delta">do seu Termo de Compromisso</div>
   </div>
 </div>
 
-{# As duas leituras da mesma conta lado a lado: por plano e mês a mês. Comparar era rolar a
-   tela de uma para a outra. #}
 <div class="panel-grid">
 <div class="panel">
   <div class="panel-head">

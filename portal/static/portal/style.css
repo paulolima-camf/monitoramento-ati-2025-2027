@@ -56,11 +56,17 @@
   --sidebar-active-line: #6FD6C0;
   --sidebar-line: rgba(230,237,233,0.10);
 
-  --shadow: 0 1px 2px rgba(0,0,0,0.34), 0 12px 28px -14px rgba(0,0,0,0.62);
+  /* Sem sombra difusa: era ela o "sombreado" que o Paulo apontou. O que delimita cartão aqui é
+     a borda (`--card-line`). Fica um fio de 1px para dar assentamento, sem halo. */
+  --shadow: 0 1px 0 rgba(0,0,0,0.22);
   --font-display: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
   --font-body: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --radius: 16px;
-  --radius-sm: 10px;
+  /* 16px/10px era o canto de "cartão de landing page", e é um dos sinais mais citados de tela
+     gerada por IA. 2px lê como ferramenta de trabalho: o canto existe para não cortar o olho,
+     não para decorar. Mudar o raio é uma das três alavancas que a pesquisa aponta como as que
+     mais tiram o aspecto genérico (as outras duas são cor primária e fonte). */
+  --radius: 2px;
+  --radius-sm: 2px;
 }
 
 :root[data-theme="light"] {
@@ -73,7 +79,9 @@
   --surface-2: #EFEDE6;
   --line: #DDD9CE;
   --line-soft: #E9E6DD;
-  --card-line: transparent;
+  /* Era `transparent` porque a sombra desenhava o cartão. Sem a sombra, o cartão precisa de
+     contorno próprio também no tema claro. */
+  --card-line: #DDD9CE;
   --muted: #5C6660;   /* era #6B7570: 4.30:1 sobre a página e 4.07:1 no cabeçalho de tabela */
   --accent: #1F6F63;
   --accent-strong: #123F38;
@@ -97,7 +105,7 @@
   --sidebar-active-line: #6FD6C0;
   --sidebar-line: rgba(245,251,249,0.16);
 
-  --shadow: 0 1px 2px rgba(23,35,31,0.06), 0 8px 24px -12px rgba(23,35,31,0.18);
+  --shadow: 0 1px 0 rgba(23,35,31,0.05);
 }
 
 * { box-sizing: border-box; }
@@ -113,7 +121,7 @@ a { color: inherit; }
 
 .proto-badge {
   position: fixed; top: 12px; right: 12px; z-index: 50;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 5px 12px; font-size: 12px; color: var(--muted); box-shadow: var(--shadow);
   letter-spacing: .02em;
 }
@@ -121,12 +129,14 @@ a { color: inherit; }
 /* ---------- Login ---------- */
 .login-screen {
   min-height: 100vh; display: grid; place-items: center;
-  background: radial-gradient(600px 400px at 15% 10%, var(--accent-soft), transparent 60%), var(--paper);
+  /* Era um radial-gradient de 600x400 no canto. Fundo chapado: gradiente decorativo é o item
+     mais citado nas listas de "tela gerada por IA", e a tela de login é a primeira que a ATI vê. */
+  background: var(--paper);
   padding: 24px;
 }
 .login-card {
   width: 100%; max-width: 380px; background: var(--surface); border: 1px solid var(--line);
-  border-radius: 24px; box-shadow: var(--shadow); padding: 36px 32px 28px;
+  border-radius: var(--radius); box-shadow: var(--shadow); padding: 36px 32px 28px;
 }
 /* Assinatura tipográfica. Era um quadrado de 44px com a letra "C" — placeholder que nunca virou
    marca, e que em 10/09/2026 ainda estava em produção. Não há logo da CAMF em arquivo, então a
@@ -162,7 +172,7 @@ a { color: inherit; }
 
 /* ---------- App shell ---------- */
 .app-shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
-.sidebar { background: linear-gradient(178deg, var(--sidebar-a) 0%, var(--sidebar-b) 55%, var(--sidebar-c) 100%); color: var(--sidebar-ink); border-right: 1px solid var(--sidebar-line); padding: 22px 15px; display: flex; flex-direction: column; gap: 20px; }
+.sidebar { background: var(--sidebar-b); color: var(--sidebar-ink); border-right: 1px solid var(--sidebar-line); padding: 22px 15px; display: flex; flex-direction: column; gap: 20px; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; }
 .brand-text { font-family: var(--font-display); font-size: 15px; line-height: 1.2; }
 .brand-text small { display: block; font-family: var(--font-body); font-size: 11px; opacity: .7; font-weight: 400; margin-top: 1px; }
@@ -181,7 +191,7 @@ a { color: inherit; }
 .topbar-title { font-family: var(--font-display); font-size: 18px; }
 .topbar-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
 .topbar-user { display: flex; align-items: center; gap: 10px; }
-.avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-strong); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+.avatar { width: 32px; height: 32px; border-radius: var(--radius); background: var(--accent-soft); color: var(--accent-strong); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
 .user-meta { text-align: right; }
 .user-meta strong { display: block; font-size: 13px; }
 .user-meta span { font-size: 11.5px; color: var(--muted); }
@@ -193,9 +203,12 @@ a { color: inherit; }
 
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 26px; }
 .stat-card { background: var(--surface); border: 1px solid var(--card-line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 17px 19px; position: relative; overflow: hidden; }
-.stat-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
-.stat-card.is-good::before { background: var(--good); }
-.stat-card.is-warn::before { background: var(--warn); }
+/* A faixa colorida de 3px na esquerda do cartão SAIU em 15/09/2026.
+   Era o sinal mais característico de tela gerada por IA — "quase tão confiável quanto travessão
+   em texto de IA", nas palavras de uma das fontes. E não informava nada: a cor era sempre a de
+   acento, igual nos quatro cartões.
+   As variantes `.is-good` e `.is-warn` pintavam a faixa de verde/amarelo. Onde o estado importa,
+   quem comunica é a `.pill` do próprio conteúdo, não uma tarja na borda. */
 .stat-card .stat-label { font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: .01em; }
 .stat-card .stat-value { font-family: var(--font-display); font-size: 27px; margin-top: 6px; }
 .stat-card .stat-delta { font-size: 12px; margin-top: 6px; color: var(--muted); }
@@ -215,7 +228,7 @@ table.data tbody tr:hover { background: var(--surface-2); }
 .cell-muted { color: var(--muted); font-size: 12.5px; }
 .table-wrap { overflow-x: auto; }
 
-.pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: var(--radius); font-size: 11.5px; font-weight: 600; }
 .pill-good { background: var(--good-soft); color: var(--good); }
 .pill-warn { background: var(--warn-soft); color: var(--warn); }
 .pill-muted { background: var(--surface-2); color: var(--muted); }
@@ -250,7 +263,7 @@ table.data tbody tr:hover { background: var(--surface-2); }
 /* Abas em CÁPSULA, não sublinhado: o rótulo tem duas linhas (nome + tabela do banco) e um
    sublinhado de 2px não dá respiro nenhum para isso. */
 .tab-bar { display: flex; gap: 7px; margin-bottom: 20px; flex-wrap: wrap; }
-.tab-link { display: block; padding: 9px 15px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-size: 13.5px; font-weight: 600; color: var(--ink-soft); text-decoration: none; transition: border-color .12s ease, background .12s ease; }
+.tab-link { display: block; padding: 9px 15px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); font-size: 13.5px; font-weight: 600; color: var(--ink-soft); text-decoration: none; transition: border-color .12s ease, background .12s ease; }
 .tab-link:hover { border-color: var(--accent); background: var(--accent-soft); }
 .tab-link.active { background: var(--accent-strong); border-color: transparent; color: var(--on-accent); box-shadow: var(--shadow); }
 .tab-link.active:hover { background: var(--accent-strong); }
@@ -374,7 +387,7 @@ table.data tbody tr:hover { background: var(--surface-2); }
    parágrafo. Quem vive em planilha precisa ver isso antes de começar a digitar. */
 .grade-colar {
   display: flex; align-items: flex-start; gap: 11px; background: var(--accent-soft);
-  color: var(--accent-strong); border-radius: 12px; padding: 13px 16px; margin-bottom: 16px;
+  color: var(--accent-strong); border-radius: var(--radius); padding: 13px 16px; margin-bottom: 16px;
   font-size: 13px;
 }
 .grade-colar svg { flex: none; margin-top: 1px; }
@@ -416,13 +429,14 @@ table.grade-meses .tri-b { background: var(--paper); }
 
 td.gcel { padding: 6px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
 .gcel input, .gcel select {
-  width: 100%; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line);
+  width: 100%; padding: 7px 9px; border-radius: var(--radius); border: 1px solid var(--line);
   background: var(--paper); color: var(--ink); font-family: inherit; font-size: 12.5px;
 }
 .gcel input.num { text-align: right; font-variant-numeric: tabular-nums; }
 .gcel input:focus, .gcel select:focus {
   outline: none; background: var(--surface); border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  /* era um halo de 3px; virou contorno de 1px, do mesmo tipo do resto da tela */
+  box-shadow: 0 0 0 1px var(--accent);
 }
 .col-mes { min-width: 96px; }
 .col-texto input { min-width: 180px; }
@@ -436,7 +450,7 @@ td.gcel { padding: 6px; border-bottom: 1px solid var(--line-soft); vertical-alig
 .glinha:hover .gcol-num, .glinha:hover .gcel-chave { background: color-mix(in srgb, var(--surface-2) 55%, var(--surface)); }
 
 .gbtn-remover {
-  width: 26px; height: 26px; border-radius: 8px; border: 1px solid transparent;
+  width: 26px; height: 26px; border-radius: var(--radius); border: 1px solid transparent;
   background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1;
 }
 .gbtn-remover:hover { background: var(--bad-soft); color: var(--bad); }
@@ -453,8 +467,8 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
 .barra-mes { display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
 .barra-mes:last-child { border-bottom: none; }
 .barra-mes .rot { width: 62px; flex: none; font-size: 12.5px; color: var(--ink-soft); font-weight: 600; }
-.barra-mes .trilho { flex: 1; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
-.barra-mes .preenche { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 70%, var(--surface))); }
+.barra-mes .trilho { flex: 1; height: 8px; background: var(--surface-2); overflow: hidden; }
+.barra-mes .preenche { height: 100%; background: var(--accent); }
 .barra-mes .val { width: 118px; flex: none; text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .barra-mes .dif { width: 74px; flex: none; text-align: right; font-size: 11.5px; font-weight: 700; }
 

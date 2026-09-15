@@ -21,6 +21,28 @@ CENTAVO = Decimal('0.01')
 PAGINA_DO_GRUPO = {'orc': 'orcamento', 'acomp': 'acompanhamento', 'rh': 'rh'}
 
 
+def escopo_do_usuario(user, insts):
+    """Qual instituição a tela mostra como "a sua" — ou `None` quando não há uma.
+
+    Quem é `is_staff` (a equipe da CAMF e os superusuários) **não tem instituição**, e a tela não
+    mostra nenhuma. Antes de 15/09/2026 isto era `insts.first()`, e como `instituicoes_do_usuario`
+    devolve TODAS as cinco para superusuário, a tela escrevia **ADAI** para o pessoal da CAMF —
+    inclusive no rodapé da barra lateral ("ADAI · Termo de Compromisso 2025–2027"). Quem abrisse o
+    portal acreditaria estar vendo a visão de uma ATI específica.
+
+    Não existe linha "CAMF" na tabela `instituicao` (as cinco são ADAI, Cáritas, Guaicuy, IBGP e
+    NACAB). Decisão do Paulo: em vez de inventar um rótulo, não mostrar nenhum.
+
+    POR QUE `is_staff`, medido nas 30 contas: os 4 superusuários e as 9 pessoas da equipe CAMF têm
+    `is_staff`; os 4 usuários de ATI não têm. Zero exceção.
+
+    ⚠️ Isto decide só o RÓTULO. O escopo de DADO continua em `instituicoes_do_usuario` e na
+    checagem de `portal/arquivos.py`, que seguem a regra "superusuário ou grupo CAMF" — não se
+    mexe nela por causa de um rótulo de tela.
+    """
+    return None if user.is_staff else insts.first()
+
+
 def instituicoes_do_usuario(user):
     """Mesma regra do InstituicaoScopedAdminMixin (ver ati_camf/admin.py e system_design.md):
     superusuário e grupo "CAMF" enxergam tudo; qualquer outro usuário só as instituições
@@ -38,12 +60,12 @@ def _id_inst(insts):
     return primeira.id if primeira is not None and insts.count() == 1 else None
 
 
-def _contexto_tabela(insts, tabela, extra=None):
+def _contexto_tabela(user, insts, tabela, extra=None):
     """Contexto comum das telas de uma tabela: o menu lateral marca o grupo certo e a barra de
     abas só mostra as tabelas do mesmo grupo (as 7 de orçamento OU as 6 de RH/financeiro) — com
     as 13 juntas a barra viraria uma parede."""
     contexto = {
-        'instituicao_atual': insts.first(),
+        'instituicao_atual': escopo_do_usuario(user, insts),
         'tabela': tabela,
         'tabelas_menu': tabelas_do_grupo(tabela.grupo),
         'pagina_ativa': PAGINA_DO_GRUPO.get(tabela.grupo, 'rh'),
@@ -109,7 +131,7 @@ def dashboard_view(request):
     metas_qs = meta.objects.filter(plano__in=planos)
     orcamento_total = orcamento_rubrica.objects.filter(plano__in=planos).aggregate(s=Sum('valor'))['s'] or 0
     contexto = {
-        'instituicao_atual': insts.first(),
+        'instituicao_atual': escopo_do_usuario(request.user, insts),
         'planos': planos,
         'num_atividades': ativs.count(),
         'num_metas': metas_qs.count(),
@@ -135,7 +157,7 @@ def atividades_view(request):
         .order_by('plano__nome', '-total')
     )
     contexto = {
-        'instituicao_atual': insts.first(),
+        'instituicao_atual': escopo_do_usuario(request.user, insts),
         'atividades': ativs,
         'linhas_orcamento': linhas_orcamento,
         'pagina_ativa': 'atividades',
@@ -198,7 +220,7 @@ def conferencia_view(request):
         l['pct'] = int(l['rubrica'] / teto * 100) if teto > 0 else 0
 
     contexto = {
-        'instituicao_atual': insts.first(),
+        'instituicao_atual': escopo_do_usuario(request.user, insts),
         'linhas': linhas,
         'linhas_mes': linhas_mes,
         'total_geral_rubrica': sum((l['total_rubrica'] for l in linhas), Decimal('0')),
@@ -233,7 +255,7 @@ def _listagem(request, tabela_slug, grupo, padrao, template):
         return redirect(tabela.rota_lista, tabela_slug=tabela.slug)
     insts = instituicoes_do_usuario(request.user)
     colunas, linhas = _linhas_lista(tabela, insts)
-    return render(request, template, _contexto_tabela(insts, tabela, {
+    return render(request, template, _contexto_tabela(request.user, insts, tabela, {
         'colunas': colunas,
         'linhas': linhas,
     }))
@@ -264,7 +286,11 @@ def orcamento_view(request, tabela_slug=None):
 def _salvar_grade(request, tabela, insts, linhas, origens):
     """Injeta a instituição do usuário quando a tabela tem esse campo direto, valida e grava tudo
     numa transação. Retorna (qtd_salva, erros_por_linha)."""
-    if tabela.tem_instituicao_direta:
+    # SÓ preenche sozinho quando o usuário tem UMA instituição. Para superusuário, `insts` são
+    # todas as cinco e `insts.first()` devolvia ADAI por ordem alfabética — as linhas nasciam
+    # atribuídas à ADAI em silêncio. Sem o padrão, `instituicao_id` passa a ser exigida no
+    # arquivo, e a validação recusa em voz alta em vez de gravar na instituição errada.
+    if tabela.tem_instituicao_direta and insts.count() == 1:
         inst_padrao = str(insts.first().id)
         for linha in linhas:
             linha.setdefault('instituicao_id', inst_padrao)
@@ -303,7 +329,7 @@ def _grade_generica(request, tabela, insts):
                     messages.success(request, f'{qtd} linha(s) de {tabela.nome} salva(s).')
                     return redirect(tabela.rota_lista, tabela_slug=tabela.slug)
     linhas_render = grade_mod.render_generica(colunas, brutos, erros)
-    return render(request, 'portal/grade.html', _contexto_tabela(insts, tabela, {
+    return render(request, 'portal/grade.html', _contexto_tabela(request.user, insts, tabela, {
         'colunas': colunas,
         'linhas_grade': linhas_render,
         'num_linhas': len(linhas_render),
@@ -334,7 +360,7 @@ def _grade_meses(request, tabela, insts):
                         f'{len(set(o[0] for o in origens))} linha(s) da tela × os meses preenchidos.')
                     return redirect(tabela.rota_lista, tabela_slug=tabela.slug)
     linhas_render = grade_mod.render_meses(colunas_chave, meses, brutos, erros)
-    return render(request, 'portal/grade_meses.html', _contexto_tabela(insts, tabela, {
+    return render(request, 'portal/grade_meses.html', _contexto_tabela(request.user, insts, tabela, {
         'colunas': colunas_chave,
         'meses': meses,
         'linhas_grade': linhas_render,
@@ -366,7 +392,7 @@ def crud_form_view(request, tabela_slug, pk=None):
             return redirect(tabela.rota_lista, tabela_slug=tabela_slug)
     else:
         form = FormClass(instance=instancia)
-    return render(request, 'portal/crud_form.html', _contexto_tabela(insts, tabela, {
+    return render(request, 'portal/crud_form.html', _contexto_tabela(request.user, insts, tabela, {
         'form': form,
         'editando': instancia is not None,
     }))
@@ -381,7 +407,7 @@ def crud_delete_view(request, tabela_slug, pk):
         instancia.delete()
         messages.success(request, f'{tabela.nome} excluído.')
         return redirect(tabela.rota_lista, tabela_slug=tabela_slug)
-    return render(request, 'portal/crud_confirmar_exclusao.html', _contexto_tabela(insts, tabela, {
+    return render(request, 'portal/crud_confirmar_exclusao.html', _contexto_tabela(request.user, insts, tabela, {
         'objeto': instancia,
     }))
 
@@ -425,7 +451,7 @@ def enviar_view(request):
     # `get_tabela_ou_404` recusa o slug antes de qualquer coisa. O escopo por instituição continua
     # valendo linha a linha depois disso.
     contexto = {
-        'instituicao_atual': instituicoes_do_usuario(request.user).first(),
+        'instituicao_atual': escopo_do_usuario(request.user, instituicoes_do_usuario(request.user)),
         'pagina_ativa': 'enviar',
     }
     return render(request, 'portal/enviar.html', contexto)
@@ -465,7 +491,9 @@ def upload_view(request, tabela_slug):
                 # Planilha (CSV/XLSX) é o formato "fácil" — diferente do script SQL real (que já
                 # vem com instituicao_id explícito), aqui a instituição é sempre a do usuário
                 # logado, não precisa aparecer na planilha.
-                if formato != 'sql' and tabela.tem_instituicao_direta:
+                # `insts.count() == 1`: ver a nota em `_salvar_grade`. Para quem enxerga as cinco
+                # instituições, adivinhar aqui gravava tudo na ADAI sem avisar.
+                if formato != 'sql' and tabela.tem_instituicao_direta and insts.count() == 1:
                     inst_padrao = str(insts.first().id)
                     for linha in linhas:
                         linha.setdefault('instituicao_id', inst_padrao)
@@ -475,7 +503,7 @@ def upload_view(request, tabela_slug):
                     messages.success(request, f'{qtd} registro(s) de {tabela.nome} importado(s) com sucesso.')
                     return redirect(tabela.rota_lista, tabela_slug=tabela_slug)
 
-    return render(request, 'portal/upload.html', _contexto_tabela(insts, tabela, {
+    return render(request, 'portal/upload.html', _contexto_tabela(request.user, insts, tabela, {
         'erros': erros,
         'aba_ativa': 'sql' if aba_ativa == 'sql' else 'planilha',
         'campos_esperados': exemplos.colunas_csv(tabela),
