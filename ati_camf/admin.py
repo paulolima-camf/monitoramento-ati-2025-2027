@@ -162,10 +162,13 @@ class PlanoParcelaInline(admin.TabularInline):
     fields = ['nome', 'ano', 'mes', 'valor_parcela', 'valor_excedente', 'valor_reserva', 'outro_valor']
 
 class PlanoAdmin(BaseAdmin):
-    list_display = ('instituicao', 'nome', 'tipo_plano', 'valor_contratado')
-    list_filter = [('instituicao', RelatedDropdownFilter), ('tipo_plano', DropdownFilter)]
+    # `regiao` aparece na lista e no filtro desde 15/09/2026: com o Guaicuy em 4 planos, o tipo de
+    # plano deixou de identificar a linha sozinho — há dois "Anexo I.1 - Guaicuy", um por região.
+    list_display = ('instituicao', 'nome', 'tipo_plano', 'regiao', 'valor_contratado')
+    list_filter = [('instituicao', RelatedDropdownFilter), ('tipo_plano', DropdownFilter),
+                   ('regiao', RelatedDropdownFilter)]
     search_fields = ['nome', 'instituicao__nome']
-    autocomplete_fields = ['instituicao']
+    autocomplete_fields = ['instituicao', 'regiao']
     inlines = [PlanoParcelaInline]
 admin.site.register(plano, PlanoAdmin)
 

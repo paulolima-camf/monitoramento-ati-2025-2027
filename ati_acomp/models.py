@@ -30,41 +30,20 @@ class conta_bancaria(models.Model):
         managed, verbose_name, verbose_name_plural = True, 'Conta bancária', 'Contas bancárias'
         ordering = ['nome']
 
-def conta_bancaria_comprovante(instance, filename):
-    return unidecode(f'atis/bancos/{instance.conta_bancaria.nome_diretorio}/extrato/{instance.competencia[:4]}/{instance.competencia} - {instance.conta_bancaria.nome_diretorio} - {instance.tipo_documento_conta_bancaria.nome_diretorio}.{filename.split(".")[-1]}').lower()
-class conta_bancaria_documento(models.Model):
-    id = models.AutoField(primary_key=True)
-    conta_bancaria = models.ForeignKey(conta_bancaria, models.CASCADE, verbose_name='Conta')
-    tipo_documento_conta_bancaria = models.ForeignKey(tipo_documento_conta_bancaria, models.PROTECT, verbose_name='Tipo')
-    competencia = models.CharField(max_length=6, choices=competencias, default=competencia_atual, verbose_name='Competência (AAAAMM)')
-    indica_movimento = models.BooleanField(default=1, db_default=1, verbose_name='Teve movimento')
-    arquivo_xls = models.FileField(upload_to=conta_bancaria_comprovante, blank=True, null=True, validators=[FileExtensionValidator(allowed_extensions=['xls', 'xlsx'])], verbose_name='Arquivo XLS-XLSX')
-    arquivo_pdf = models.FileField(upload_to=conta_bancaria_comprovante, blank=True, null=True, validators=[FileExtensionValidator(allowed_extensions=['pdf'])], verbose_name='Arquivo PDF')
-    arquivo_csv = models.FileField(upload_to=conta_bancaria_comprovante, blank=True, null=True, validators=[FileExtensionValidator(allowed_extensions=['csv'])], verbose_name='Arquivo CSV')
-    dt_criacao = models.DateTimeField(auto_now_add=True)
-    dt_atualizacao = models.DateTimeField(auto_now=True)
-    def __str__(self):
-        return f'{self.competencia} - {self.conta_bancaria} - {self.tipo_documento_conta_bancaria.nome}'
-    class Meta:
-        managed, verbose_name, verbose_name_plural = True, 'Contas bancárias - Documento', 'Contas bancárias - Documentos'
-        unique_together = (('tipo_documento_conta_bancaria', 'conta_bancaria', 'competencia'),)
-        ordering = ['-competencia', 'conta_bancaria', 'tipo_documento_conta_bancaria']
-
-class conta_bancaria_extrato(models.Model):
-    id = models.AutoField(primary_key=True)
-    conta_bancaria = models.ForeignKey(conta_bancaria, models.CASCADE, verbose_name='Conta')
-    dt_lancamento = models.DateField(verbose_name='Data')
-    indica_dispendio = models.BooleanField(default=1, db_default=1, verbose_name='É dispêndio')
-    documento = models.CharField(null=True, blank=True, max_length=50, verbose_name='Documento')
-    descricao = models.CharField(null=True, blank=True, max_length=100, verbose_name='Descrição')
-    valor_lancamento = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Valor')
-    dt_criacao = models.DateTimeField(auto_now_add=True)
-    dt_atualizacao = models.DateTimeField(auto_now=True)
-    def __str__(self):
-        return f'{self.conta_bancaria} - {self.dt_lancamento} - {self.descricao} - {self.valor_lancamento}'
-    class Meta:
-        managed, verbose_name, verbose_name_plural = True, 'Contas bancárias - Lançamento', 'Contas bancárias - Lançamentos'
-        ordering = ['conta_bancaria', '-dt_lancamento', 'indica_dispendio', '-valor_lancamento', 'documento', 'descricao']
+# REMOVIDAS em 15/09/2026: `conta_bancaria_documento` e `conta_bancaria_extrato`.
+#
+# Eram a maquinaria de extrato bancário — anexo de XLS/PDF/CSV por competência e o extrato bruto
+# linha a linha. Nunca foram usadas: zero linhas no banco antigo e no novo, e o extrato chega à
+# CAMF em PDF por fora do sistema. O Carlos e o Higor (Guaicuy) confirmaram em 14/09 que a
+# conciliação não passa por aqui.
+#
+# A tabela `conta_bancaria` FICA, de propósito: é o vínculo de cada `lancamento` com a conta de
+# onde o dinheiro saiu, e o Higor preenche (uma conta por projeto × região). O que saiu foi a
+# maquinaria em volta dela, não ela.
+#
+# O `upload_to` que morava aqui (`conta_bancaria_comprovante`) saiu junto — era o único campo de
+# arquivo pertencente a uma ATI. Com ele, `portal/arquivos.py` passa a servir SÓ arquivo de
+# domínio da CAMF; ver a nota de lá.
 
 class fornecedor(models.Model):
     id = models.AutoField(primary_key=True)
@@ -245,7 +224,6 @@ class timesheet(models.Model):
     atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade')
     dt_timesheet = models.DateField(verbose_name='Data')
     horas_realizadas = models.DecimalField(max_digits=5, decimal_places=2, verbose_name='Horas realizadas')
-    indica_rateio_padrao = models.BooleanField(default=0, db_default=0, verbose_name='Indica rateio padrão', db_comment='Corrigido em 2026-08-08 — estava default=1, produção usa default=0. Script real do Guaicuy (exemplo_envio/) não preenche essa coluna, confirmando que o default importa de verdade.')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):
@@ -257,6 +235,11 @@ class timesheet(models.Model):
         # continua existindo, agora por (funcionário, data, atividade) — uma linha por
         # funcionário/dia/atividade.
         unique_together = (('funcionario', 'dt_timesheet', 'atividade'),)
+        # `indica_rateio_padrao` removido em 2026-09-15. Marcava "estas horas seguem o rateio
+        # padrão em vez de apontamento individual" — e o rateio padrão vive em
+        # `ati_orc.rateio_planejado`, que é por funcionário × plano, não por linha de timesheet.
+        # Nenhum script real de ATI preenchia a coluna (o do Guaicuy a omitia), e a tabela tinha
+        # zero linhas com o valor 1.
         ordering = ['-dt_timesheet', 'funcionario', 'atividade']
     # Nota (2026-08-06): timesheet deixou de ser opcional neste ciclo — pedido formal da CAMF
     # (ver CLAUDE.md, seção "Contexto operacional"). Não modelamos obrigatoriedade no schema

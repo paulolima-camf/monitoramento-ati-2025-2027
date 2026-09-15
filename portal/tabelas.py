@@ -386,11 +386,10 @@ TABELAS = {
         nome='Timesheet',
         tabela_sql='ati_acomp_timesheet',
         instituicao_lookup='funcionario__instituicao',
-        campos_form=['funcionario', 'atividade', 'dt_timesheet', 'horas_realizadas', 'indica_rateio_padrao'],
+        campos_form=['funcionario', 'atividade', 'dt_timesheet', 'horas_realizadas'],
         exemplo_valores={
             'id': '9000001', 'funcionario_id': '9000001', 'atividade_id': '9000001',
             'dt_timesheet': '2025-09-05', 'horas_realizadas': '4.00',
-            'indica_rateio_padrao': '0',
         },
         fk_restritas={
             'funcionario': _funcionarios_da_ati,

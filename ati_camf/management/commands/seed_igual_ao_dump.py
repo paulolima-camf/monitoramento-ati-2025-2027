@@ -56,8 +56,6 @@ LIMPAR = [
     "ati_acomp_funcionario_cargo",
     "ati_acomp_detalhe_atividade_comunidade",
     "ati_acomp_detalhe_atividade_grupo_social",
-    "ati_acomp_conta_bancaria_documento",
-    "ati_acomp_conta_bancaria_extrato",
     "ati_acomp_conta_bancaria",
     "ati_acomp_fornecedor",
     # --- camf (acompanhamento da CAMF)

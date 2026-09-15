@@ -225,6 +225,20 @@ class plano(models.Model):
     nome = models.CharField(max_length=50, verbose_name='Nome')
     tipo_plano = models.CharField(max_length=25, choices=TIPO_PLANO_CHOICES, verbose_name='Tipo de plano', db_comment='Anexo I.1 / Participação Informada / Processo (achado nos ofícios, 2026-08-06 — "Processo" não tem orçamento/atividade detalhados aqui, só existe pra rateio poder referenciar)')
     valor_contratado = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Valor')
+    # Acrescentada em 2026-09-15, quando o Guaicuy passou de 2 para 4 planos: os documentos de
+    # plano de trabalho aprovados são um por (tipo × região), e as chaves únicas de `meta`
+    # (plano, codigo_local), `atividade` (plano, descricao) e `orcamento_rubrica`
+    # (plano, ano, mes, nivel_3) COLIDIAM quando os documentos de R4 e R5 caíam no mesmo plano.
+    #
+    # O ganho que só esta coluna dá: `orcamento_rubrica` se prende a PLANO, não a atividade —
+    # sem região no plano, o eixo rubrica do orçamento não podia ser agrupado por região, e o
+    # Termo separa o valor contratado por região. A conciliação da EY não fechava por região.
+    #
+    # Nula por dois motivos: o tipo `processo` não tem região definida, e uma ATI futura pode
+    # entrar antes de o vínculo de região estar resolvido. Para as 10 linhas que existiam foi
+    # preenchida pela migration de dado 0005.
+    regiao = models.ForeignKey(regiao, models.PROTECT, blank=True, null=True,
+                               verbose_name='Região')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):

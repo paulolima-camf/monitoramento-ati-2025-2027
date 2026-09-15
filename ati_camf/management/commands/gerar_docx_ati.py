@@ -279,10 +279,10 @@ VALUES
 -- 3) Timesheet  (uma linha por funcionario + dia + atividade)
 INSERT INTO ati_acomp_timesheet
   (id, funcionario_id, atividade_id, dt_timesheet,
-   horas_realizadas, indica_rateio_padrao, dt_criacao, dt_atualizacao)
+   horas_realizadas, dt_criacao, dt_atualizacao)
 VALUES
   ({bloco}000001, {bloco}000001, {bloco}000001, '2026-06-15',
-   4.00, 0, NOW(), NOW());""")
+   4.00, NOW(), NOW());""")
 
         self._h2(doc, "Como restaurar o arquivo .sql")
         self._p(doc, "Linha de comando:  mysql -u root -p < nome_do_arquivo.sql")

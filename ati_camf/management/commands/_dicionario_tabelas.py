@@ -350,9 +350,11 @@ ATI_ACOMP = [
             ("atividade_id", "", "Em que atividade."),
             ("dt_timesheet", "", "Em que dia."),
             ("horas_realizadas", "", "Quantas horas."),
-            ("indica_rateio_padrao", "",
-             "Marca que as horas seguem o rateio padrão em vez de apontamento individual. "
-             "O valor padrão é 0 — se o seu script omite a coluna, ela grava 0."),
+            ("indica_rateio_padrao", "removido",
+             "SAIU. Marcava que as horas seguiam o rateio padrão em vez de apontamento "
+             "individual — e o rateio padrão vive em `rateio_planejado`, que é por funcionário × "
+             "plano. Se o seu script mandava essa coluna, TIRE: a coluna não existe mais e o "
+             "INSERT falha."),
             ("produto_padrao_id", "removido",
              "SAIU. O produto deixou de qualificar o apontamento de horas."),
         ],
@@ -470,16 +472,26 @@ ATI_ACOMP = [
         colunas=[],
     ),
     dict(
-        tabela="conta_bancaria_documento  ·  conta_bancaria_extrato  ·  "
-               "detalhe_atividade_comunidade  ·  detalhe_atividade_grupo_social",
+        tabela="conta_bancaria_documento  ·  conta_bancaria_extrato",
+        titulo="Tabelas REMOVIDAS do banco",
+        mudanca="TABELAS REMOVIDAS",
+        peso="baixa",
+        resumo="Guardavam o anexo do extrato (XLS/PDF/CSV por competência) e o extrato bruto linha "
+               "a linha. Saíram em setembro/2026: nunca foram usadas, nem no banco antigo nem no "
+               "novo, porque o extrato bancário chega à CAMF em PDF por fora do sistema. Se o seu "
+               "script tocava nelas, tire — as tabelas não existem mais. A `conta_bancaria` em si "
+               "CONTINUA, e o `lancamento` continua apontando para ela.",
+        unico="—",
+        colunas=[],
+    ),
+    dict(
+        tabela="detalhe_atividade_comunidade  ·  detalhe_atividade_grupo_social",
         titulo="Tabelas herdadas, pouco usadas",
         mudanca="SEM MUDANÇA",
         peso="baixa",
-        resumo="As duas primeiras guardam anexos e extrato bruto da conta; nunca foram usadas de "
-               "verdade (extrato bancário chega em PDF por fora). As duas últimas ligam um "
-               "detalhamento de atividade às comunidades e grupos sociais alcançados — em boa "
-               "parte substituídas, na prática, pelo espaço participativo. Mantidas no schema, sem "
-               "prioridade.",
+        resumo="Ligam um detalhamento de atividade às comunidades e grupos sociais alcançados — em "
+               "boa parte substituídas, na prática, pelo espaço participativo. Mantidas no schema, "
+               "sem prioridade.",
         unico="—",
         colunas=[],
     ),

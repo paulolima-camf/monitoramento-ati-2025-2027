@@ -88,6 +88,12 @@ DE_PARA_SUMIU = [
     ("timesheet.produto_padrao", "ati_acomp.timesheet",
      "O produto deixou de qualificar o apontamento de horas. ATENÇÃO: a chave única mudou — "
      "ver bloco 2."),
+    ("timesheet.indica_rateio_padrao", "ati_acomp.timesheet",
+     "O rateio padrão vive em ati_orc.rateio_planejado, que é por funcionário × plano. Não fazia "
+     "sentido repetir a marca em cada linha de apontamento."),
+    ("conta_bancaria_documento, conta_bancaria_extrato", "ati_acomp (as duas tabelas)",
+     "A maquinaria de extrato bancário. Nunca foi usada: o extrato chega à CAMF em PDF por fora "
+     "do sistema. A conta_bancaria em si CONTINUA."),
 ]
 
 DE_PARA_NASCEU = [
@@ -486,10 +492,10 @@ VALUES
 -- 5) Timesheet  (uma linha por funcionario + dia + atividade)
 INSERT INTO ati_acomp_timesheet
   (id, funcionario_id, atividade_id, dt_timesheet,
-   horas_realizadas, indica_rateio_padrao, dt_criacao, dt_atualizacao)
+   horas_realizadas, dt_criacao, dt_atualizacao)
 VALUES
   ({bloco}000001, {bloco}000001, {bloco}000001, '2026-06-15',
-   4.00, 0, NOW(), NOW());"""
+   4.00, NOW(), NOW());"""
         S.append(Paragraph(exemplo.replace("\n", "<br/>").replace(" ", "&nbsp;"), e["cod"]))
 
         S += [

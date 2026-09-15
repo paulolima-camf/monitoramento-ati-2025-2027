@@ -26,7 +26,7 @@ class atividade(models.Model):
     id = models.AutoField(primary_key=True)
     plano = models.ForeignKey(plano, models.PROTECT, verbose_name='Plano')
     meta = models.ForeignKey(meta, models.PROTECT, verbose_name='Meta', db_comment='Regra da Josi (2026-08-06): uma atividade pertence a uma única meta — necessário pro rollup de custo por meta.')
-    regiao = models.ForeignKey(regiao, models.PROTECT, blank=True, null=True, verbose_name='Região', db_comment='Adicionado em 2026-08-09, a pedido do usuário — direto na atividade, não só derivável via plano→instituição→instituicao_regiao. plano continua sendo tipo_plano (Anexo I.1/Participação Informada/Processo); região é eixo separado (R1-R5).')
+    regiao = models.ForeignKey(regiao, models.PROTECT, blank=True, null=True, verbose_name='Região', db_comment='Adicionado em 2026-08-09 a pedido do usuário. Desde 2026-09-15 o PLANO também tem região (o Guaicuy virou 4 planos, um por tipo × região), então este campo passou a ser redundante quando o plano tem região — mantido por decisão do Paulo, e o clean() recusa contradição entre os dois.')
     codigo = models.CharField(max_length=15, blank=True, null=True, verbose_name='Código')
     dt_inicio = models.DateField(verbose_name='Data início')
     dt_fim = models.DateField(verbose_name='Data fim')
@@ -54,6 +54,25 @@ class atividade(models.Model):
         e aí um relatório de "atividades sem produto" mente. É a trava que justifica manter os
         dois campos em vez de derivá-los."""
         super().clean()
+
+        # A região da atividade não pode contradizer a do plano. Vale desde 15/09/2026, quando
+        # `plano.regiao` passou a existir (o Guaicuy virou 4 planos, um por tipo × região).
+        #
+        # Sem esta trava, uma atividade de R5 lançada no plano de R4 é gravada em SILÊNCIO — e o
+        # importador aceita, porque ele valida a FK contra a instituição, e o plano É da mesma
+        # instituição. O resultado é despesa e horas contadas na região errada, o que corrompe
+        # justamente a separação por região que motivou os 4 planos.
+        #
+        # Fica fora do bloco do `self.pk` abaixo de propósito: comparar duas FKs não exige que a
+        # linha já exista, e é na INSERÇÃO (a importação) que isto precisa pegar.
+        if self.plano_id and self.regiao_id:
+            regiao_do_plano = self.plano.regiao_id
+            if regiao_do_plano and regiao_do_plano != self.regiao_id:
+                raise ValidationError({'regiao': (
+                    f'A região informada não é a do plano. O plano "{self.plano.nome}" é da '
+                    f'região {self.plano.regiao}, e esta atividade declara {self.regiao}. '
+                    f'Corrija a região, ou lance a atividade no plano da região certa.')})
+
         if not self.pk:
             return
         erros = {}

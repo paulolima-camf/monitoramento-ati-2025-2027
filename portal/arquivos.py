@@ -30,10 +30,13 @@ QUEM PODE VER O QUÊ
 `DONOS` mapeia cada campo de arquivo para uma função que devolve o **id da instituição dona** do
 registro — ou `None` quando aquilo é domínio da CAMF e nenhuma ATI deve ver.
 
-Hoje **nenhum** desses arquivos aparece em tela do portal: `conta_bancaria_documento` e as tabelas
-de evento não estão entre as 13 de `portal/tabelas.py`. Na prática, portanto, só a CAMF baixa.
-O mapa existe assim mesmo porque o dia em que uma dessas telas for para o portal, o controle já
-está no lugar certo — e o padrão é negar, não liberar.
+Desde 15/09/2026, com a saída de `conta_bancaria_documento`, **todo** arquivo do sistema é de
+domínio da CAMF: as três entradas restantes são tabelas de evento, e nenhuma ATI vê arquivo de
+evento. Ou seja, hoje `instituicao_dona` é sempre `None` e só a CAMF baixa.
+
+O mecanismo de dono por instituição FICA assim mesmo, e de propósito: no dia em que um campo de
+arquivo pertencer a uma ATI (comprovante de despesa é o candidato óbvio), basta acrescentar a
+linha no mapa — o controle já está no lugar certo. O padrão é negar, não liberar.
 """
 
 import posixpath
@@ -49,26 +52,19 @@ from django.http import FileResponse, Http404, HttpResponse
 PREFIXO_INTERNO = '/_arquivos_internos/'
 
 
-def _inst_conta_bancaria_documento(obj):
-    return obj.conta_bancaria.plano.instituicao_id
-
-
 def _registro_dono(caminho):
     """O registro que referencia este caminho, e o id da instituição dona (ou None = só CAMF).
 
     Devolve `(objeto, instituicao_id)` ou `None` se nada no banco apontar para o arquivo.
     """
-    from ati_acomp.models import conta_bancaria_documento
     from camf.models import evento, evento_documento, funcionario_evento_documento
 
     # (model, campos de arquivo, função que devolve a instituição dona — None = domínio da CAMF)
     #
-    # A lista é conferida por teste: `portal/arquivos.py` tem que cobrir TODOS os FileField e
-    # ImageField dos 4 apps. Se alguém acrescentar um campo de arquivo e esquecer de registrar
-    # aqui, o arquivo ficaria inacessível — nunca acessível sem checagem. O padrão é negar.
+    # A lista tem que cobrir TODOS os FileField e ImageField dos 4 apps. Se alguém acrescentar um
+    # campo de arquivo e esquecer de registrar aqui, o arquivo fica inacessível — nunca acessível
+    # sem checagem. O padrão é negar. `manage.py verificar_mapa_arquivos` confere isso.
     donos = [
-        (conta_bancaria_documento, ('arquivo_xls', 'arquivo_pdf', 'arquivo_csv'),
-         _inst_conta_bancaria_documento),
         (evento, ('arquivo_comprovante', 'arquivo_lista'), None),
         (evento_documento, ('arquivo_comprovante',), None),
         (funcionario_evento_documento, ('arquivo_comprovante',), None),
