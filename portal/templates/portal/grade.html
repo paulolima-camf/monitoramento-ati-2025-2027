@@ -15,7 +15,9 @@
   </div>
   <div class="btn-row-sm">
     <a class="btn btn-ghost btn-sm" href="{% url tabela.rota_lista tabela.slug %}">Ver o que já está salvo</a>
-    <a class="btn btn-ghost btn-sm" href="{% url 'portal:upload' tabela.slug %}">↑ Enviar planilha ou script</a>
+    <a class="btn btn-secondary btn-sm btn-ic" href="{% url 'portal:upload' tabela.slug %}"
+       title="Enviar planilha ou script" aria-label="Enviar planilha ou script">
+      <svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="M7.5 8.5 12 4l4.5 4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></a>
   </div>
 </div>
 

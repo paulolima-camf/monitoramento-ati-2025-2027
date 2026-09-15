@@ -18,14 +18,17 @@
       <div class="nome-sql">{{ tabela.tabela_sql }}</div>
     </div>
     <div class="btn-row">
+      {# Só o ícone, com `title` e `aria-label`: os dois rótulos somados eram mais largos que o
+         título do painel, e o cabeçalho quebrava em três linhas. O `Novo` abaixo mantém o texto
+         de propósito — é a ação que quem chega procura primeiro. #}
       {% if tabela.tem_grade %}
-      <a class="btn btn-primary btn-sm" href="{% url 'portal:grade' tabela.slug %}">
-        <svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/></svg>
-        Preencher em grade</a>
+      <a class="btn btn-primary btn-sm btn-ic" href="{% url 'portal:grade' tabela.slug %}"
+         title="Preencher em grade" aria-label="Preencher em grade">
+        <svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/></svg></a>
       {% endif %}
-      <a class="btn btn-ghost btn-sm" href="{% url 'portal:upload' tabela.slug %}">
-        <svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="M7.5 8.5 12 4l4.5 4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
-        Enviar planilha ou script</a>
+      <a class="btn btn-secondary btn-sm btn-ic" href="{% url 'portal:upload' tabela.slug %}"
+         title="Enviar planilha ou script" aria-label="Enviar planilha ou script">
+        <svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="M7.5 8.5 12 4l4.5 4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></a>
       <a class="btn btn-ghost btn-sm" href="{% url 'portal:crud_novo' tabela.slug %}">
         <svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
         Novo</a>

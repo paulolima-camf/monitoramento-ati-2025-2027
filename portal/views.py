@@ -102,7 +102,9 @@ def alterar_senha_view(request):
 @login_required(login_url='portal:login')
 def dashboard_view(request):
     insts = instituicoes_do_usuario(request.user)
-    planos = plano.objects.filter(instituicao__in=insts).order_by('nome')
+    # `regiao` no select_related por causa da coluna de região na tabela de planos: sem ele,
+    # uma consulta extra por linha.
+    planos = plano.objects.filter(instituicao__in=insts).select_related('regiao').order_by('nome')
     ativs = atividade.objects.filter(plano__in=planos)
     metas_qs = meta.objects.filter(plano__in=planos)
     orcamento_total = orcamento_rubrica.objects.filter(plano__in=planos).aggregate(s=Sum('valor'))['s'] or 0
