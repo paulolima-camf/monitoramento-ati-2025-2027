@@ -27,6 +27,30 @@ validado antes de virar objeto.
 
 ---
 
+
+## Testes
+
+```bash
+python manage.py test --settings=ati.settings_test
+```
+
+71 verificações, ~6 segundos. **Rode antes de todo push.** Cada teste corresponde a um defeito que
+o sistema teve ou a uma regra cuja quebra corrompe dado em silêncio — o detalhe de cada arquivo
+está em [`portal/tests/__init__.py`](portal/tests/__init__.py).
+
+O `--settings=ati.settings_test` troca o banco por SQLite em memória, porque criar banco de teste
+no MySQL exige um privilégio que o usuário do projeto não tem. O que essa escolha não cobre está
+escrito em [`ati/settings_test.py`](ati/settings_test.py); para rodar em MySQL, use
+`conceder_banco_de_teste.py` e depois `manage.py test` sem `--settings`.
+
+Contra o banco local de verdade, três verificações que a suíte não substitui:
+
+```bash
+python manage.py verificar_telas          # as 118 telas com o dado que existe
+python manage.py verificar_mapa_arquivos  # campo de arquivo fora do controle de acesso
+python manage.py seed_planos --dry-run    # planos e regiões como devem estar
+```
+
 ## Rodando localmente
 
 Precisa de Python 3.12 e um MySQL 8 acessível.

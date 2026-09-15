@@ -33,9 +33,15 @@ class conta_bancaria(models.Model):
 # REMOVIDAS em 15/09/2026: `conta_bancaria_documento` e `conta_bancaria_extrato`.
 #
 # Eram a maquinaria de extrato bancário — anexo de XLS/PDF/CSV por competência e o extrato bruto
-# linha a linha. Nunca foram usadas: zero linhas no banco antigo e no novo, e o extrato chega à
-# CAMF em PDF por fora do sistema. O Carlos e o Higor (Guaicuy) confirmaram em 14/09 que a
-# conciliação não passa por aqui.
+# linha a linha. Foram usadas no ciclo ANTERIOR e abandonadas: no banco antigo há 94 linhas de
+# documento e 2.586 de extrato, todas entre janeiro e outubro de 2023 — e nada depois disso. No
+# ciclo 2025-2027, zero. O extrato bancário chega à CAMF em PDF por fora do sistema, e o Carlos e
+# o Higor (Guaicuy) confirmaram em 14/09/2026 que a conciliação não passa por aqui.
+#
+# ⚠️ Correção de 15/09/2026: este comentário dizia "nunca foram usadas, zero linhas no banco
+# antigo e no novo". Era falso — eu não havia medido o banco antigo. A decisão de remover não
+# muda; a justificativa escrita, sim, porque ela vai impressa no documento que a ATI recebe, e a
+# NACAB e o Guaicuy operavam em 2023.
 #
 # A tabela `conta_bancaria` FICA, de propósito: é o vínculo de cada `lancamento` com a conta de
 # onde o dinheiro saiu, e o Higor preenche (uma conta por projeto × região). O que saiu foi a
@@ -238,8 +244,16 @@ class timesheet(models.Model):
         # `indica_rateio_padrao` removido em 2026-09-15. Marcava "estas horas seguem o rateio
         # padrão em vez de apontamento individual" — e o rateio padrão vive em
         # `ati_orc.rateio_planejado`, que é por funcionário × plano, não por linha de timesheet.
-        # Nenhum script real de ATI preenchia a coluna (o do Guaicuy a omitia), e a tabela tinha
-        # zero linhas com o valor 1.
+        #
+        # ⚠️ ELA TEVE USO REAL NO CICLO ANTERIOR: 65.484 das 181.716 linhas de timesheet do banco
+        # antigo têm o valor 1 — 36%. Correção de 15/09/2026: este comentário afirmava que
+        # "nenhum script real de ATI preenchia a coluna", com base em UM script de exemplo do
+        # Guaicuy que a omitia. Medir o banco antigo desmentiu.
+        #
+        # A razão de sair continua valendo (o rateio é por funcionário × plano, não por
+        # apontamento), e no ciclo 2025-2027 a coluna nunca foi preenchida — a tabela estava
+        # vazia. Mas se alguma ATI perguntar por ela, a resposta honesta é "saiu de propósito",
+        # não "ninguém usava".
         ordering = ['-dt_timesheet', 'funcionario', 'atividade']
     # Nota (2026-08-06): timesheet deixou de ser opcional neste ciclo — pedido formal da CAMF
     # (ver CLAUDE.md, seção "Contexto operacional"). Não modelamos obrigatoriedade no schema

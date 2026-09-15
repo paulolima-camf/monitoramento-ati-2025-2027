@@ -187,10 +187,15 @@ a { color: inherit; }
 .sidebar-foot { margin-top: auto; font-size: 11.5px; opacity: .6; padding: 0 6px; }
 
 .main-col { display: flex; flex-direction: column; min-width: 0; }
-.topbar { display: flex; align-items: center; justify-content: space-between; padding: 14px 28px; border-bottom: 1px solid var(--line); background: var(--surface); }
+/* `justify-content: space-between` aqui era certo enquanto a barra tinha DOIS filhos (título e
+   usuário). Com o `«` visível também no desktop passaram a ser três, e o `space-between`
+   empurrava o título para o MEIO da barra — o "espaço grande" que o Paulo viu.
+   Agora o título encosta no botão, e só o bloco do usuário é empurrado para a direita, pelo
+   `margin-left: auto` dele. */
+.topbar { display: flex; align-items: center; gap: 2px; padding: 14px 28px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .topbar-title { font-family: var(--font-display); font-size: 18px; }
 .topbar-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
-.topbar-user { display: flex; align-items: center; gap: 10px; }
+.topbar-user { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .avatar { width: 32px; height: 32px; border-radius: var(--radius); background: var(--accent-soft); color: var(--accent-strong); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
 .user-meta { text-align: right; }
 .user-meta strong { display: block; font-size: 13px; }
@@ -317,7 +322,7 @@ table.data tbody tr:hover { background: var(--surface-2); }
 
 .menu-btn {
   display: inline-grid; place-items: center; width: 34px; height: 34px; flex: none;
-  margin-right: 12px; border-radius: var(--radius-sm); cursor: pointer;
+  margin-right: 14px; border-radius: var(--radius-sm); cursor: pointer;
   border: 1px solid var(--line); background: var(--surface); color: var(--ink-soft);
   transition: background .12s ease, color .12s ease;
 }

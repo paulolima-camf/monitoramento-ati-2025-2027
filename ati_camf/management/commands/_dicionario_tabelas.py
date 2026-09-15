@@ -352,9 +352,10 @@ ATI_ACOMP = [
             ("horas_realizadas", "", "Quantas horas."),
             ("indica_rateio_padrao", "removido",
              "SAIU. Marcava que as horas seguiam o rateio padrão em vez de apontamento "
-             "individual — e o rateio padrão vive em `rateio_planejado`, que é por funcionário × "
-             "plano. Se o seu script mandava essa coluna, TIRE: a coluna não existe mais e o "
-             "INSERT falha."),
+             "individual. Ela TINHA uso no ciclo anterior, e saiu porque o rateio padrão passou a "
+             "viver só em `rateio_planejado`, que é por funcionário × plano — o lugar certo para "
+             "um percentual que não muda a cada apontamento. Se o seu script mandava essa coluna, "
+             "TIRE: ela não existe mais e o INSERT falha."),
             ("produto_padrao_id", "removido",
              "SAIU. O produto deixou de qualificar o apontamento de horas."),
         ],
@@ -477,10 +478,11 @@ ATI_ACOMP = [
         mudanca="TABELAS REMOVIDAS",
         peso="baixa",
         resumo="Guardavam o anexo do extrato (XLS/PDF/CSV por competência) e o extrato bruto linha "
-               "a linha. Saíram em setembro/2026: nunca foram usadas, nem no banco antigo nem no "
-               "novo, porque o extrato bancário chega à CAMF em PDF por fora do sistema. Se o seu "
-               "script tocava nelas, tire — as tabelas não existem mais. A `conta_bancaria` em si "
-               "CONTINUA, e o `lancamento` continua apontando para ela.",
+               "a linha. Saíram em setembro/2026 porque foram usadas no ciclo ANTERIOR e "
+               "abandonadas desde então: o último registro é de outubro de 2023, e no ciclo "
+               "2025-2027 não houve nenhum. O extrato bancário chega à CAMF em PDF por fora do "
+               "sistema. Se o seu script tocava nelas, tire — as tabelas não existem mais. A "
+               "`conta_bancaria` em si CONTINUA, e o `lancamento` continua apontando para ela.",
         unico="—",
         colunas=[],
     ),

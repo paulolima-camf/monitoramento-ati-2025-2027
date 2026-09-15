@@ -89,11 +89,11 @@ DE_PARA_SUMIU = [
      "O produto deixou de qualificar o apontamento de horas. ATENÇÃO: a chave única mudou — "
      "ver bloco 2."),
     ("timesheet.indica_rateio_padrao", "ati_acomp.timesheet",
-     "O rateio padrão vive em ati_orc.rateio_planejado, que é por funcionário × plano. Não fazia "
-     "sentido repetir a marca em cada linha de apontamento."),
+     "O rateio padrão passou a viver só em ati_orc.rateio_planejado, que é por funcionário × "
+     "plano — o lugar certo para um percentual que não muda a cada apontamento de horas."),
     ("conta_bancaria_documento, conta_bancaria_extrato", "ati_acomp (as duas tabelas)",
-     "A maquinaria de extrato bancário. Nunca foi usada: o extrato chega à CAMF em PDF por fora "
-     "do sistema. A conta_bancaria em si CONTINUA."),
+     "A maquinaria de extrato bancário, usada até outubro/2023 e sem nenhum registro desde então. "
+     "O extrato chega à CAMF em PDF por fora do sistema. A conta_bancaria em si CONTINUA."),
 ]
 
 DE_PARA_NASCEU = [

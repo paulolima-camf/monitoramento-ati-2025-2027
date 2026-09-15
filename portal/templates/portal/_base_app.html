@@ -12,6 +12,33 @@
        depender de JavaScript ter carregado. O checkbox é escondido por CSS, não por `hidden`,
        para continuar acessível por teclado e leitor de tela. -->
   <input type="checkbox" id="menu-toggle" class="menu-toggle" aria-label="Recolher ou expandir a navegação">
+  <script>
+    // Lembra se a navegação ficou recolhida. Sem isto, o estado vive só no checkbox de CSS e
+    // volta ao padrão a cada página: quem recolhia a barra a via reabrir ao clicar em qualquer
+    // link do menu.
+    //
+    // O botão continua funcionando com o JavaScript desligado — só não lembra entre telas. É por
+    // isso que o mecanismo segue sendo o checkbox, e este script apenas lê e grava a preferência.
+    //
+    // SÓ no desktop, de propósito: no celular `checked` significa GAVETA ABERTA, o oposto do
+    // desktop. Persistir sem olhar a largura faria a gaveta abrir sozinha sobre o conteúdo a cada
+    // carregamento.
+    //
+    // Tudo em try/catch porque `localStorage` LEVANTA EXCEÇÃO em janela privada e com dados de
+    // site bloqueados — e navegação não pode quebrar por causa de uma preferência.
+    (function () {
+      var alvo = document.getElementById('menu-toggle');
+      if (!alvo || !window.matchMedia('(min-width: 761px)').matches) { return; }
+      try {
+        if (localStorage.getItem('portal-nav') === 'recolhida') { alvo.checked = true; }
+      } catch (e) { /* sem localStorage: segue com a barra aberta */ }
+      alvo.addEventListener('change', function () {
+        try {
+          localStorage.setItem('portal-nav', alvo.checked ? 'recolhida' : 'aberta');
+        } catch (e) { /* idem: a preferência não persiste, o botão continua funcionando */ }
+      });
+    })();
+  </script>
   <label class="menu-overlay" for="menu-toggle" aria-hidden="true"></label>
 
   <div class="app-shell">
