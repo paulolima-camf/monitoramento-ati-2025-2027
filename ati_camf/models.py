@@ -301,17 +301,18 @@ class categoria_espaco_participativo(models.Model):
         managed, verbose_name, verbose_name_plural = True, 'Espaço participativo - Categoria', 'Espaço participativo - Categorias'
         ordering = ['nome']
 
-class tipo_documento_conta_bancaria(models.Model):
-    id = models.AutoField(primary_key=True)
-    nome = models.CharField(unique=True, max_length=50)
-    nome_diretorio = models.CharField(unique=True, max_length=25)
-    dt_criacao = models.DateTimeField(auto_now_add=True)
-    dt_atualizacao = models.DateTimeField(auto_now=True)
-    def __str__(self):
-        return f'{self.nome}'
-    class Meta:
-        managed, verbose_name, verbose_name_plural = True, 'Contas bancárias - Tipo de documento', 'Contas bancárias - Tipos de documentos'
-        ordering = ['nome']
+# REMOVIDA em 15/09/2026: `tipo_documento_conta_bancaria`.
+#
+# Era o catálogo de "que tipo de documento é este anexo de extrato" — Extrato, Aplicação, etc. —
+# e existia SÓ para ser referenciada por `conta_bancaria_documento`, que saiu mais cedo no mesmo
+# dia. Sem o consumidor, virou o único CATÁLOGO SEM CONSUMIDOR do banco: nenhuma FK de entrada e
+# nenhuma de saída.
+#
+# ⚠️ Não confundir com "tabela sem FK de entrada", que é coisa diferente e normal: `lancamento`,
+# `timesheet` e `orcamento_rubrica` também não têm, porque são o FIM da cadeia. O critério que
+# identifica catálogo abandonado é não ter NENHUMA das duas pontas.
+#
+# As 2 linhas que ela tinha vinham do `seed_demo`, não de ATI nenhuma.
 
 class tipo_demissao(models.Model):
     id = models.AutoField(primary_key=True)

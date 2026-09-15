@@ -236,10 +236,6 @@ class TipoDemissaoAdmin(BaseAdmin):
     search_fields = ['nome']
 admin.site.register(tipo_demissao, TipoDemissaoAdmin)
 
-class TipoDocumentoContaBancariaAdmin(BaseAdmin):
-    list_display = ('nome', 'nome_diretorio')
-    search_fields = ['nome']
-admin.site.register(tipo_documento_conta_bancaria, TipoDocumentoContaBancariaAdmin)
 
 ######################################
 # Catálogo — eventos

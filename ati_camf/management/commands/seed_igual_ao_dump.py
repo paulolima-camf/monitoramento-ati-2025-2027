@@ -12,7 +12,7 @@ Depois de rodar, o banco fica com:
       rubrica_padrao · cargo_padrao · cbo (2.694) · classificacao_rh · tipo_demissao
       classificacao_atividade · situacao_atividade · produto_padrao · indicador_padrao
       tipo_evento · classificacao_evento · tipo_documento_evento · tipo_ocorrencia_evento
-      tipo_documento_conta_bancaria · categoria_espaco_participativo (13)
+      categoria_espaco_participativo (13)
       classificacao_grupo_social · camf.comunidade (78)
 
     CADASTRO BASE DA NACAB (o que o dump leva filtrado)
@@ -123,7 +123,6 @@ CATALOGOS_ESPERADOS = [
     "ati_camf_produto_padrao", "ati_camf_indicador_padrao",
     "ati_camf_tipo_evento", "ati_camf_classificacao_evento",
     "ati_camf_tipo_documento_evento", "ati_camf_tipo_ocorrencia_evento",
-    "ati_camf_tipo_documento_conta_bancaria",
     "ati_camf_categoria_espaco_participativo",
     "ati_camf_classificacao_grupo_social", "camf_comunidade",
     "ati_camf_regiao", "ati_camf_instituicao", "ati_camf_plano",

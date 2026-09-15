@@ -113,6 +113,17 @@ class TabelasRemovidasNaoVoltam(CenarioPortal):
             self.assertFalse(hasattr(m, nome),
                              f'{nome} voltou ao schema sem decisão registrada')
 
+    def test_o_catalogo_de_tipo_de_documento_nao_existe(self):
+        """`tipo_documento_conta_bancaria` saiu em 15/09/2026, junto do seu único consumidor.
+
+        Era o único CATÁLOGO SEM CONSUMIDOR do banco: sem FK de entrada e sem FK de saída. Não
+        confundir com "sem FK de entrada", que é normal — `lancamento` e `timesheet` também não
+        têm, porque são o fim da cadeia.
+        """
+        import ati_camf.models as m
+        self.assertFalse(hasattr(m, 'tipo_documento_conta_bancaria'),
+                         'o catálogo voltou, e não há nada que o referencie')
+
     def test_timesheet_nao_tem_indica_rateio_padrao(self):
         campos = {f.name for f in timesheet._meta.fields}
         self.assertNotIn('indica_rateio_padrao', campos,

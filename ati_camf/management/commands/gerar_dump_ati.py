@@ -60,7 +60,6 @@ COM_DADOS = [
     "ati_camf_tipo_documento_evento",
     "ati_camf_tipo_ocorrencia_evento",
     "ati_camf_situacao_evento",           # substituiu evento.indica_cancelado
-    "ati_camf_tipo_documento_conta_bancaria",
     # ati_camf_instituicao_evento NÃO entra: apesar de parecer catálogo, as 8 linhas nomeiam as
     # ATIs uma a uma (Guaicuy, NACAB, IBGP, ADAI...). Mandar isso é mandar a lista de terceiros
     # pra uma ATI — exatamente o que a P15 proíbe. Só a estrutura vai.

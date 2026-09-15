@@ -36,7 +36,7 @@ from ati_camf.models import (
     classificacao_evento, classificacao_grupo_social, classificacao_rh, funcionario_camf,
     indicador_padrao, instituicao, instituicao_evento, instituicao_regiao, plano, plano_parcela,
     produto_padrao, regiao, rubrica_padrao, situacao_atividade, tipo_demissao,
-    tipo_documento_conta_bancaria, tipo_documento_evento, tipo_evento, tipo_ocorrencia_evento,
+    tipo_documento_evento, tipo_evento, tipo_ocorrencia_evento,
 )
 from ati_orc.models import (
     atividade, detalhe_atividade, detalhe_atividade_rubrica, funcionario, funcionario_custo,
@@ -80,7 +80,6 @@ class Command(BaseCommand):
             tipos_doc_evento = self.seed_tipo_documento_evento()
             inst_evento = self.seed_instituicao_evento()
             tipos_ocorrencia = self.seed_tipo_ocorrencia_evento()
-            tipos_doc_conta = self.seed_tipo_documento_conta_bancaria()
             class_grupo_social = self.seed_classificacao_grupo_social()
 
             self.stdout.write('Equipe CAMF...')
@@ -327,14 +326,6 @@ class Command(BaseCommand):
         out = {}
         for nome in nomes:
             obj, _ = tipo_ocorrencia_evento.objects.get_or_create(nome=nome)
-            out[nome] = obj
-        return out
-
-    def seed_tipo_documento_conta_bancaria(self):
-        dados = [('Extrato', 'extrato'), ('Aplicação - movimentação', 'aplic_movimentacao')]
-        out = {}
-        for nome, nome_dir in dados:
-            obj, _ = tipo_documento_conta_bancaria.objects.get_or_create(nome=nome, defaults={'nome_diretorio': nome_dir})
             out[nome] = obj
         return out
 

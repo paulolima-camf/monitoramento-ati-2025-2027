@@ -69,7 +69,6 @@ CATALOGOS = [
     "ati_camf_classificacao_evento",
     "ati_camf_tipo_documento_evento",
     "ati_camf_tipo_ocorrencia_evento",
-    "ati_camf_tipo_documento_conta_bancaria",
     "ati_camf_instituicao_evento",
     "ati_camf_categoria_espaco_participativo",
     "ati_camf_classificacao_grupo_social",
