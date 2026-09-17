@@ -2,14 +2,30 @@
 Prepara os grupos de permissão do controle de acesso por ATI (Fase 2/3) — ver system_design.md.
 Ainda não há tela que dependa disso (Fase 2 não começou), mas os grupos ficam prontos:
 
-- "CAMF": acesso completo (add/change/view/delete) em todos os models — equivalente ao que o
-  usuário `Camf` (superusuário) já tem hoje, mas pra quando existirem outras contas CAMF que não
-  devem ser superusuário.
+- "CAMF": acesso completo (add/change/view/delete) em **todos** os models. É o mais perto que um
+  grupo chega do que um superusuário tem.
+
+  ⚠️ DUAS COISAS QUE VALE SABER SOBRE ESSE "TODOS":
+
+  1. **O grupo envelhece.** Ele recebe as permissões que existem NO MOMENTO em que este comando
+     roda. Modelo novo depois disso não entra sozinho — diferente de superusuário, que tem tudo por
+     definição, inclusive do que ainda não existe. Em 17/09/2026 o grupo estava com 312 de 332
+     justamente por isso: os `espaco_participativo_*` e o `classificacao_indicador` entraram em
+     agosto e ninguém rodou o comando de novo. **Rode este comando depois de toda migration que
+     crie modelo**, e use `--check` no checklist de deploy.
+
+  2. **"Todas" inclui as do app `auth`**, isto é, criar e editar usuário e grupo. Quem está neste
+     grupo pode, portanto, se tornar superusuário. Na prática o grupo equivale a superusuário —
+     decisão do Paulo em 17/09: "as pessoas da CAMF têm que ter todas as permissões que eu tenho".
 - "ATI": add/change/view (sem delete) só nos models que uma ATI eventualmente vai preencher
   diretamente — orçamento, atividade, RH, financeiro, espaço participativo. Catálogos, avaliação
   de desempenho e monitoramento de metas continuam exclusivos da CAMF.
 
-Uso: python manage.py seed_grupos_permissoes — idempotente.
+Uso:
+    python manage.py seed_grupos_permissoes           # aplica, e relata o que mudou
+    python manage.py seed_grupos_permissoes --check   # só confere, não grava (sai 1 se divergir)
+
+Idempotente.
 """
 
 from django.apps import apps
@@ -37,11 +53,43 @@ MODELS_ATI = [
 class Command(BaseCommand):
     help = 'Cria os grupos "CAMF" e "ATI" com as permissões base do controle de acesso por instituição.'
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            '--check', action='store_true',
+            help='Só confere se os grupos estão completos, sem gravar. Sai com 1 se divergir — '
+                 'serve para o checklist de deploy.')
+
     def handle(self, *args, **options):
+        checar = options['check']
+        divergiu = False
+
         grupo_camf, _ = Group.objects.get_or_create(name='CAMF')
         todas_permissoes = Permission.objects.all()
-        grupo_camf.permissions.set(todas_permissoes)
-        self.stdout.write(self.style.SUCCESS(f'Grupo "CAMF": {todas_permissoes.count()} permissões (acesso completo).'))
+
+        # O relatório do que MUDA existe porque a falta é silenciosa: o grupo continua
+        # funcionando, só vai ficando incompleto a cada modelo novo. Sem dizer "faltavam 20",
+        # rodar o comando parece não ter feito nada.
+        antes = set(grupo_camf.permissions.values_list('id', flat=True))
+        agora = set(todas_permissoes.values_list('id', flat=True))
+        entrando = [p for p in todas_permissoes if p.id not in antes]
+        saindo = grupo_camf.permissions.exclude(id__in=agora)
+
+        if entrando or saindo.exists():
+            divergiu = True
+            self.stdout.write(self.style.WARNING(
+                f'Grupo "CAMF" estava com {len(antes)} de {len(agora)} permissões.'))
+            for p in entrando[:40]:
+                self.stdout.write(f'    + {p.content_type.app_label}.{p.codename}')
+            if len(entrando) > 40:
+                self.stdout.write(f'    + ... e mais {len(entrando) - 40}')
+            for p in saindo:
+                self.stdout.write(f'    - {p.content_type.app_label}.{p.codename}  (não existe mais)')
+
+        if not checar:
+            grupo_camf.permissions.set(todas_permissoes)
+        self.stdout.write(self.style.SUCCESS(
+            f'Grupo "CAMF": {todas_permissoes.count()} permissões (acesso completo)'
+            f'{" — CONFERÊNCIA, nada gravado" if checar else ""}.'))
 
         grupo_ati, _ = Group.objects.get_or_create(name='ATI')
         permissoes_ati = []
@@ -56,7 +104,26 @@ class Command(BaseCommand):
             permissoes_ati += list(Permission.objects.filter(content_type=content_type, codename__in=[
                 f'add_{model_name}', f'change_{model_name}', f'view_{model_name}',
             ]))
-        grupo_ati.permissions.set(permissoes_ati)
+        atual_ati = set(grupo_ati.permissions.values_list('id', flat=True))
+        if atual_ati != {p.id for p in permissoes_ati}:
+            divergiu = True
+            self.stdout.write(self.style.WARNING(
+                f'Grupo "ATI" estava com {len(atual_ati)} permissões, esperado '
+                f'{len(permissoes_ati)}.'))
+        if not checar:
+            grupo_ati.permissions.set(permissoes_ati)
         self.stdout.write(self.style.SUCCESS(f'Grupo "ATI": {len(permissoes_ati)} permissões (add/change/view em {len(MODELS_ATI)} models, sem delete).'))
         if faltando:
             self.stdout.write(self.style.WARNING(f'Models não encontrados (conferir MODELS_ATI): {faltando}'))
+
+        # Quem está em cada grupo — é a pergunta que vem em seguida, e evita uma consulta à mão.
+        self.stdout.write('')
+        for g in (grupo_camf, grupo_ati):
+            nomes = list(g.user_set.values_list('username', flat=True))
+            self.stdout.write(f'  no grupo "{g.name}": {len(nomes)} usuário(s)'
+                              + (f' — {", ".join(sorted(nomes))}' if nomes else ''))
+
+        if checar and divergiu:
+            self.stderr.write('')
+            self.stderr.write('Os grupos estão DESATUALIZADOS. Rode sem --check para corrigir.')
+            raise SystemExit(1)
