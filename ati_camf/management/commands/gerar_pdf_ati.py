@@ -107,12 +107,6 @@ DE_PARA_NASCEU = [
      "Operacional / fundo de reserva / reserva trabalhista."),
     ("avaliacao_desempenho_ati", "camf",
      "Nota trimestral que gera desconto automático no repasse seguinte."),
-    ("lancamento.tipo", "ati_acomp",
-     "Despesa / Folha de pagamento / Transferência entre contas. Se o script omitir, grava "
-     "Despesa. É esta coluna que dispensa a atividade inventada que a folha precisava."),
-    ("lancamento.conta_bancaria_destino", "ati_acomp",
-     "Para onde o dinheiro foi, só em lançamento de tipo Transferência. Uma linha por "
-     "transferência, com origem e destino — não duas."),
 ]
 
 SEIS_TABELAS = [

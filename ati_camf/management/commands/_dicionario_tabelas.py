@@ -406,58 +406,29 @@ ATI_ACOMP = [
     # -------------------------------------------------------------- 6. lancamento
     dict(
         tabela="lancamento",
-        titulo="O que foi pago — despesa, folha ou transferência",
-        mudanca="1 COLUNA NOVA (tipo) · 1 FK NOVA · 4 COLUNAS VIRARAM CONDICIONAIS",
-        peso="alta",
-        resumo="Cada pagamento realizado. Deixou de ser só 'despesa por atividade': agora a "
-               "coluna `tipo` diz o que o lançamento é, e as demais colunas passam a ser "
-               "exigidas ou proibidas conforme o tipo. É o realizado que corresponde ao "
-               "`orcamento_atividade` planejado.",
+        titulo="A despesa realizada",
+        mudanca="SEM MUDANÇA · já validado com script real",
+        peso="media",
+        resumo="Cada despesa, ligada a conta, fornecedor e atividade. É o realizado que "
+               "corresponde ao `orcamento_atividade` planejado.",
         unico="(conta, data, fornecedor, documento, valor, competência, dispêndio, atividade, descrição)",
-        atencao=("OS TRÊS TIPOS, e o que cada um exige:\n\n"
-                 "· 'despesa' (o padrão) — EXIGE atividade, fornecedor e valor_atividade. É o "
-                 "comportamento de antes desta mudança.\n\n"
-                 "· 'folha' — folha de pagamento. NÃO PODE ter atividade, e não precisa de "
-                 "fornecedor. O detalhe por pessoa vai em `funcionario_pagamento`, e a ligação "
-                 "entre os dois é a COMPETÊNCIA (AAAAMM) — não há coluna nova para isso. "
-                 "Se você lançava a folha numa atividade criada só para preencher o campo, "
-                 "PARE: agora ela é recusada, e o campo aceita vazio.\n\n"
-                 "· 'transferencia' — movimento entre as suas próprias contas. EXIGE "
-                 "`conta_bancaria_destino_id`; não pode ter atividade nem fornecedor. Vai em UMA "
-                 "linha só, com origem e destino — não lance duas, uma em cada conta.\n\n"
-                 "SE O SEU SCRIPT NÃO MANDAR A COLUNA `tipo`, o lançamento entra como 'despesa'. "
-                 "Nenhum script já escrito deixa de funcionar por causa desta mudança."),
         colunas=[
             ("id", "", "Chave primária. Use a sua faixa de IDs."),
-            ("tipo", "novo",
-             "'despesa', 'folha' ou 'transferencia'. Se omitir, grava 'despesa'. É esta coluna "
-             "que decide quais das demais são exigidas — ver o aviso abaixo da tabela."),
             ("conta_bancaria_id", "", "De qual conta saiu."),
-            ("conta_bancaria_destino_id", "novo",
-             "Para onde o dinheiro foi. SÓ em lançamento de tipo 'transferencia', e obrigatória "
-             "nele. Nos outros tipos tem de ficar vazia."),
             ("descricao", "", "Descrição da despesa."),
             ("dt_lancamento", "", "Data do pagamento."),
             ("competencia", "", "Competência no formato AAAAMM."),
-            ("fornecedor_id", "alterado",
-             "Quem recebeu. Passou a ser OPCIONAL: exigido em 'despesa', proibido em "
-             "'transferencia', dispensado em 'folha'."),
+            ("fornecedor_id", "", "Quem recebeu."),
             ("num_documento", "", "Número da nota/documento fiscal."),
             ("valor_lancamento", "", "Valor TOTAL do documento."),
-            ("valor_atividade", "alterado",
+            ("valor_atividade", "",
              "A parte desse valor atribuída a ESTA atividade. Os dois campos existem porque uma "
              "nota pode ser rateada entre várias atividades — nesse caso, uma linha por atividade, "
-             "com o mesmo `valor_lancamento` e `valor_atividade` diferentes. Passou a ser "
-             "OPCIONAL: exigido só em 'despesa'."),
+             "com o mesmo `valor_lancamento` e `valor_atividade` diferentes."),
             ("indica_dispendio", "", "Marca se é despesa. Ver o aviso abaixo."),
-            ("rubrica_ati", "alterado",
-             "O nome da rubrica como VOCÊ a chama. Texto livre. Aceita vazio desde 09/2026, "
-             "porque transferência entre contas não tem rubrica."),
+            ("rubrica_ati", "", "O nome da rubrica como VOCÊ a chama. Texto livre."),
             ("rubrica_padrao_id", "", "A classificação da CAMF. Opcional."),
-            ("atividade_id", "alterado",
-             "Em que atividade o dinheiro foi gasto. Passou a aceitar VAZIO: exigida em "
-             "'despesa' e PROIBIDA em 'folha' e 'transferencia'. Era obrigatória, e era por isso "
-             "que a folha precisava de uma atividade inventada só para preencher o campo."),
+            ("atividade_id", "", "Em que atividade o dinheiro foi gasto."),
             ("observacao", "", "Livre."),
         ],
     ),

@@ -1,22 +1,8 @@
-from django.core.exceptions import ValidationError
-
 from ati_camf.models import *
 from ati_orc.models import *
 from camf.models import comunidade, grupo_social
 
 ######################################
-# Os três tipos de lançamento. CharField com choices, e não tabela de catálogo: é o padrão que o
-# projeto já usa para conjunto fechado (`plano.tipo_plano`, `conta_bancaria.finalidade`), e com
-# `db_default` um script que não menciona a coluna continua funcionando, gravando Despesa.
-#
-# Os três têm REGRAS diferentes no `clean()` de `lancamento` — acrescentar um quarto tipo exige
-# código de qualquer forma, então uma tabela não daria a flexibilidade que aparenta.
-TIPO_LANCAMENTO_CHOICES = [
-    ('despesa', 'Despesa'),
-    ('folha', 'Folha de pagamento'),
-    ('transferencia', 'Transferência entre contas'),
-]
-
 FINALIDADE_CONTA_CHOICES = [
     ('operacional', 'Operacional'),
     ('fundo_reserva', 'Fundo de reserva'),
@@ -216,128 +202,25 @@ class lancamento(models.Model):
     # esses, o que diferencia é `num_documento` + `competencia` + `valor_lancamento` +
     # `descricao`. Quem preenche a conta continua protegido como antes.
     conta_bancaria = models.ForeignKey(conta_bancaria, models.PROTECT, null=True, blank=True,
-                                       verbose_name='Conta bancária',
-                                       related_name='lancamentos')
-    # Acrescentado em 17/09/2026. Substitui a ATIVIDADE FALSA "RH" que o ciclo anterior usava para
-    # preencher `atividade`, que era NOT NULL — uma folha de pagamento não pertence a UMA
-    # atividade, e o detalhe por pessoa vive em `funcionario_pagamento`.
-    #
-    # A regra de relatório passa a ser explícita:
-    #     custo total = Σ lançamentos de tipo "despesa"  +  Σ funcionario_pagamento
-    # em vez de "filtrar fora a rubrica 4.999.999", que era conhecimento na cabeça de quem saiu.
-    #
-    # `db_default` importa: script que não manda a coluna continua funcionando, e o lançamento
-    # nasce Despesa — o comportamento de antes desta mudança.
-    tipo = models.CharField(max_length=15, choices=TIPO_LANCAMENTO_CHOICES, default='despesa',
-                            db_default='despesa', verbose_name='Tipo de lançamento')
-    # Só para transferência entre contas (Higor, 14/09: move o dinheiro para uma conta
-    # centralizadora e paga de lá).
-    #
-    # UMA linha com origem e destino, e não duas (débito numa conta, crédito na outra). Duas
-    # linhas deixariam a transferência pela metade se alguém lançasse só um lado, e nada no
-    # sistema perceberia. Uma linha torna isso impossível. O custo é que somar o saldo de uma
-    # conta exige olhar as duas colunas — aceitável porque o sistema NÃO calcula saldo de conta:
-    # as tabelas de extrato saíram em 15/09 justamente porque a conciliação acontece fora daqui.
-    #
-    # ⚠️ O modelo vai por STRING, não pela classe: dentro do corpo de `lancamento` o nome
-    # `conta_bancaria` já foi reatribuído ao CAMPO definido acima, e passá-lo aqui faria o Django
-    # receber um ForeignKey onde espera um modelo. É consequência de os modelos deste projeto
-    # terem nome em minúsculas, igual ao dos campos.
-    conta_bancaria_destino = models.ForeignKey(
-        'conta_bancaria', models.PROTECT, null=True, blank=True,
-        related_name='lancamentos_recebidos', verbose_name='Conta de destino (transferência)')
+                                       verbose_name='Conta bancária')
     descricao = models.CharField(max_length=150, verbose_name='Descrição')
     dt_lancamento = models.DateField(blank=True, null=True, verbose_name='Pago em')
     competencia = models.CharField(max_length=6, choices=competencias, default=competencia_atual, verbose_name='Competência')
-    # Opcional desde 17/09/2026: folha de pagamento e transferência entre contas não têm
-    # fornecedor. Exigido quando `tipo = despesa`, pelo `clean()`.
-    fornecedor = models.ForeignKey(fornecedor, models.PROTECT, null=True, blank=True,
-                                   verbose_name='Fornecedor')
+    fornecedor = models.ForeignKey(fornecedor, models.PROTECT, verbose_name='Fornecedor')
     num_documento = models.CharField(max_length=100, verbose_name='Número documento fiscal')
     valor_lancamento = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Valor principal')
     indica_dispendio = models.BooleanField(default=1, db_default=1, verbose_name='É dispêndio')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
-    # `blank=True` desde 17/09/2026: transferência entre contas não tem rubrica. Continua
-    # NOT NULL no banco (aceita texto vazio) para não somar mais uma coluna nula à chave única.
-    rubrica_ati = models.CharField(max_length=100, blank=True, verbose_name='Rubrica ATI')
+    rubrica_ati = models.CharField(max_length=100, verbose_name='Rubrica ATI')
     rubrica_padrao = models.ForeignKey(rubrica_padrao, models.PROTECT, null=True, blank=True, verbose_name='Rubrica padrão')
-    # OPCIONAL desde 17/09/2026. Era NOT NULL, e foi essa obrigatoriedade que produziu a
-    # atividade falsa "RH" no ciclo anterior. Exigida quando `tipo = despesa`; PROIBIDA nos
-    # outros dois — ver o `clean()` abaixo.
-    atividade = models.ForeignKey(atividade, models.PROTECT, null=True, blank=True,
-                                  verbose_name='Atividade')
-    valor_atividade = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True,
-                                          verbose_name='Valor atividade')
+    atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade')
+    valor_atividade = models.DecimalField(max_digits=12, decimal_places=2, verbose_name='Valor atividade')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
-    def clean(self):
-        """Cada tipo de lançamento tem o seu conjunto de campos, e o modelo diz qual.
-
-        Antes de 17/09/2026 `atividade` e `fornecedor` eram obrigatórios para tudo, e por isso a
-        folha de pagamento precisava de uma atividade FALSA ("RH") só para preencher o campo.
-        Agora a exigência depende do tipo — e a validação vale no admin, no shell e na importação,
-        porque o importador roda `full_clean`.
-
-        ⚠️ FOLHA E TRANSFERÊNCIA NÃO PODEM APONTAR ATIVIDADE, e isso é mais forte do que "não é
-        obrigatório". Se a folha pudesse carregar atividade, alguém preencheria, e o realizado
-        daquela atividade passaria a incluir a folha inteira: o total global ficaria certo (a
-        regra soma só `despesa`), mas o valor POR ATIVIDADE ficaria errado — exatamente a
-        duplicação que este campo existe para matar.
-        """
-        super().clean()
-        erros = {}
-
-        if self.tipo == 'despesa':
-            if not self.atividade_id:
-                erros['atividade'] = (
-                    'Lançamento de tipo Despesa precisa apontar a atividade. Se este pagamento '
-                    'é folha, use o tipo "Folha de pagamento"; se é movimento entre contas, use '
-                    '"Transferência entre contas".')
-            if not self.fornecedor_id:
-                erros['fornecedor'] = 'Lançamento de tipo Despesa precisa do fornecedor.'
-            if self.valor_atividade is None:
-                erros['valor_atividade'] = (
-                    'Lançamento de tipo Despesa precisa do valor atribuído à atividade.')
-
-        elif self.tipo == 'folha':
-            if self.atividade_id:
-                erros['atividade'] = (
-                    'Folha de pagamento NÃO aponta atividade — o detalhe por pessoa vai em '
-                    '`funcionario_pagamento`, e a ligação é pela competência (AAAAMM). Apontar '
-                    'atividade aqui faria o custo daquela atividade incluir a folha inteira.')
-
-        elif self.tipo == 'transferencia':
-            if not self.conta_bancaria_destino_id:
-                erros['conta_bancaria_destino'] = (
-                    'Transferência entre contas precisa da conta de destino.')
-            if self.atividade_id:
-                erros['atividade'] = 'Transferência entre contas não é despesa de atividade.'
-            if self.fornecedor_id:
-                erros['fornecedor'] = 'Transferência entre contas não tem fornecedor.'
-            if self.conta_bancaria_id and self.conta_bancaria_id == self.conta_bancaria_destino_id:
-                erros['conta_bancaria_destino'] = 'A conta de destino é a mesma da origem.'
-
-        if self.tipo != 'transferencia' and self.conta_bancaria_destino_id:
-            erros['conta_bancaria_destino'] = (
-                'Conta de destino só existe em lançamento do tipo "Transferência entre contas".')
-
-        if erros:
-            raise ValidationError(erros)
-
     def __str__(self):
         return f'{self.dt_lancamento} - {self.competencia} ({self.id}) - {self.valor_lancamento} - {self.descricao} ({self.fornecedor} - {self.num_documento} - {self.conta_bancaria})'
     class Meta:
         managed, verbose_name, verbose_name_plural = True, 'Lançamento por atividade', 'Lançamentos por atividade'
-        # ⚠️ A CHAVE ÚNICA ENFRAQUECEU, e foi decisão consciente do Paulo (17/09/2026).
-        #
-        # `conta_bancaria` virou nula em 14/09 e `atividade` em 17/09. O MySQL trata NULL como
-        # DISTINTO num índice único, então duas folhas idênticas — mesma conta, mesmo valor, mesma
-        # competência, ambas sem atividade — NÃO colidem.
-        #
-        # O que ainda diferencia, para esses casos: `num_documento` + `competencia` +
-        # `valor_lancamento` + `descricao`. Quem preenche conta e atividade segue protegido como
-        # antes. O `tipo` NÃO entra na chave de propósito: acrescentar coluna a um índice único o
-        # torna mais FROUXO, não mais estrito — passariam a conviver linhas que só diferem no tipo.
         unique_together = (('conta_bancaria', 'dt_lancamento', 'fornecedor', 'num_documento', 'valor_lancamento', 'competencia', 'indica_dispendio', 'atividade', 'descricao'),)
         ordering = ['-dt_lancamento', '-valor_lancamento']
 

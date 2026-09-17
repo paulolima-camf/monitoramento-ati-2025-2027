@@ -404,18 +404,11 @@ TABELAS = {
         nome='Lançamento financeiro',
         tabela_sql='ati_acomp_lancamento',
         instituicao_lookup='conta_bancaria__plano__instituicao',
-        # `tipo` vem PRIMEIRO de propósito: é ele que decide quais dos campos abaixo são
-        # exigidos, e quem preenche o formulário precisa escolhê-lo antes de chegar na atividade.
-        campos_form=['tipo', 'conta_bancaria', 'conta_bancaria_destino', 'descricao',
-                     'dt_lancamento', 'competencia', 'fornecedor',
+        campos_form=['conta_bancaria', 'descricao', 'dt_lancamento', 'competencia', 'fornecedor',
                      'num_documento', 'valor_lancamento', 'indica_dispendio', 'rubrica_ati',
                      'rubrica_padrao', 'atividade', 'valor_atividade', 'observacao'],
-        # O exemplo é de DESPESA, o tipo mais comum e o único que exige atividade e fornecedor.
-        # Para folha e transferência, ver a coluna `tipo` no dicionário que vai para a ATI.
         exemplo_valores={
-            'id': '9000001', 'tipo': 'despesa', 'conta_bancaria_id': '1',
-            'conta_bancaria_destino_id': '',
-            'descricao': 'Material de escritório',
+            'id': '9000001', 'conta_bancaria_id': '1', 'descricao': 'Material de escritório',
             'dt_lancamento': '2025-09-10', 'competencia': '202509', 'fornecedor_id': '1',
             'num_documento': 'NF-00123', 'valor_lancamento': '800.00', 'indica_dispendio': '1',
             'rubrica_ati': '1.2 - Material de Consumo e Expediente', 'rubrica_padrao_id': '5',
@@ -423,14 +416,11 @@ TABELAS = {
         },
         fk_restritas={
             'conta_bancaria': lambda inst: conta_bancaria.objects.filter(plano__instituicao__in=inst),
-            # A conta de destino segue a MESMA restrição da origem: transferência é entre contas
-            # da própria ATI. Sem isto, a lista ofereceria a conta de outra assessoria.
-            'conta_bancaria_destino': lambda inst: conta_bancaria.objects.filter(plano__instituicao__in=inst),
             'fornecedor': lambda inst: fornecedor.objects.filter(instituicao__in=inst),
             'atividade': _atividades_da_ati,
         },
         grupo='acomp',
-        colunas_lista=['dt_lancamento', 'tipo', 'descricao', 'fornecedor', 'valor_lancamento'],
+        colunas_lista=['dt_lancamento', 'descricao', 'fornecedor', 'valor_lancamento'],
     ),
 }
 
