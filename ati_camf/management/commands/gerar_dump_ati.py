@@ -12,12 +12,27 @@ Por isso a regra é por TABELA, não por app: toda tabela entra no dump com CREA
 listadas em COM_DADOS levam INSERT junto. O resto vai vazio, de propósito — a ATI vê a estrutura
 que precisa preencher sem receber dado de terceiro.
 
+O CADASTRO BASE ENTRA COM DADO, FILTRADO PELA ATI — ver `CADASTRO_BASE_SQL`:
+    regiao                  catálogo fixo R1..R5, vai inteiro
+    instituicao             só a linha da ATI de destino + a Entidade Gestora
+    instituicao_regiao      só os vínculos dela
+    plano                   só os planos dela, com os ids reais
+
+    Sem isso o dump é inútil na prática: a ATI restaura, abre o `exemplo_orc.sql`, e o primeiro
+    `INSERT ... plano_id = 6` falha com erro de chave estrangeira porque o plano não existe no
+    banco dela.
+
+    ⚠️ CORREÇÃO DE 17/09/2026: esta docstring dizia que `instituicao`, `regiao`,
+    `instituicao_regiao` e `plano` "NUNCA entram com dado". Era falso desde que o
+    `CADASTRO_BASE_SQL` foi acrescentado — o cabeçalho do arquivo gerado sempre disse a verdade,
+    e só este texto ficou velho.
+
 ⚠️ O que NUNCA entra com dado, e por quê:
-    instituicao / regiao / instituicao_regiao  — quem cria é a CAMF (explicado no PDF)
-    plano / meta / atividade / orcamento_*     — dado real da NACAB; ela mesma vai popular
+    meta / atividade / orcamento_*             — é o que a ATI planeja; ela mesma popula
     qualquer coisa de ati_acomp                — é o que a ATI manda, não o que recebe
     auth_user / usuario_instituicao / django_* — credencial e sessão, nunca sai daqui
     fornecedor / funcionario_camf / grupo_social — sobra de seed_demo, é dado de ATI/pessoa
+    instituicao_evento                         — as 8 linhas nomeiam as ATIs uma a uma
 
 Gera FORA da pasta do repositório de propósito (`*.sql` é gitignored em todos os níveis, mas o
 arquivo continua sendo dado sensível no disco).
@@ -90,8 +105,19 @@ CADASTRO_BASE_SQL = {
 }
 
 # Tabelas que nem estrutura levam — são do Django/admin, não do domínio.
+#
+# ⚠️ `auth_user` NÃO está aqui, e é de propósito. `ati_camf_funcionario_camf` tem chave estrangeira
+# para ela, e era a ÚNICA FK pendurada do dump: com `FOREIGN_KEY_CHECKS = 0` o restore passa, mas
+# a constraint aponta para tabela que não existe, e qualquer INSERT em `funcionario_camf` falharia
+# depois, já com a checagem religada. Defeito latente em arquivo que vai para fora é o pior tipo —
+# aparece meses depois, na mão de quem recebeu, sem contexto.
+#
+# Ela entra com **ESTRUTURA APENAS**: estrutura é "toda tabela fora desta lista", e dado é só o
+# que está em COM_DADOS e CADASTRO_BASE_SQL. `auth_user` não está em nenhuma das duas, então vai
+# vazia. Não há perda de sigilo: a estrutura é a tabela padrão do Django, documentada
+# publicamente. O que não pode sair — e não sai — é uma linha dela.
 IGNORAR = [
-    "auth_user", "auth_group", "auth_permission", "auth_user_groups",
+    "auth_group", "auth_permission", "auth_user_groups",
     "auth_user_user_permissions", "auth_group_permissions",
     "django_admin_log", "django_content_type", "django_migrations", "django_session",
     "admin_interface_theme",
@@ -106,6 +132,10 @@ class Command(BaseCommand):
         parser.add_argument("--saida", required=True, help="Pasta de destino (fora do repositório)")
         parser.add_argument("--ati", default="NACAB",
                             help="Nome (ou parte) da ATI de destino — filtra o cadastro base")
+        parser.add_argument(
+            "--nome", default=None,
+            help="Base do nome do arquivo. O rótulo da ATI é sempre acrescentado, porque o "
+                 "arquivo vai anexado a um e-mail e sem ele não há como saber de quem é.")
         parser.add_argument(
             "--mysqldump", default=None,
             help="Caminho do mysqldump.exe (o instalador do MySQL no Windows não põe no PATH)",
@@ -145,8 +175,14 @@ class Command(BaseCommand):
         destino = Path(opts["saida"])
         destino.mkdir(parents=True, exist_ok=True)
         rotulo = "".join(ch for ch in opts["ati"] if ch.isalnum() or ch in "-_")
-        arquivo = destino / (
-            f"monitoramento_ati_2025_2027_estrutura_{rotulo}_{date.today():%Y%m%d}.sql")
+        # O rótulo da ATI entra no nome SEMPRE, mesmo com `--nome`: o arquivo vai anexado a um
+        # e-mail, longe da pasta que o identificava, e dois dumps do mesmo dia se sobrescreveriam.
+        if opts.get("nome"):
+            base_nome = "".join(ch for ch in opts["nome"] if ch.isalnum() or ch in "-_.")
+            arquivo = destino / f"{base_nome}_{rotulo}.sql"
+        else:
+            arquivo = destino / (
+                f"monitoramento_ati_2025_2027_estrutura_{rotulo}_{date.today():%Y%m%d}.sql")
 
         with connection.cursor() as c:
             c.execute("SELECT DATABASE()")
@@ -238,7 +274,9 @@ class Command(BaseCommand):
 --
 -- O QUE ESTE ARQUIVO **NÃO** CONTÉM, DE PROPÓSITO
 --   * Nenhum dado de execução, de orçamento ou de folha — de nenhuma ATI.
---   * Usuários, senhas e sessões.
+--   * Usuários, senhas e sessões. A tabela `auth_user` vem **vazia, só a estrutura**: a
+--     `ati_camf_funcionario_camf` tem chave estrangeira para ela, e sem a estrutura essa chave
+--     apontaria para o vazio. Nenhuma linha de usuário sai daqui.
 --   * NENHUM COMANDO DESTRUTIVO. Não há DROP DATABASE nem DROP TABLE em lugar nenhum
 --     deste arquivo. Ele **não apaga nada**, em hipótese alguma.
 --
