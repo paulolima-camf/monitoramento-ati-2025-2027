@@ -403,7 +403,18 @@ TABELAS = {
         model=lancamento,
         nome='Lançamento financeiro',
         tabela_sql='ati_acomp_lancamento',
-        instituicao_lookup='conta_bancaria__plano__instituicao',
+        # Escopado por ATIVIDADE, não por conta bancária — mudou em 22/09/2026.
+        #
+        # Era `conta_bancaria__plano__instituicao`, e isso deixou de funcionar em 14/09, quando
+        # `lancamento.conta_bancaria` virou opcional. O filtro de `queryset_da_instituicao` é um
+        # `filter(...__in=insts)`, ou seja, INNER JOIN: com a conta nula a linha não sobrevive ao
+        # join. O lançamento GRAVAVA com sucesso e depois sumia — da listagem, do editar e do
+        # apagar (views.py:242, 385 e 405 passam todos por aqui), para a ATI e para a CAMF, sem
+        # erro nenhum na tela.
+        #
+        # `atividade` é obrigatória e leva ao mesmo dono pelo mesmo `plano`, então o escopo é
+        # idêntico para quem preenche a conta — e passa a existir para quem não preenche.
+        instituicao_lookup='atividade__plano__instituicao',
         campos_form=['conta_bancaria', 'descricao', 'dt_lancamento', 'competencia', 'fornecedor',
                      'num_documento', 'valor_lancamento', 'indica_dispendio', 'rubrica_ati',
                      'rubrica_padrao', 'atividade', 'valor_atividade', 'observacao'],
