@@ -1,0 +1,66 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}{{ tabela_sel.nome }} · {{ ati.nome }}{% endblock %}
+{% block titulo_pagina %}Preenchimento das ATIs{% endblock %}
+{% block subtitulo_pagina %}<div class="topbar-sub">{{ ati.nome }} · {{ tabela_sel.nome }} · só leitura</div>{% endblock %}
+
+{% block conteudo %}
+{% include 'portal/_preenchimento_filtros.html' %}
+
+<p class="preench-trilha"><a href="{% url 'portal:preenchimento_ati' ati.nome|lower %}{% if plano_sel %}?plano={{ plano_sel.pk }}{% endif %}">Todas as tabelas da {{ ati.nome }}</a> <span aria-hidden="true">›</span> {{ tabela_sel.nome }}</p>
+
+<div class="tab-bar tab-bar-simples">
+  {% for a in abas %}
+  <a class="tab-link {% if a.tabela.slug == tabela_sel.slug %}active{% endif %}"
+     href="{% url 'portal:preenchimento_tabela' ati.nome|lower a.tabela.slug %}{% if plano_sel %}?plano={{ plano_sel.pk }}{% endif %}">{{ a.tabela.nome }} <span class="preench-cont">{{ a.n }}</span></a>
+  {% endfor %}
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <div>
+      <h3>{{ tabela_sel.nome }} · {{ ati.nome }}</h3>
+      <div class="nome-sql">{{ tabela_sel.tabela_sql }} · {{ total_ati }} linha{{ total_ati|pluralize }}{% if plano_sel %}{% if sem_plano %} (esta tabela não se divide por plano){% else %} no plano escolhido{% endif %}{% endif %}</div>
+    </div>
+    <div class="btn-row">
+      <form method="get" class="preench-busca" role="search">
+        {% if plano_sel %}<input type="hidden" name="plano" value="{{ plano_sel.pk }}">{% endif %}
+        <label class="sr-only" for="f-busca">Buscar</label>
+        <input type="search" id="f-busca" name="q" value="{{ termo }}" placeholder="Id ou trecho de texto">
+        <button type="submit" class="btn btn-secondary btn-sm">Buscar</button>
+      </form>
+      {% if total_ati %}
+      <a class="btn btn-secondary btn-sm" href="{% url 'portal:preenchimento_exportar' ati.nome|lower tabela_sel.slug 'xlsx' %}?{% if plano_sel %}plano={{ plano_sel.pk }}&amp;{% endif %}q={{ termo|urlencode }}">Baixar Excel</a>
+      <a class="btn btn-ghost btn-sm" href="{% url 'portal:preenchimento_exportar' ati.nome|lower tabela_sel.slug 'csv' %}?{% if plano_sel %}plano={{ plano_sel.pk }}&amp;{% endif %}q={{ termo|urlencode }}">Baixar CSV</a>
+      {% endif %}
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th class="cell-num">id</th>{% for c in colunas %}<th>{{ c }}</th>{% endfor %}<th>Enviado em</th></tr></thead>
+      <tbody>
+        {% for l in linhas %}
+        <tr>
+          <td class="cell-num"><span class="nome-sql{% if l.fora %} preench-ruim{% endif %}"{% if l.fora %} title="Fora do bloco {{ bloco }}"{% endif %}>{{ l.id }}</span></td>
+          {% for v in l.valores %}<td{% if v.num %} class="cell-num"{% endif %}>{{ v.v }}</td>{% endfor %}
+          <td class="preench-data">{{ l.enviado|date:"d/m/Y H:i" }}</td>
+        </tr>
+        {% empty %}
+        <tr class="empty-row"><td colspan="{{ colunas|length|add:2 }}">
+          {% if termo %}Nenhuma linha com “{{ termo }}”.{% else %}A {{ ati.nome }} ainda não enviou nada em {{ tabela_sel.nome }}{% if plano_sel and not sem_plano %} neste plano{% endif %}.{% endif %}
+        </td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if pagina.paginator.num_pages > 1 %}
+  <div class="preench-paginas">
+    <span>{{ pagina.start_index }}–{{ pagina.end_index }} de {{ pagina.paginator.count }}</span>
+    <span class="btn-row-sm">
+      {% if pagina.has_previous %}<a class="btn btn-secondary btn-sm" href="?{% if plano_sel %}plano={{ plano_sel.pk }}&amp;{% endif %}q={{ termo|urlencode }}&amp;page={{ pagina.previous_page_number }}">Anterior</a>{% endif %}
+      <span>Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+      {% if pagina.has_next %}<a class="btn btn-secondary btn-sm" href="?{% if plano_sel %}plano={{ plano_sel.pk }}&amp;{% endif %}q={{ termo|urlencode }}&amp;page={{ pagina.next_page_number }}">Próxima</a>{% endif %}
+    </span>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

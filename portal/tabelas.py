@@ -70,6 +70,34 @@ class Tabela:
         """QuerySet do model filtrado pelas instituições (queryset de `instituicao`) do usuário."""
         return self.model.objects.filter(**{f'{self.instituicao_lookup}__in': insts}).order_by(*self.ordering)
 
+    def instituicao_de(self, obj):
+        """A instituição DONA da linha, seguindo `instituicao_lookup` pelos atributos do objeto —
+        funciona também com objeto ainda não gravado, desde que as FKs estejam preenchidas.
+        `None` quando alguma FK do caminho está vazia (a validação acusa isso por outro lado).
+
+        É o dono que decide o bloco de id, e não quem está logado: a conta da CAMF enxerga as
+        cinco instituições e não tem bloco próprio."""
+        atual = obj
+        for parte in self.instituicao_lookup.split('__'):
+            try:
+                atual = getattr(atual, parte)
+            except Exception:  # RelatedObjectDoesNotExist: FK vazia ou apontando para o nada
+                return None
+            if atual is None:
+                return None
+        return atual
+
+    @property
+    def plano_lookup(self):
+        """Caminho ORM até `plano`, para o filtro de plano da tela de preenchimento. `None` nas
+        tabelas que não se dividem por plano (fornecedor e as de folha, que são por pessoa)."""
+        nomes = {f.name for f in self.model._meta.fields}
+        if 'plano' in nomes:
+            return 'plano'
+        if 'atividade' in nomes:
+            return 'atividade__plano'
+        return None
+
     @property
     def tem_instituicao_direta(self):
         return any(f.name == 'instituicao' for f in self.model._meta.get_fields())

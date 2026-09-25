@@ -1,0 +1,47 @@
+{% comment %}
+  Os filtros das duas telas de preenchimento: a ATI (links, um por ATI), o plano e a tabela.
+  Formulário GET puro — funciona sem JavaScript; o script só evita o clique em "Aplicar".
+{% endcomment %}
+<div class="panel preench-filtros">
+  <div class="preench-campo">
+    <span class="preench-rotulo" id="rot-ati">ATI</span>
+    <nav class="preench-seg" aria-labelledby="rot-ati">
+      {% for a in atis %}
+      <a href="{% if tabela_sel %}{% url 'portal:preenchimento_tabela' a.inst.nome|lower tabela_sel.slug %}{% else %}{% url 'portal:preenchimento_ati' a.inst.nome|lower %}{% endif %}"
+         {% if a.inst.pk == ati.pk %}aria-current="page" class="ativo"{% endif %}>
+        {{ a.inst.nome }}<small>bloco {{ a.bloco }}</small>
+      </a>
+      {% endfor %}
+    </nav>
+  </div>
+  <form method="get" action="{% url 'portal:preenchimento_ati' ati.nome|lower %}" class="preench-form" id="preench-form">
+    <div class="preench-campo">
+      <label class="preench-rotulo" for="f-plano">Plano</label>
+      <select id="f-plano" name="plano">
+        <option value="">Todos os planos ({{ planos|length }})</option>
+        {% for p in planos %}<option value="{{ p.pk }}" {% if plano_sel and p.pk == plano_sel.pk %}selected{% endif %}>{{ p.nome }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="preench-campo">
+      <label class="preench-rotulo" for="f-tabela">Tabela</label>
+      <select id="f-tabela" name="tabela">
+        <option value="">Todas as tabelas</option>
+        {% for g, rotulo in grupos %}
+        <optgroup label="{{ rotulo }}">
+          {% for t in todas_tabelas %}{% if t.grupo == g %}<option value="{{ t.slug }}" {% if tabela_sel and t.slug == tabela_sel.slug %}selected{% endif %}>{{ t.nome }}</option>{% endif %}{% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn btn-secondary btn-sm">Aplicar</button>
+  </form>
+</div>
+<script>
+  (function () {
+    var f = document.getElementById('preench-form');
+    if (!f) { return; }
+    f.querySelectorAll('select').forEach(function (s) {
+      s.addEventListener('change', function () { f.submit(); });
+    });
+  })();
+</script>

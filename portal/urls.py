@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import preenchimento, views
 
 app_name = 'portal'
 urlpatterns = [
@@ -21,6 +21,14 @@ urlpatterns = [
     path('rh/<slug:tabela_slug>/', views.rh_view, name='rh_tabela'),
 
     path('enviar/', views.enviar_view, name='enviar'),
+
+    # Só para a equipe da CAMF (`is_staff`) — ver portal/preenchimento.py.
+    path('preenchimento/', preenchimento.preenchimento_view, name='preenchimento'),
+    path('preenchimento/<str:sigla>/', preenchimento.preenchimento_view, name='preenchimento_ati'),
+    path('preenchimento/<str:sigla>/<slug:tabela_slug>/', preenchimento.preenchimento_view,
+         name='preenchimento_tabela'),
+    path('preenchimento/<str:sigla>/<slug:tabela_slug>/exportar/<str:formato>/',
+         preenchimento.preenchimento_exportar_view, name='preenchimento_exportar'),
 
     path('t/<slug:tabela_slug>/grade/', views.grade_view, name='grade'),
     path('t/<slug:tabela_slug>/novo/', views.crud_form_view, name='crud_novo'),

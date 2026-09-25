@@ -81,6 +81,18 @@ class Command(BaseCommand):
                     enderecos.append((f'{slug} · {rota}',
                                       reverse(f'portal:{rota}', kwargs={'tabela_slug': slug})))
 
+            # "Preenchimento das ATIs" é só da CAMF — para a ATI é 404 de propósito, e isso
+            # está nos testes, não aqui. Uma visão geral por ATI e cada tabela de uma delas.
+            if user.is_staff:
+                from ati_camf.blocos import BLOCOS
+                for sigla in BLOCOS:
+                    enderecos.append((f'preenchimento · {sigla}',
+                                      reverse('portal:preenchimento_ati', args=[sigla.lower()])))
+                primeira = min(BLOCOS, key=BLOCOS.get).lower()
+                for slug in TABELAS:
+                    enderecos.append((f'preenchimento · {slug}',
+                                      reverse('portal:preenchimento_tabela', args=[primeira, slug])))
+
             for rotulo, url in enderecos:
                 total += 1
                 try:

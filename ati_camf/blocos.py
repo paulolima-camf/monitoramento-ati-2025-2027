@@ -44,3 +44,21 @@ def faixa(inst):
     if not bloco:
         return None
     return bloco * TAMANHO + 1, (bloco + 1) * TAMANHO - 1
+
+
+def proximo_id_livre(model, limites, travar=False):
+    """O seguinte ao maior id que `model` já tem dentro da faixa `limites` — ou o começo dela.
+
+    `travar=True` só dentro de transação: o `SELECT ... FOR UPDATE` do InnoDB trava o último
+    registro da faixa e o intervalo acima dele, e um segundo envio simultâneo da mesma ATI espera
+    este terminar em vez de calcular o mesmo número.
+    """
+    inicio, fim = limites
+    qs = model.objects.filter(pk__gte=inicio, pk__lte=fim).order_by('-pk')
+    if travar:
+        qs = qs.select_for_update()
+    ultimo = qs.values_list('pk', flat=True).first()
+    proximo = ultimo + 1 if ultimo is not None else inicio
+    if proximo > fim:
+        raise ValueError(f'O bloco de ids {inicio}–{fim} de {model._meta.db_table} está cheio.')
+    return proximo

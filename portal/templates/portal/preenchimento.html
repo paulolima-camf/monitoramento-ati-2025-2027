@@ -1,0 +1,57 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Preenchimento das ATIs{% endblock %}
+{% block titulo_pagina %}Preenchimento das ATIs{% endblock %}
+{% block subtitulo_pagina %}<div class="topbar-sub">O que cada ATI enviou · só leitura</div>{% endblock %}
+
+{% block conteudo %}
+{% include 'portal/_preenchimento_filtros.html' %}
+
+<div class="stat-grid">
+  <div class="stat-card">
+    <div class="stat-label">Tabelas com dados</div>
+    <div class="stat-value">{{ com_dados }} de {{ num_tabelas }}</div>
+    <div class="stat-delta">{{ vazias }} ainda vazia{{ vazias|pluralize }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Linhas enviadas</div>
+    <div class="stat-value">{{ total }}</div>
+    <div class="stat-delta">{% if plano_sel %}no plano escolhido{% else %}em todos os planos{% endif %}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Última alteração</div>
+    <div class="stat-value stat-value-dinheiro">{% if ultima %}{{ ultima|date:"d/m/Y H:i" }}{% else %}—{% endif %}</div>
+    <div class="stat-delta">{% if ultima %}a mais recente entre as tabelas{% else %}nenhum envio ainda{% endif %}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Bloco de ID {{ bloco }}</div>
+    <div class="stat-value {% if fora_total %}preench-ruim{% endif %}">{{ fora_total }} fora</div>
+    <div class="stat-delta">ids de {{ faixa.0 }} a {{ faixa.1 }}</div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <div><h3>As {{ num_tabelas }} tabelas da {{ ati.nome }}</h3></div>
+    <span class="preench-dica">Clique numa tabela para ver as linhas e exportar.</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Tabela</th><th>Nome no banco</th><th class="cell-num">Linhas</th><th>Última alteração</th><th class="cell-num">Fora do bloco</th><th>Situação</th></tr></thead>
+      <tbody>
+        {% for l in linhas %}
+        {% ifchanged l.grupo %}<tr class="preench-grupo"><td colspan="6">{{ l.grupo }}</td></tr>{% endifchanged %}
+        <tr{% if not l.n %} class="preench-vazia"{% endif %}>
+          <td><a href="{% url 'portal:preenchimento_tabela' ati.nome|lower l.tabela.slug %}{% if plano_sel %}?plano={{ plano_sel.pk }}{% endif %}">{{ l.tabela.nome }}</a>
+            {% if l.sem_plano %}<div class="preench-nota">não se divide por plano: mostra tudo da ATI</div>{% endif %}</td>
+          <td><span class="nome-sql">{{ l.tabela.tabela_sql }}</span></td>
+          <td class="cell-num">{{ l.n }}</td>
+          <td>{% if l.ult %}{{ l.ult|date:"d/m/Y H:i" }}{% else %}—{% endif %}</td>
+          <td class="cell-num{% if l.fora %} preench-ruim{% endif %}">{{ l.fora }}</td>
+          <td>{% if l.fora %}<span class="pill pill-warn">Id fora do bloco</span>{% elif l.n %}<span class="pill pill-good">Com dados</span>{% else %}<span class="pill pill-muted">Vazia</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

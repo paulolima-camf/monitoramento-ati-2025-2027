@@ -32,6 +32,7 @@ from django.db import transaction
 
 from ati_camf.blocos import faixa as faixa_do_bloco
 
+from .ids_bloco import atribuir_id_do_bloco
 from .seguranca import AGORA
 
 _COLUNAS_AUTO = ('dt_criacao', 'dt_atualizacao')
@@ -99,11 +100,6 @@ def validar_linhas(tabela, linhas, instituicoes):
     campos_fk_diretos = [f for f in model._meta.fields if f.is_relation]
     unique_together = model._meta.unique_together[0] if model._meta.unique_together else None
 
-    # Faixa de ids da ATI logada, quando ela é uma só. `None` para quem é da CAMF e enxerga
-    # várias — aí não há um bloco a exigir. Ver `ati_camf/blocos.py`.
-    inst_unica = instituicoes.first() if instituicoes.count() == 1 else None
-    limites_bloco = faixa_do_bloco(inst_unica) if inst_unica is not None else None
-
     erros = []
     instancias = []
     vistos_unique = {}
@@ -150,6 +146,15 @@ def validar_linhas(tabela, linhas, instituicoes):
         #
         # Não se exige sequência nem começo em determinado número: pular ids é livre, e é assim
         # que a ATI faz quando quer o id refletindo a própria numeração (meta 19 -> 2000019).
+        #
+        # O bloco é o do DONO da linha (pela cadeia de FKs), não o de quem está logado. Até
+        # 25/09/2026 era o do usuário, e a conta da CAMF — que enxerga as cinco instituições —
+        # não tinha bloco nenhum a exigir: aceitava `id=77` sem reclamar.
+        #
+        # Linha SEM `id` não é conferida aqui porque não precisa: `salvar_tudo` (via `portal/ids_bloco.py`) dá a ela
+        # o próximo id livre do bloco na hora de gravar.
+        dono = tabela.instituicao_de(instancia) if id_explicito is not None else None
+        limites_bloco = faixa_do_bloco(dono)
         if id_explicito is not None and limites_bloco is not None:
             inicio, fim = limites_bloco
             if not (inicio <= id_explicito <= fim):
@@ -163,7 +168,7 @@ def validar_linhas(tabela, linhas, instituicoes):
                     dica = 'Esse número está no bloco de outra assessoria.'
                 erros.append(ErroLinha(
                     n, 'id', None,
-                    f'id={id_explicito} está fora do bloco de {inst_unica.nome}, '
+                    f'id={id_explicito} está fora do bloco de {dono.nome}, '
                     f'que vai de {inicio} a {fim}. {dica}'))
                 continue
 
@@ -249,8 +254,12 @@ def validar_grade(tabela, linhas, instituicoes, origens=None):
     return instancias, {}
 
 
-def salvar_tudo(instancias):
+def salvar_tudo(instancias, tabela):
+    """Grava tudo numa transação. Linha sem `id` recebe aqui o próximo id livre do bloco da ATI
+    (`portal/ids_bloco.py`) — linha a linha, então duas linhas do mesmo envio saem em sequência.
+    `force_insert`: toda linha que chega aqui é nova (envio nunca sobrescreve)."""
     with transaction.atomic():
         for instancia in instancias:
-            instancia.save()
+            atribuir_id_do_bloco(tabela, instancia)
+            instancia.save(force_insert=True)
     return len(instancias)

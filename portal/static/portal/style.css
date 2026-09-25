@@ -625,3 +625,35 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
 @media (max-width: 980px) {
   .panel-grid-principal { grid-template-columns: 1fr; }
 }
+
+/* ---------------------------------------------------------------------------------------------
+   Preenchimento das ATIs (25/09/2026) — tela só da CAMF. Tokens de sempre; nada de sombra nova.
+   --------------------------------------------------------------------------------------------- */
+.preench-filtros { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: flex-end; padding: 16px 20px; margin-bottom: 22px; }
+.preench-form { display: flex; flex-wrap: wrap; gap: 14px 20px; align-items: flex-end; }
+.preench-campo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.preench-rotulo { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.preench-campo select { padding: 8px 10px; min-width: 220px; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); font: inherit; font-size: 13.5px; }
+.preench-seg { display: flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
+.preench-seg a { display: flex; flex-direction: column; padding: 7px 14px; border-right: 1px solid var(--line); color: var(--ink-soft); font-weight: 600; font-size: 13.5px; line-height: 1.2; text-decoration: none; background: var(--surface); }
+.preench-seg a:last-child { border-right: none; }
+.preench-seg a small { font-weight: 500; font-size: 11px; color: var(--muted); margin-top: 2px; }
+.preench-seg a:hover { background: var(--surface-2); }
+.preench-seg a.ativo { background: var(--accent-strong); color: var(--on-accent); }
+.preench-seg a.ativo small { color: var(--on-accent); opacity: .8; }
+.preench-grupo td { background: var(--paper); font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 8px 20px; }
+.preench-vazia td { color: var(--muted); }
+.preench-nota { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.preench-dica { font-size: 12.5px; color: var(--muted); }
+.preench-ruim { color: var(--bad); font-weight: 700; }
+.preench-trilha { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+.preench-cont { font-weight: 500; font-size: 11.5px; opacity: .8; margin-left: 3px; }
+.preench-busca { display: flex; gap: 8px; align-items: center; }
+.preench-busca input { padding: 7px 10px; width: 220px; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; }
+.preench-data { white-space: nowrap; color: var(--muted); font-size: 12.5px; }
+.preench-paginas { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 20px; border-top: 1px solid var(--line-soft); font-size: 12.5px; color: var(--muted); }
+.preench-paginas .btn-row-sm { align-items: center; }
+@media (max-width: 760px) {
+  .preench-campo, .preench-form { width: 100%; }
+  .preench-campo select, .preench-busca input { min-width: 0; width: 100%; }
+}

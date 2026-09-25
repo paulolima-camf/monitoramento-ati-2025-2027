@@ -4,6 +4,7 @@ from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
+from django.db import transaction
 from django.db.models import Sum
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -14,6 +15,7 @@ from ati_orc.models import atividade, meta, orcamento_atividade, orcamento_rubri
 from . import exemplos, seguranca
 from . import grade as grade_mod
 from .forms import form_class_para
+from .ids_bloco import atribuir_id_do_bloco
 from .importador import salvar_tudo, validar_e_preparar, validar_grade
 from .tabelas import TABELAS, get_tabela_ou_404, tabelas_do_grupo
 
@@ -297,7 +299,7 @@ def _salvar_grade(request, tabela, insts, linhas, origens):
     instancias, erros = validar_grade(tabela, linhas, insts, origens)
     if erros:
         return 0, erros
-    return salvar_tudo(instancias), {}
+    return salvar_tudo(instancias, tabela), {}
 
 
 @login_required(login_url='portal:login')
@@ -387,7 +389,16 @@ def crud_form_view(request, tabela_slug, pk=None):
     if request.method == 'POST':
         form = FormClass(request.POST, instance=instancia)
         if form.is_valid():
-            form.save()
+            # Linha nova sai com id do bloco da ATI (`portal/ids_bloco.py`). Em transação porque é
+            # dentro dela que o cálculo do próximo id livre trava a faixa contra envio simultâneo.
+            with transaction.atomic():
+                obj = form.save(commit=False)
+                if instancia is None:
+                    atribuir_id_do_bloco(tabela, obj)
+                    obj.save(force_insert=True)
+                else:
+                    obj.save()
+                form.save_m2m()
             messages.success(request, f'{tabela.nome} salvo com sucesso.')
             return redirect(tabela.rota_lista, tabela_slug=tabela_slug)
     else:
@@ -499,7 +510,7 @@ def upload_view(request, tabela_slug):
                         linha.setdefault('instituicao_id', inst_padrao)
                 instancias, erros = validar_e_preparar(tabela, linhas, insts)
                 if not erros:
-                    qtd = salvar_tudo(instancias)
+                    qtd = salvar_tudo(instancias, tabela)
                     messages.success(request, f'{qtd} registro(s) de {tabela.nome} importado(s) com sucesso.')
                     return redirect(tabela.rota_lista, tabela_slug=tabela_slug)
 
