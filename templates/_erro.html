@@ -1,55 +1,82 @@
-{% load static %}<!DOCTYPE html>
-{# Base das telas de erro (400/403/404/500).
+{% comment %}
+Base das telas de erro (400/403/404/500 e 403_csrf).
 
-   Não estende `portal/_base_app.html` de propósito: aquela base monta o menu lateral e depende
-   de contexto do usuário logado, e uma tela de erro precisa funcionar quando NADA funciona —
-   inclusive num 500, em que o banco pode estar fora. Aqui é HTML puro, com o CSS do portal
-   entrando só como enfeite: se ele não carregar, a página continua legível.
+Não estende `portal/_base_app.html` de propósito: aquela base monta o menu lateral e depende de
+contexto do usuário logado, e uma tela de erro precisa funcionar quando NADA funciona, inclusive
+num 500 em que o banco pode estar fora. Por isso também não carrega o `style.css`: todo o estilo
+está embutido abaixo, e a página não depende de arquivo estático.
 
-   Nenhum detalhe técnico aparece. Com DEBUG=False o Django já esconde o traceback, mas a página
-   padrão dele é um "Not Found" cru que não diz o que fazer nem a quem recorrer. #}
+Nenhum detalhe técnico aparece. Com DEBUG=False o Django já esconde o traceback, mas a página
+padrão dele é um "Not Found" cru que não diz o que fazer nem a quem recorrer.
+
+ATENÇÃO: comentário de template aqui é sempre {% comment %}. O {# #} do Django vale para UMA
+linha; em bloco ele não fecha e o texto aparece na tela. Foi exatamente isso que aconteceu nesta
+página em 28/09/2026, em produção.
+{% endcomment %}<!DOCTYPE html>
 <html lang="pt-br">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>{% block titulo %}Erro{% endblock %} — Monitoramento ATI</title>
-  <link rel="stylesheet" href="{% static 'portal/style.css' %}">
+  <title>{% block titulo %}Erro{% endblock %} · Monitoramento ATI</title>
   <style>
-    /* Tudo embutido: numa falha de servidor o arquivo estático pode não estar disponível. */
-    .erro-pagina{min-height:100vh;display:flex;align-items:center;justify-content:center;
-      padding:24px;background:#F5F3EE;color:#17231F;
-      font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-    .erro-caixa{background:#fff;border:1px solid #DDD9CE;border-radius:10px;max-width:560px;
-      width:100%;padding:36px 40px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
-    .erro-codigo{font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
-      color:#1F6F63;margin:0 0 10px}
-    .erro-caixa h1{font-size:23px;line-height:1.3;margin:0 0 14px;color:#123F38}
-    .erro-caixa p{margin:0 0 14px;line-height:1.6;color:#3C463F}
-    .erro-acoes{margin-top:26px;padding-top:20px;border-top:1px solid #E9E6DD;
-      display:flex;gap:12px;flex-wrap:wrap}
-    .erro-acoes a{display:inline-block;padding:9px 18px;border-radius:6px;text-decoration:none;
-      font-size:14px;font-weight:600}
-    .erro-btn{background:#1F6F63;color:#F5FBF9}
-    .erro-btn-sec{background:#EFEDE6;color:#123F38;border:1px solid #DDD9CE}
-    .erro-rodape{margin-top:22px;font-size:13px;color:#6B7570}
+    /* Mesmos tokens do portal (portal/static/style.css): escuro por padrão, cantos de 2px, sem
+       sombra difusa. Repetidos aqui porque a tela de erro não pode depender do arquivo. */
+    :root{
+      color-scheme:dark;
+      --ink:#E8EDEA;--ink-soft:#BFC9C3;--muted:#8B9891;
+      --paper:#0F1513;--surface:#171F1B;--surface-2:#1F2A24;--line:#2C3731;--line-soft:#232E28;
+      --accent:#5CC7B0;--accent-strong:#6FD6C0;--accent-soft:#17302B;--on-accent:#06120F;
+      --font-display:'Iowan Old Style','Palatino Linotype','Book Antiqua',Georgia,serif;
+      --font-body:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--font-body);
+      font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+    .erro-pagina{min-height:100vh;display:grid;place-items:center;padding:32px 16px}
+    .erro-caixa{width:100%;max-width:520px;display:flex;flex-direction:column;gap:22px}
+    .erro-marca{font-family:var(--font-display);font-weight:700;font-size:15px;letter-spacing:.16em;
+      color:var(--accent-strong)}
+    .erro-corpo{background:var(--surface);border:1px solid var(--line);border-radius:2px;
+      padding:28px 30px}
+    .erro-codigo{display:inline-block;font-size:11.5px;font-weight:700;letter-spacing:.08em;
+      text-transform:uppercase;color:var(--accent-strong);background:var(--accent-soft);
+      border-radius:2px;padding:3px 9px;margin:0 0 14px}
+    .erro-corpo h1{font-family:var(--font-display);font-weight:600;font-size:23px;line-height:1.3;
+      margin:0 0 12px;color:var(--ink);text-wrap:balance}
+    .erro-corpo p{margin:0 0 12px;color:var(--ink-soft);max-width:60ch}
+    .erro-corpo p:last-of-type{margin-bottom:0}
+    .erro-corpo strong{color:var(--ink)}
+    .erro-acoes{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px;padding-top:20px;
+      border-top:1px solid var(--line-soft)}
+    .erro-acoes a{display:inline-flex;align-items:center;padding:9px 16px;border-radius:2px;
+      text-decoration:none;font-size:14px;font-weight:600;border:1px solid transparent}
+    .erro-btn{background:var(--accent-strong);color:var(--on-accent)}
+    .erro-btn:hover{filter:brightness(1.08)}
+    .erro-btn-sec{background:transparent;color:var(--ink);border-color:var(--line)}
+    .erro-btn-sec:hover{background:var(--surface-2)}
+    .erro-acoes a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    .erro-rodape{font-size:12.5px;color:var(--muted);margin:0}
+    @media (max-width:480px){.erro-corpo{padding:22px 18px}.erro-corpo h1{font-size:20px}}
   </style>
 </head>
 <body>
-  <div class="erro-pagina">
+  <main class="erro-pagina">
     <div class="erro-caixa">
-      <p class="erro-codigo">{% block codigo %}Erro{% endblock %}</p>
-      <h1>{% block cabecalho %}Algo não saiu como esperado{% endblock %}</h1>
-      {% block explicacao %}{% endblock %}
-      <div class="erro-acoes">
-        <a class="erro-btn" href="/portal/">Ir para o portal</a>
-        <a class="erro-btn-sec" href="javascript:history.back()">Voltar</a>
+      <div class="erro-marca">CAMF</div>
+      <div class="erro-corpo">
+        <p class="erro-codigo">{% block codigo %}Erro{% endblock %}</p>
+        <h1>{% block cabecalho %}Algo não saiu como esperado{% endblock %}</h1>
+        {% block explicacao %}{% endblock %}
+        <div class="erro-acoes">
+          {% block acoes %}
+          <a class="erro-btn" href="/portal/">Ir para o portal</a>
+          <a class="erro-btn-sec" href="javascript:history.back()">Voltar</a>
+          {% endblock %}
+        </div>
       </div>
-      <p class="erro-rodape">
-        Monitoramento ATI · CAMF — ciclo 2025-2027.
-        Se o problema continuar, avise a coordenação de TI da CAMF.
-      </p>
+      <p class="erro-rodape">Monitoramento das ATIs · ciclo 2025–2027. Se o problema continuar, avise a coordenação de TI da CAMF.</p>
     </div>
-  </div>
+  </main>
 </body>
 </html>

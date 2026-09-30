@@ -1,0 +1,22 @@
+{% extends "_erro.html" %}
+{% comment %}
+Usado automaticamente pela view padrão `django.views.csrf.csrf_failure`: quando existe um
+template com este nome, ela o renderiza no lugar da página amarela "Proibido (403) · Verificação
+CSRF falhou". Não precisa de CSRF_FAILURE_VIEW em settings.
+
+O caso real (28/09/2026): a tela de login do portal estava aberta numa aba, a pessoa entrou no
+admin em outra, o login trocou o token, e o "Entrar" da primeira aba foi recusado.
+{% endcomment %}
+{% block titulo %}Página expirada{% endblock %}
+{% block codigo %}A página expirou{% endblock %}
+{% block cabecalho %}Esta tela ficou aberta por muito tempo{% endblock %}
+{% block explicacao %}
+  <p>Por segurança, cada formulário do sistema só vale enquanto a sua sessão estiver valendo. Ele
+     deixa de valer quando a tela fica aberta muito tempo, ou quando você entra ou sai do sistema
+     em outra aba.</p>
+  <p><strong>Nada foi gravado.</strong> Abra o portal de novo e repita o que estava fazendo. Se você
+     já estiver logado, ele leva direto para o painel.</p>
+{% endblock %}
+{% block acoes %}
+  <a class="erro-btn" href="/portal/">Abrir o portal de novo</a>
+{% endblock %}
