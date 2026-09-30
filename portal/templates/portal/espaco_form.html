@@ -1,0 +1,133 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Registrar espaço participativo{% endblock %}
+{% block titulo_pagina %}Registrar espaço participativo{% endblock %}
+{% block subtitulo_pagina %}{% if instituicao_atual %}{{ instituicao_atual.nome }}{% endif %}{% endblock %}
+
+{% block conteudo %}
+{% if erros %}
+<div class="erro-box">
+  <h4>{{ erros|length }} problema(s) — nada foi salvo:</h4>
+  <ul>{% for e in erros %}<li>{{ e }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<div class="panel">
+  <div class="panel-body pad">
+    <p class="field-hint" style="margin-bottom:16px">A forma principal é <a href="{% url 'portal:espaco_upload' %}">enviar a planilha</a>.
+      Este formulário lança um espaço por vez.</p>
+    <form method="post" novalidate>
+      {% csrf_token %}
+      <div class="form-grid">
+        <div class="field field-wide">
+          <label for="codigo_atividade">Atividade do plano</label>
+          <select id="codigo_atividade" name="codigo_atividade" required>
+            <option value="">— escolha a atividade —</option>
+            {% for a in atividades %}
+            <option value="{{ a.codigo }}" {% if dados.codigo_atividade == a.codigo %}selected{% endif %}>{{ a.codigo }} — {{ a.descricao|truncatechars:70 }} ({{ a.plano.nome }})</option>
+            {% endfor %}
+          </select>
+          <div class="field-hint">A região do espaço vem desta atividade.</div>
+        </div>
+
+        <div class="field">
+          <label for="categoria_atividade">Categoria</label>
+          <select id="categoria_atividade" name="categoria_atividade" required>
+            <option value="">— escolha —</option>
+            {% for c in categorias %}
+            <option value="{{ c.nome }}" {% if dados.categoria_atividade == c.nome %}selected{% endif %}>{{ c.nome }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="modalidade_atividade">Modalidade</label>
+          <select id="modalidade_atividade" name="modalidade_atividade">
+            {% for val, label in modalidades %}
+            <option value="{{ val }}" {% if dados.modalidade_atividade == val %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="inicio">Início (data e hora)</label>
+          <input type="datetime-local" id="inicio" name="inicio" value="{{ dados.inicio|default:'' }}" required>
+        </div>
+        <div class="field">
+          <label for="fim">Fim (data e hora)</label>
+          <input type="datetime-local" id="fim" name="fim" value="{{ dados.fim|default:'' }}" required>
+        </div>
+
+        <div class="field">
+          <label for="municipio">Município</label>
+          <input type="text" id="municipio" name="municipio" value="{{ dados.municipio|default:'' }}" maxlength="200">
+        </div>
+        <div class="field">
+          <label for="origem_demanda">Origem da demanda</label>
+          <select id="origem_demanda" name="origem_demanda">
+            <option value="">— escolha —</option>
+            {% for o in origens_sugeridas %}
+            <option value="{{ o }}" {% if dados.origem_demanda == o %}selected{% endif %}>{{ o }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="n_participantes">Nº de participantes</label>
+          <input type="number" id="n_participantes" name="n_participantes" min="0" value="{{ dados.n_participantes|default:'' }}">
+        </div>
+        <div class="field">
+          <label for="total_profissionais">Nº de profissionais da ATI</label>
+          <input type="number" id="total_profissionais" name="total_profissionais" min="0" value="{{ dados.total_profissionais|default:'' }}">
+        </div>
+
+        <div class="field field-wide">
+          <label for="pautas">Pauta</label>
+          <textarea id="pautas" name="pautas" required>{{ dados.pautas|default:'' }}</textarea>
+        </div>
+        <div class="field field-wide">
+          <label for="encaminhamentos">Encaminhamentos</label>
+          <textarea id="encaminhamentos" name="encaminhamentos">{{ dados.encaminhamentos|default:'' }}</textarea>
+          <div class="field-hint">O que ficou decidido na reunião (diferente das demandas).</div>
+        </div>
+        <div class="field field-wide">
+          <label for="demandas">Demandas levantadas</label>
+          <textarea id="demandas" name="demandas">{{ dados.demandas|default:'' }}</textarea>
+        </div>
+
+        <div class="field field-wide">
+          <label for="comunidade">Comunidades</label>
+          <textarea id="comunidade" name="comunidade">{{ dados.comunidade|default:'' }}</textarea>
+          <div class="field-hint">Uma por comunidade, com o nº de pessoas: <code>Nome: 12;Outra: 6</code>.
+            Os nomes precisam estar no catálogo da CAMF.</div>
+        </div>
+        <div class="field field-wide">
+          <label for="equipe_executora">Equipe (por função)</label>
+          <textarea id="equipe_executora" name="equipe_executora">{{ dados.equipe_executora|default:'' }}</textarea>
+          <div class="field-hint">Função e quantidade: <code>Facilitador: 2;Relatoria: 1</code>.
+            Sugestões: {{ funcoes_sugeridas|join:", " }}.</div>
+        </div>
+        <div class="field field-wide">
+          <label for="id_participantes">IDs de participantes</label>
+          <textarea id="id_participantes" name="id_participantes">{{ dados.id_participantes|default:'' }}</textarea>
+          <div class="field-hint">IDs únicos definidos pela sua ATI, separados por ponto-e-vírgula:
+            <code>15378;15359;14184</code>. Sem nome ou dado pessoal.</div>
+        </div>
+        <div class="field field-wide">
+          <label for="atividades_secundarias">Atividades secundárias (opcional)</label>
+          <input type="text" id="atividades_secundarias" name="atividades_secundarias" value="{{ dados.atividades_secundarias|default:'' }}">
+          <div class="field-hint">Outros códigos de atividade tratados no mesmo espaço, separados por
+            ponto-e-vírgula.</div>
+        </div>
+        <div class="field field-wide">
+          <label for="observacao">Observação</label>
+          <textarea id="observacao" name="observacao">{{ dados.observacao|default:'' }}</textarea>
+        </div>
+      </div>
+      <div class="form-actions">
+        <a class="btn btn-ghost" href="{% url 'portal:espaco' %}">Cancelar</a>
+        <button type="submit" class="btn btn-primary">Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

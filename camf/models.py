@@ -426,6 +426,22 @@ STATUS_REGISTRO_ENTREGA_CHOICES = [
     ('excluido_fonte', 'EXCLUIDO_FONTE'),
 ]
 
+# Frente B do finalístico (30/09/2026). Os dois eixos da "regra da Irla" (reflexões.csv): quais
+# campos do relatório mensal abrem depende de STATUS DA META × SITUAÇÃO EM RELAÇÃO AO PRAZO. A
+# visibilidade em si é da APLICAÇÃO (item 8 do plano), não do banco — aqui só guardamos os dois
+# eixos e os campos. `status` (acima) é outra coisa: é o estado de revisão da CAMF (pendente/
+# validado/incompleto), não o que a ATI reporta sobre a execução.
+SITUACAO_EXECUCAO_CHOICES = [
+    ('nao_iniciada', 'Não iniciada'),
+    ('em_andamento', 'Em andamento'),
+    ('concluida', 'Concluída'),
+]
+SITUACAO_PRAZO_CHOICES = [
+    ('dentro', 'Dentro do prazo'),
+    ('atencao', 'Atenção'),
+    ('atraso', 'Em atraso'),
+]
+
 class registro_entrega(models.Model):
     """Tabela central do monitoramento — uma linha por entrega registrada por uma ATI contra uma
     meta, num período avaliatório. Espelha as colunas reais das planilhas-fonte de cada região
@@ -456,6 +472,18 @@ class registro_entrega(models.Model):
     cpf = models.CharField(max_length=14, blank=True, null=True, verbose_name='CPF do responsável')
     status = models.CharField(max_length=20, choices=STATUS_REGISTRO_ENTREGA_CHOICES, default='pendente', db_default='pendente', verbose_name='Status')
     comentario = models.TextField(blank=True, null=True, verbose_name='Comentário')
+    # --- Frente B (30/09/2026): campos do relatório mensal por status × prazo (regra da Irla).
+    # Todos nuláveis: a matriz de visibilidade (reflexões.csv) decide quais são preenchidos em cada
+    # combinação — ver camf/monitoramento_regras.py. O banco não impõe a matriz (é da aplicação).
+    situacao_execucao = models.CharField(max_length=15, blank=True, null=True, choices=SITUACAO_EXECUCAO_CHOICES, verbose_name='Status da meta', db_comment='O que a ATI reporta sobre a execução (não iniciada/em andamento/concluída). Não confundir com `status`, que é o estado de revisão da CAMF.')
+    situacao_prazo = models.CharField(max_length=10, blank=True, null=True, choices=SITUACAO_PRAZO_CHOICES, verbose_name='Situação em relação ao prazo')
+    justificativa = models.TextField(blank=True, null=True, verbose_name='Justificativa', db_comment='Abre só em "Não iniciada + Atenção" (regra da Irla).')
+    metodologia = models.TextField(blank=True, null=True, verbose_name='Metodologia')
+    desafios = models.TextField(blank=True, null=True, verbose_name='Desafios e dificuldades')
+    estrategias = models.TextField(blank=True, null=True, verbose_name='Estratégias adotadas')
+    proximos_passos = models.TextField(blank=True, null=True, verbose_name='Próximos passos')
+    necessita_acomp_camf = models.BooleanField(default=0, db_default=0, verbose_name='Necessita acompanhamento da CAMF')
+    acomp_camf_descricao = models.TextField(blank=True, null=True, verbose_name='Acompanhamento CAMF (descrever)')
     dt_registro_sistema = models.DateTimeField(blank=True, null=True, verbose_name='Data de registro (origem)')
     dt_atualizacao_monitoramento = models.DateTimeField(blank=True, null=True, verbose_name='Data de atualização (monitoramento)')
     dt_criacao = models.DateTimeField(auto_now_add=True)
@@ -469,6 +497,99 @@ class registro_entrega(models.Model):
 
 # Nota (2026-08-07): revisão técnica (fila REVISOES + log append-only HISTORICO_REVISOES do
 # sistema do João) ainda não foi portada — é fluxo operacional (estado temporário + diff), não
-# schema de dado permanente. Fica pra próxima sessão, depois que `registro_entrega` estiver
-# populado com dado real e ficar claro como o fluxo de revisão deveria funcionar dentro do
-# Django admin. Ver monitoramento.md.
+# schema de dado permanente. Fica pra próxima sessão (Frente C), depois que `registro_entrega`
+# estiver populado com dado real. Ver monitoramento.md.
+
+# =============================================================================================
+# Frente B (30/09/2026) — apoio do relatório mensal: evidências e vínculos do registro de entrega.
+# São tabelas do MONITORAMENTO (camf.*), fora do contrato das ATIs. `atividade` já está importada
+# no topo; `espaco_participativo` mora em `ati_acomp`, que importa `camf` — então a FK vai por
+# STRING ('ati_acomp.espaco_participativo'), para não criar import circular.
+
+TIPO_EVIDENCIA_CHOICES = [
+    ('produto_principal', 'Produto principal'),
+    ('criterio', 'Critério de qualidade'),
+    ('relatorio', 'Relatório'),
+    ('outro', 'Outro'),
+]
+
+# Limites do upload (item 12/13 do plano): recusa arquivo grande ou de formato inesperado ANTES de
+# gravar. 25 MB cobre PDF/planilha de prestação de contas com folga; a lista de extensões é a que
+# a ATI de fato manda (documento, planilha, imagem escaneada).
+TAMANHO_MAX_EVIDENCIA = 25 * 1024 * 1024
+EXTENSOES_EVIDENCIA = {'pdf', 'jpg', 'jpeg', 'png', 'doc', 'docx', 'xls', 'xlsx',
+                       'csv', 'odt', 'ods', 'txt'}
+
+
+def validar_arquivo_evidencia(arquivo):
+    from django.core.exceptions import ValidationError
+    ext = arquivo.name.rsplit('.', 1)[-1].lower() if '.' in arquivo.name else ''
+    if ext not in EXTENSOES_EVIDENCIA:
+        raise ValidationError(f'Extensão .{ext} não aceita. Use PDF, imagem, Word, Excel ou CSV.')
+    if arquivo.size and arquivo.size > TAMANHO_MAX_EVIDENCIA:
+        raise ValidationError('Arquivo acima de 25 MB. Comprima ou divida antes de enviar.')
+
+
+def registro_entrega_evidencia_path(instance, filename):
+    """`atis/monitoramento/<origem>/<periodo>/<meta>-<tipo>-<hash>.<ext>`. Usa um hash aleatório em
+    vez do id da linha: o id ainda não existe quando o FileField grava o arquivo (é uma linha
+    nova), e o hash evita colisão sem depender do pk. O nome não é adivinhável — mas quem protege é
+    `portal/arquivos.py`, não o nome."""
+    import uuid
+    ext = filename.rsplit('.', 1)[-1].lower() if '.' in filename else 'bin'
+    r = instance.registro_entrega
+    origem = (r.origem or 'sem-origem').replace('/', '-')
+    periodo = (r.periodo_avaliatorio or 'sem-periodo').replace('/', '-')
+    return unidecode(f'atis/monitoramento/{origem}/{periodo}/'
+                     f'{r.meta_padrao_monitoramento_id}-{instance.tipo}-{uuid.uuid4().hex}.{ext}').lower()
+
+
+class registro_entrega_evidencia(models.Model):
+    """Uma evidência anexada a um registro de entrega, SEGMENTADA por tipo/critério (item 11 do
+    plano). Substitui o `link_url` do Drive (mantido como legado em `registro_entrega`). Quando
+    `tipo='criterio'`, `criterio_qualidade_meta` diz qual critério esta evidência atende."""
+    id = models.AutoField(primary_key=True)
+    registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
+    tipo = models.CharField(max_length=20, choices=TIPO_EVIDENCIA_CHOICES, default='produto_principal', db_default='produto_principal', verbose_name='Tipo de documento')
+    criterio_qualidade_meta = models.ForeignKey(criterio_qualidade_meta, models.PROTECT, blank=True, null=True, verbose_name='Critério de qualidade', db_comment='Só quando tipo=criterio: qual critério esta evidência atende.')
+    arquivo = models.FileField(upload_to=registro_entrega_evidencia_path, validators=[validar_arquivo_evidencia], verbose_name='Arquivo')
+    descricao = models.CharField(max_length=200, blank=True, null=True, verbose_name='Descrição')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.registro_entrega_id} - {self.get_tipo_display()}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Evidência', 'Monitoramento - Evidências'
+        ordering = ['registro_entrega', 'tipo']
+
+
+class registro_entrega_atividade(models.Model):
+    """Atividades do plano de trabalho vinculadas a uma entrega (item 10 do plano). M:N — uma
+    entrega de meta cobre uma ou mais atividades."""
+    id = models.AutoField(primary_key=True)
+    registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
+    atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.registro_entrega_id} - {self.atividade_id}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Entrega × Atividade', 'Monitoramento - Entregas × Atividades'
+        unique_together = (('registro_entrega', 'atividade'),)
+        ordering = ['registro_entrega', 'atividade']
+
+
+class registro_entrega_espaco(models.Model):
+    """Espaços participativos vinculados a uma entrega — os "IDs de agenda" que o João quer cruzar
+    (item 10 do plano). FK por string para não importar `ati_acomp` dentro de `camf`."""
+    id = models.AutoField(primary_key=True)
+    registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
+    espaco_participativo = models.ForeignKey('ati_acomp.espaco_participativo', models.PROTECT, verbose_name='Espaço participativo')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.registro_entrega_id} - {self.espaco_participativo_id}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Entrega × Espaço participativo', 'Monitoramento - Entregas × Espaços participativos'
+        unique_together = (('registro_entrega', 'espaco_participativo'),)
+        ordering = ['registro_entrega', 'espaco_participativo']

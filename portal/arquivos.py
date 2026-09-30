@@ -57,7 +57,18 @@ def _registro_dono(caminho):
 
     Devolve `(objeto, instituicao_id)` ou `None` se nada no banco apontar para o arquivo.
     """
-    from camf.models import evento, evento_documento, funcionario_evento_documento
+    from camf.models import (evento, evento_documento, funcionario_evento_documento,
+                             registro_entrega_evidencia)
+
+    def _inst_da_evidencia(ev):
+        """A instituição dona de uma evidência de relatório mensal: a ATI vigente na região do
+        registro (R3→NACAB, R4/R5→Guaicuy, etc.). É a mesma trava de região do resto do portal —
+        a ATI baixa a evidência dela; a CAMF baixa todas."""
+        from ati_camf.models import instituicao_regiao
+        vinc = (instituicao_regiao.objects
+                .filter(regiao_id=ev.registro_entrega.regiao_id, dt_fim__isnull=True)
+                .first())
+        return vinc.instituicao_id if vinc else None
 
     # (model, campos de arquivo, função que devolve a instituição dona — None = domínio da CAMF)
     #
@@ -68,6 +79,8 @@ def _registro_dono(caminho):
         (evento, ('arquivo_comprovante', 'arquivo_lista'), None),
         (evento_documento, ('arquivo_comprovante',), None),
         (funcionario_evento_documento, ('arquivo_comprovante',), None),
+        # Primeiro arquivo pertencente a uma ATI (não à CAMF): a evidência do relatório mensal.
+        (registro_entrega_evidencia, ('arquivo',), _inst_da_evidencia),
     ]
     for model, campos, resolver in donos:
         for campo in campos:

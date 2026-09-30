@@ -1,0 +1,62 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Espaços participativos{% endblock %}
+{% block titulo_pagina %}Espaços participativos{% endblock %}
+{% block subtitulo_pagina %}{% if instituicao_atual %}{{ instituicao_atual.nome }}{% endif %}{% endblock %}
+
+{% block conteudo %}
+<div class="page-head">
+  <div>
+    <h2>Espaços participativos</h2>
+    <p>Cada reunião de conselho, comissão, instância ou visita técnica. A forma mais rápida é
+      <strong>enviar a planilha</strong> com todos de uma vez; o registro manual serve para lançar
+      um espaço avulso. Cada espaço se vincula a uma atividade do seu plano de trabalho — é dela
+      que sai a região.</p>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <div>
+      <h3>Espaços registrados</h3>
+      <div class="nome-sql">ati_acomp_espaco_participativo</div>
+    </div>
+    {% if pode_registrar %}
+    <div class="btn-row">
+      <a class="btn btn-primary btn-sm" href="{% url 'portal:espaco_upload' %}">
+        <svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="M7.5 8.5 12 4l4.5 4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        Enviar planilha</a>
+      <a class="btn btn-ghost btn-sm" href="{% url 'portal:espaco_novo' %}">
+        <svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        Registrar um</a>
+    </div>
+    {% endif %}
+  </div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr><th>Início</th><th>Categoria</th><th>Atividade</th><th>Região</th><th>Participantes</th></tr>
+      </thead>
+      <tbody>
+        {% for e in espacos %}
+        <tr>
+          <td>{{ e.dt_inicio|date:"d/m/Y H:i" }}</td>
+          <td>{{ e.categoria_espaco_participativo.nome }}</td>
+          <td>{{ e.atividade.codigo }} — {{ e.atividade.descricao|truncatechars:60 }}</td>
+          <td>{{ e.regiao.codigo }}</td>
+          <td>{{ e.num_participantes }}</td>
+        </tr>
+        {% empty %}
+        <tr class="empty-row">
+          <td colspan="5">
+            <strong>Nenhum espaço participativo registrado ainda.</strong>
+            <span class="sub">{% if pode_registrar %}Comece por <em>Enviar planilha</em> se já tem
+              tudo em Excel, ou <em>Registrar um</em> para lançar um avulso.{% else %}O registro é
+              feito por conta de ATI.{% endif %}</span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

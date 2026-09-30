@@ -1,0 +1,55 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Enviar espaços participativos{% endblock %}
+{% block titulo_pagina %}Enviar espaços participativos{% endblock %}
+{% block subtitulo_pagina %}Planilha CSV ou Excel{% endblock %}
+
+{% block conteudo %}
+<div class="page-head">
+  <div>
+    <h2>Enviar espaços participativos</h2>
+    <p>Uma linha por espaço. Comunidade, equipe e participantes vêm agregados numa célula — o
+      sistema separa em linhas ao gravar. Se qualquer linha tiver erro, <strong>nada é gravado</strong>:
+      corrija e reenvie.</p>
+  </div>
+</div>
+
+{% if erros %}
+<div class="erro-box">
+  <h4>{{ erros|length }} problema(s) encontrado(s) — nada foi salvo:</h4>
+  <ul>{% for e in erros %}<li>{{ e }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<div class="panel">
+  <div class="panel-body pad">
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      <div class="dropzone-static">
+        <div class="ic"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17V5"/><path d="M6.5 10.5 12 5l5.5 5.5"/><path d="M4 18v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1"/></svg></div>
+        <strong>Escolha o arquivo .xlsx ou .csv</strong>
+        <p class="field-hint">Cabeçalho com os nomes de coluna abaixo. No CSV, separador vírgula ou
+          ponto-e-vírgula; no Excel, a primeira aba.</p>
+        <input type="file" name="arquivo" required class="campo-arquivo"
+               accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">Enviar planilha</button>
+      </div>
+    </form>
+
+    <div class="form-section-title">Colunas esperadas</div>
+    <p class="field-hint">O <code>codigo_atividade</code> é o código do plano de trabalho (ex.: MA04);
+      as comunidades e a equipe vão como <code>Nome: quantidade;Outro: quantidade</code>; os
+      participantes, por ID separado por ponto-e-vírgula.</p>
+    <pre class="code-box">{{ colunas|join:", " }}</pre>
+
+    <div class="form-section-title">Exemplo de planilha</div>
+    <p class="field-hint">Baixe e use como modelo — os valores são ilustrativos, troque pelos seus.</p>
+    <pre class="code-box">{{ exemplo_csv }}</pre>
+    <div class="btn-row-sm campo-arquivo">
+      <a class="btn btn-secondary btn-sm" href="{% url 'portal:espaco_exemplo' 'xlsx' %}"><svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7.5 11.5 12 16l4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg> Baixar exemplo em Excel</a>
+      <a class="btn btn-ghost btn-sm" href="{% url 'portal:espaco_exemplo' 'csv' %}"><svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7.5 11.5 12 16l4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg> Baixar exemplo em CSV</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

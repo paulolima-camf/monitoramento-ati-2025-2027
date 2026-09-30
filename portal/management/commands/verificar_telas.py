@@ -22,6 +22,7 @@ navegador mostra e a leitura do código não.
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand
+from django.template.loader import render_to_string
 from django.test import Client
 from django.urls import reverse
 
@@ -35,7 +36,15 @@ PROIBIDOS = ('{#', '{%', '{{')
 # Telas fixas, pelo NOME da rota — nunca por URL escrita à mão, que silenciosamente deixa de
 # existir quando a rota muda e o teste passa a não testar nada.
 TELAS_FIXAS = ['dashboard', 'atividades', 'conferencia', 'orcamento', 'acompanhamento', 'rh',
-               'enviar', 'alterar_senha']
+               'enviar', 'alterar_senha', 'espaco', 'relatorio']
+
+# Telas que só a conta de ATI (uma instituição) abre com 200 — a CAMF, que enxerga as cinco, é
+# redirecionada para a lista (registro por ATI). Ver portal/espaco.py e portal/relatorio.py.
+TELAS_SO_ATI = ['espaco_novo', 'espaco_upload', 'relatorio_novo']
+
+# Telas de erro, renderizadas pelo template (ver o fim de `handle`). `403_csrf` é a que o Django
+# usa sozinho quando a verificação de CSRF falha.
+ERROS = ['400.html', '403.html', '403_csrf.html', '404.html', '500.html']
 
 # E, por tabela, as três telas parametrizadas. `rota_lista` é propriedade da própria `Tabela`,
 # porque cada grupo tem a sua (orcamento_tabela / acompanhamento_tabela / rh_tabela).
@@ -71,6 +80,8 @@ class Command(BaseCommand):
             c.force_login(user)
 
             enderecos = [(nome, reverse(f'portal:{nome}')) for nome in TELAS_FIXAS]
+            if not user.is_staff:
+                enderecos += [(nome, reverse(f'portal:{nome}')) for nome in TELAS_SO_ATI]
             for slug, tabela in TABELAS.items():
                 enderecos.append((f'{slug} · lista',
                                   reverse(f'portal:{tabela.rota_lista}'.replace('portal:portal:', 'portal:'),
@@ -124,6 +135,27 @@ class Command(BaseCommand):
                     continue
 
                 self.stdout.write(f'  [ok   ] {rotulo}')
+
+        # Telas de erro. Ficaram de fora até 28/09/2026, e foi por esse buraco que o comentário
+        # multi-linha de `_erro.html` chegou à produção. Renderizadas direto pelo template, sem
+        # rota: com DEBUG=True o Django mostraria a página técnica dele, não a nossa.
+        self.stdout.write('\n=== telas de erro')
+        for nome in ERROS:
+            total += 1
+            try:
+                html = render_to_string(nome)
+            except Exception as e:  # noqa: BLE001
+                falhas.append(f'erro · {nome}: exceção {type(e).__name__}: {e}')
+                self.stdout.write(f'  [ERRO ] {nome:<28} {type(e).__name__}')
+                continue
+            achados = [p for p in PROIBIDOS if p in html]
+            if achados:
+                for p in achados:
+                    i = html.index(p)
+                    falhas.append(f'erro · {nome}: contém "{p}" -> {html[i:i + 110]!r}')
+                self.stdout.write(f'  [VAZOU] {nome:<28} {", ".join(achados)}')
+                continue
+            self.stdout.write(f'  [ok   ] {nome}')
 
         self.stdout.write('')
         self.stdout.write(f'{total} tela(s) renderizada(s)')

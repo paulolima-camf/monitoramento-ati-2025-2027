@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import preenchimento, views
+from . import espaco, preenchimento, relatorio, views
 
 app_name = 'portal'
 urlpatterns = [
@@ -10,6 +10,18 @@ urlpatterns = [
     path('dashboard/', views.dashboard_view, name='dashboard'),
     path('atividades/', views.atividades_view, name='atividades'),
     path('conferencia/', views.conferencia_view, name='conferencia'),
+
+    # Finalístico — espaço participativo (Frente A). Upload de planilha como forma principal,
+    # formulário manual como reserva. Ver portal/espaco.py.
+    path('espaco/', espaco.espaco_lista_view, name='espaco'),
+    path('espaco/novo/', espaco.espaco_novo_view, name='espaco_novo'),
+    path('espaco/enviar/', espaco.espaco_upload_view, name='espaco_upload'),
+    path('espaco/exemplo/<str:formato>/', espaco.espaco_exemplo_view, name='espaco_exemplo'),
+
+    # Relatório mensal (Frente B). Ver portal/relatorio.py.
+    path('relatorio/', relatorio.relatorio_lista_view, name='relatorio'),
+    path('relatorio/novo/', relatorio.relatorio_novo_view, name='relatorio_novo'),
+    path('relatorio/<int:pk>/', relatorio.relatorio_editar_view, name='relatorio_editar'),
 
     # Um grupo, uma URL, um template. As duas listagens são a mesma mecânica, mas assuntos
     # diferentes para a ATI — o que se PLANEJA (`ati_orc`) e o que se EXECUTA (`ati_acomp`).

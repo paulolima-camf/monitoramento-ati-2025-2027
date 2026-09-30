@@ -31,7 +31,8 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from ati_camf.models import regiao
-from camf.models import criterio_qualidade_meta, meta_padrao_monitoramento, meta_padrao_monitoramento_criterio
+from camf.models import (criterio_qualidade_meta, meta_padrao_monitoramento,
+                         meta_padrao_monitoramento_criterio, meta_regra_quantidade)
 
 CRITERIOS = [
     'Documentação Normativa',
@@ -70,6 +71,54 @@ TIPO_QUANTITATIVA = {
     '6': 'percentual', '7': 'numero', '10': 'percentual', '11': 'numero', '12': 'numero',
     '15': 'percentual', 'PI-2': 'percentual', 'PI-4': 'percentual', 'PI-5': 'numero',
 }
+
+# =============================================================================================
+# Faixas de nota por quantidade (Frente B, 30/09/2026) — transcrição de METAS_QUANTITATIVAS_
+# REVISAO_V2_ (REVISAO_V2_CATALOGO.gs). Cada faixa é (valor_min, valor_max, nota); `None` = banda
+# aberta (min None = "até valor_max"; max None = "a partir de valor_min", a melhor banda). A régua
+# varia por meta E por região, mesmo dentro do mesmo grupo — por isso a chave inclui a região.
+# Regiões: R3/R4/R5 = grupo PADRAO; R1/R2 = grupo R1R2 (ver monitoramento.md).
+_P80 = [(80, None, 10), (70, 79, 9), (60, 69, 8), (50, 59, 6), (40, 49, 4), (None, 39, 0)]
+_P50 = [(50, None, 10), (45, 49, 9), (40, 44, 8), (30, 39, 6), (25, 29, 4), (None, 24, 0)]
+_P100 = [(100, None, 10), (90, 99, 9), (80, 89, 8), (60, 79, 6), (40, 59, 4), (None, 39, 0)]
+_R3_2 = [(1000, None, 10), (900, 999, 9), (700, 899, 8), (500, 699, 6), (200, 499, 4), (None, 199, 0)]
+_R3_3 = [(100, None, 10), (90, 99, 9), (70, 89, 8), (50, 69, 6), (20, 49, 4), (None, 19, 0)]
+_R3_7 = [(270, None, 10), (250, 269, 9), (200, 249, 8), (135, 199, 6), (100, 134, 4), (None, 99, 0)]
+_R3_11 = [(50, None, 10), (40, 49, 9), (35, 39, 8), (25, 34, 6), (15, 24, 4), (None, 14, 0)]
+_M2_R4 = [(282, None, 10), (254, 281, 9), (197, 253, 8), (141, 196, 6), (56, 140, 4), (None, 55, 0)]
+_M2_R5 = [(1473, None, 10), (1326, 1472, 9), (1031, 1325, 8), (737, 1030, 6), (294, 736, 4), (None, 293, 0)]
+_M3_R4 = [(28, None, 10), (25, 27, 9), (20, 24, 8), (14, 19, 6), (3, 13, 4), (None, 2, 0)]
+_M3_R5 = [(147, None, 10), (132, 146, 9), (103, 131, 8), (74, 102, 6), (29, 73, 4), (None, 28, 0)]
+_M7_R4 = [(54, None, 10), (50, 53, 9), (40, 49, 8), (30, 39, 6), (23, 29, 4), (None, 22, 0)]
+_M7_R5 = [(144, None, 10), (133, 143, 9), (107, 132, 8), (73, 106, 6), (27, 72, 4), (None, 26, 0)]
+_M11_R4 = [(15, None, 10), (12, 14, 9), (11, 11, 8), (8, 10, 6), (5, 7, 4), (None, 4, 0)]
+_M11_R5 = [(73, None, 10), (65, 72, 9), (55, 64, 8), (45, 54, 6), (30, 44, 4), (None, 29, 0)]
+_M1_R1 = [(3211, None, 10), (2890, 3210, 9), (2569, 2889, 8), (1927, 2568, 6), (1284, 1926, 4), (None, 1283, 0)]
+_M1_R2 = [(4034, None, 10), (3631, 4033, 9), (3227, 3630, 8), (2420, 3226, 6), (1614, 2419, 4), (None, 1613, 0)]
+_M2_R1 = [(322, None, 10), (290, 321, 9), (258, 289, 8), (193, 257, 6), (129, 192, 4), (None, 128, 0)]
+_M2_R2 = [(403, None, 10), (363, 402, 9), (322, 362, 8), (242, 321, 6), (161, 241, 4), (None, 160, 0)]
+_M7_R1 = [(352, None, 10), (317, 351, 9), (282, 316, 8), (211, 281, 6), (141, 210, 4), (None, 140, 0)]
+_M7_R2 = [(380, None, 10), (342, 379, 9), (304, 341, 8), (228, 303, 6), (152, 227, 4), (None, 151, 0)]
+_M11_R1 = [(161, None, 10), (145, 160, 9), (129, 144, 8), (97, 128, 6), (64, 96, 4), (None, 63, 0)]
+_M11_R2 = [(201, None, 10), (181, 200, 9), (161, 180, 8), (121, 160, 6), (80, 120, 4), (None, 79, 0)]
+
+FAIXAS_QUANTIDADE = {
+    '2': {'R3': _R3_2, 'R4': _M2_R4, 'R5': _M2_R5, 'R1': _M2_R1, 'R2': _M2_R2},
+    '3': {'R3': _R3_3, 'R4': _M3_R4, 'R5': _M3_R5},
+    '5': {'R3': _P80, 'R4': _P80, 'R5': _P80},
+    '7': {'R3': _R3_7, 'R4': _M7_R4, 'R5': _M7_R5, 'R1': _M7_R1, 'R2': _M7_R2},
+    '10': {'R3': _P80, 'R4': _P80, 'R5': _P80, 'R1': _P80, 'R2': _P80},
+    '11': {'R3': _R3_11, 'R4': _M11_R4, 'R5': _M11_R5, 'R1': _M11_R1, 'R2': _M11_R2},
+    '12': {'R3': _R3_7, 'R4': _M7_R4, 'R5': _M7_R5, 'R1': _M7_R1, 'R2': _M7_R2},
+    'PI-2': {'R3': _P50, 'R4': _P50, 'R5': _P50, 'R1': _P50, 'R2': _P50},
+    'PI-4': {'R3': _P50, 'R4': _P50, 'R5': _P50, 'R1': _P50, 'R2': _P50},
+    'PI-5': {'R3': _R3_7, 'R4': _M7_R4, 'R5': _M7_R5, 'R1': _M7_R1, 'R2': _M7_R2},
+    '1': {'R1': _M1_R1, 'R2': _M1_R2},
+    '4': {'R1': _P80, 'R2': _P80},
+    '6': {'R1': _P100, 'R2': _P100},
+    '15': {'R1': _P50, 'R2': _P50},
+}
+_GRUPO_DA_REGIAO = {'R1': 'r1r2', 'R2': 'r1r2', 'R3': 'padrao', 'R4': 'padrao', 'R5': 'padrao'}
 
 # Fonte: META_DESCRICOES_REVISAO_V2_ (REVISAO_V2_CATALOGO.gs) — grupo PADRAO (R3/R4/R5).
 META_PADRAO = {
@@ -261,6 +310,31 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             f'{total} metas padrão de monitoramento cadastradas ({len(META_PADRAO)} PADRAO + {len(META_R1R2)} R1R2).'
         ))
-        self.stdout.write(self.style.WARNING(
-            'meta_regra_quantidade NÃO populada neste seed — ver docstring do arquivo e monitoramento.md.'
-        ))
+
+        # ---------------------------------------------------------------- faixas de quantidade
+        regioes = {r.codigo: r for r in regiao.objects.all()}
+        faixas = 0
+        sem_meta = []
+        for codigo_meta, por_regiao in FAIXAS_QUANTIDADE.items():
+            for cod_regiao, regras in por_regiao.items():
+                reg = regioes.get(cod_regiao)
+                meta_obj = meta_padrao_monitoramento.objects.filter(
+                    grupo_plano_trabalho=_GRUPO_DA_REGIAO[cod_regiao], codigo=codigo_meta).first()
+                if reg is None or meta_obj is None:
+                    sem_meta.append(f'{codigo_meta}/{cod_regiao}')
+                    continue
+                # delete+create por (meta, região) para o seed ser idempotente sem depender da
+                # chave única (NULL de banda aberta é "distinto" no MySQL e não barra duplicata).
+                meta_regra_quantidade.objects.filter(
+                    meta_padrao_monitoramento=meta_obj, regiao=reg).delete()
+                for vmin, vmax, nota in regras:
+                    meta_regra_quantidade.objects.create(
+                        meta_padrao_monitoramento=meta_obj, regiao=reg,
+                        valor_min=vmin, valor_max=vmax, nota=nota)
+                    faixas += 1
+
+        self.stdout.write(self.style.SUCCESS(f'{faixas} faixas de quantidade cadastradas.'))
+        if sem_meta:
+            self.stdout.write(self.style.WARNING(
+                f'{len(sem_meta)} combinações meta/região sem meta padrão correspondente '
+                f'(ignoradas): {sem_meta[:8]}'))
