@@ -21,6 +21,7 @@ from ati_camf.blocos import BLOCOS
 from ati_camf.models import instituicao_regiao, regiao
 from ati_orc.models import atividade
 from ati_acomp.models import espaco_participativo
+from camf import catalogo_datas as cat
 from camf import monitoramento_regras as regras
 from camf.models import (criterio_qualidade_meta, meta_padrao_monitoramento, registro_entrega,
                          registro_entrega_atividade, registro_entrega_espaco,
@@ -61,10 +62,65 @@ def _registros_da_conta(insts):
 
 @login_required(login_url='portal:login')
 def relatorio_lista_view(request):
+    """Relatório mensal: as metas do MÊS selecionado (padrão = mês corrente), separadas por Plano de
+    Trabalho (Anexo I.1 × Participação Informada), com quais já foram preenchidas. Filtro para ver
+    meses anteriores. Metas sem data fixa numa lista à parte. Calculado na hora — sem tabela nova."""
+    from datetime import date as _date
     insts = instituicoes_do_usuario(request.user)
-    registros = _registros_da_conta(insts)[:500]
+    regioes = list(regiao.objects.filter(instituicao_regiao__instituicao__in=insts)
+                   .distinct().order_by('codigo'))
+    grupo = regioes[0].grupo_plano_trabalho if regioes else 'padrao'
+
+    meses = cat.meses_disponiveis(grupo)
+    valores = [m['valor'] for m in meses]
+    hoje = _date.today()
+    sel = cat.parse_mes(request.GET.get('mes')) or (hoje.year, hoje.month)
+    mes_sel = cat.mes_valor(*sel)
+    if valores and mes_sel not in valores:      # mês fora do catálogo -> o mais recente
+        mes_sel = valores[0]
+        sel = cat.parse_mes(mes_sel)
+    ano, mes = sel
+
+    # Filtro de região (útil no Guaicuy, que tem R4 e R5). Vazio = todas as regiões da conta.
+    regiao_sel = request.GET.get('regiao') or ''
+    regioes_mostrar = regioes
+    if regiao_sel.isdigit():
+        regioes_mostrar = [r for r in regioes if r.id == int(regiao_sel)]
+
+    # registro existente por (regiao_id, meta_id) neste mês
+    feitos = {(r.regiao_id, r.meta_padrao_monitoramento_id): r
+              for r in _registros_da_conta(insts).filter(periodo_avaliatorio=mes_sel)}
+
+    def eh_pi(meta):
+        return meta.codigo.upper().startswith('PI')
+
+    ORDEM = ['Anexo I.1', 'Participação Informada']
+    planos = {k: [] for k in ORDEM}        # metas do mês, por plano
+    sem_planos = {k: [] for k in ORDEM}    # metas sem data fixa, por plano
+    total = feitas = 0
+    for reg in regioes_mostrar:
+        for meta, prazos in sorted(cat.metas_do_mes(ano, mes, reg).items(), key=lambda kv: kv[0].codigo):
+            registro = feitos.get((reg.id, meta.id))
+            planos['Participação Informada' if eh_pi(meta) else 'Anexo I.1'].append(
+                {'meta': meta, 'regiao': reg, 'entregas': prazos,
+                 'registro': registro, 'preenchida': registro is not None})
+            total += 1
+            feitas += 1 if registro else 0
+        for meta in cat.metas_sem_data(reg):
+            registro = feitos.get((reg.id, meta.id))
+            sem_planos['Participação Informada' if eh_pi(meta) else 'Anexo I.1'].append(
+                {'meta': meta, 'regiao': reg,
+                 'registro': registro, 'preenchida': registro is not None})
+
+    # Um bloco por plano, cada um com sua tabela do mês E o dropdown "sem data" logo abaixo.
+    blocos = [{'nome': nome, 'linhas': planos[nome], 'sem_data': sem_planos[nome]}
+              for nome in ORDEM if planos[nome] or sem_planos[nome]]
+
     return render(request, 'portal/relatorio_lista.html', _contexto(request, insts, {
-        'registros': registros,
+        'meses': meses, 'mes_valor': mes_sel, 'mes_display': cat.mes_display(ano, mes),
+        'regioes': regioes, 'regiao_sel': regiao_sel,
+        'blocos': blocos,
+        'total': total, 'feitas': feitas,
         'pode_registrar': _inst_unica(insts) is not None,
     }))
 
@@ -84,6 +140,15 @@ def relatorio_novo_view(request):
 
     regioes = _regioes_da_conta(inst)
     erros, dados = [], {}
+    if request.method == 'GET':
+        # Pré-preenchimento quando se chega pelo panorama (link com regiao/mes/meta).
+        g = request.GET
+        if (g.get('regiao') or '').isdigit():
+            dados['regiao'] = int(g['regiao'])
+        if (g.get('meta') or '').isdigit():
+            dados['meta_padrao_monitoramento'] = int(g['meta'])
+        if g.get('mes'):
+            dados['periodo_avaliatorio'] = g['mes']
     if request.method == 'POST':
         dados = request.POST
         reg = regioes.filter(id=dados.get('regiao')).first()
@@ -94,25 +159,49 @@ def relatorio_novo_view(request):
             erros.append('Escolha uma meta.')
         elif reg is not None and meta.grupo_plano_trabalho != reg.grupo_plano_trabalho:
             erros.append('A meta escolhida não é do grupo de plano de trabalho dessa região.')
-        if not dados.get('periodo_avaliatorio'):
-            erros.append('Informe o período avaliatório (ex.: 2026-09).')
+        mes = cat.parse_mes(dados.get('periodo_avaliatorio'))
+        if mes is None:
+            erros.append('Escolha o mês do relatório.')
 
         if not erros:
+            periodo = cat.mes_valor(*mes)
             with transaction.atomic():
                 r = registro_entrega(
                     id_externo=uuid.uuid4().hex, origem=f'{_sigla(inst)}-{reg.codigo}',
                     meta_padrao_monitoramento=meta, regiao=reg,
-                    periodo_avaliatorio=dados.get('periodo_avaliatorio')[:30],
+                    periodo_avaliatorio=periodo,
                 )
+                # Atrela à entrega do cronograma: se aquele mês tem UMA entrega dessa meta, grava o
+                # número e a data prevista. Se tem várias (raro), fica em aberto (ver Questões em aberto).
+                prazos = [p for p in cat.prazos_do_mes(mes[0], mes[1], reg.grupo_plano_trabalho)
+                          if p.meta_padrao_monitoramento_id == meta.id]
+                if len(prazos) == 1:
+                    r.n_entrega = prazos[0].n_entrega
+                    r.dt_prevista = prazos[0].data_prevista
                 _aplicar_campos(r, dados)
                 r.save()
                 _sincronizar_vinculos(r, inst, dados)
             messages.success(request, 'Relatório iniciado. Agora anexe as evidências e confira a nota.')
             return redirect('portal:relatorio_editar', pk=r.pk)
 
+    grupos = list({r.grupo_plano_trabalho for r in regioes})
+    grupo = grupos[0] if len(grupos) == 1 else 'padrao'
+    meses = cat.meses_disponiveis(grupo)
+    # {mes_valor: {meta_id: [{n, data}]}} — o JS filtra a lista de metas e mostra a entrega de referência.
+    catalogo_mes = {}
+    for m in meses:
+        ano_m, mes_m = cat.parse_mes(m['valor'])
+        por_meta = {}
+        for pr in cat.prazos_do_mes(ano_m, mes_m, grupo):
+            por_meta.setdefault(pr.meta_padrao_monitoramento_id, []).append(
+                {'n': pr.n_entrega, 'data': pr.data_prevista.isoformat() if pr.data_prevista else None})
+        catalogo_mes[m['valor']] = por_meta
+
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': False, 'erros': erros, 'dados': dados,
         'regioes': regioes,
+        'meses': meses,
+        'catalogo_mes': catalogo_mes,
         'metas_padrao': meta_padrao_monitoramento.objects.filter(
             grupo_plano_trabalho__in=[r.grupo_plano_trabalho for r in regioes]),
         'atividades': atividade.objects.filter(plano__instituicao=inst).select_related('plano'),
