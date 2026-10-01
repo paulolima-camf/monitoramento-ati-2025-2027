@@ -26,3 +26,7 @@ documentos-equipe/
 # O cache e os JSON intermediários são reproduzíveis — 75 arquivos de ruído no diff.
 graphify-out/cache/
 graphify-out/.graphify_*.json
+
+# Material de referência do finalístico (planilhas de trabalho do João Pedro). Mantido fora do
+# repositório por ora — dado de trabalho, não código.
+ref_finalistico/

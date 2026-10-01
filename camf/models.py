@@ -417,6 +417,29 @@ class meta_regra_quantidade(models.Model):
         unique_together = (('meta_padrao_monitoramento', 'regiao', 'valor_min', 'valor_max'),)
         ordering = ['meta_padrao_monitoramento', 'regiao', 'valor_min']
 
+class meta_prazo(models.Model):
+    """Catálogo de datas de entrega previstas por meta padrão — cada meta tem uma ou mais entregas,
+    numeradas (`n_entrega`), cada uma com sua data. É a origem do que o relatório mensal usa para
+    saber quais metas vencem em cada período (e assim filtrar/despoluir a lista de preenchimento).
+
+    A data fica no nível da META PADRÃO (não da região), porque no cronograma as datas são as mesmas
+    para todas as regiões de um grupo (`meta_padrao_monitoramento.grupo_plano_trabalho`): PADRAO
+    para R3/R4/R5, R1R2 para R1/R2. `data_prevista` nula = prazo relativo ("sob demanda", "10 dias
+    após o ciclo"): a entrega existe, mas sem data fixa — fica de fora do filtro por período.
+    Fonte: CATALOGO_DATAS_POR_GRUPO_ em MONITORAMENTO_CATALOGO_DATAS.gs (sistema do João)."""
+    id = models.AutoField(primary_key=True)
+    meta_padrao_monitoramento = models.ForeignKey(meta_padrao_monitoramento, models.PROTECT, verbose_name='Meta padrão')
+    n_entrega = models.IntegerField(verbose_name='Número da entrega')
+    data_prevista = models.DateField(blank=True, null=True, verbose_name='Data prevista', db_comment='Nula = prazo relativo (sem data fixa); a entrega existe mas não entra no filtro por período.')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.meta_padrao_monitoramento} - entrega {self.n_entrega} ({self.data_prevista or "sem data"})'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Prazo de entrega', 'Monitoramento - Prazos de entrega'
+        unique_together = (('meta_padrao_monitoramento', 'n_entrega'),)
+        ordering = ['meta_padrao_monitoramento', 'n_entrega']
+
 STATUS_REGISTRO_ENTREGA_CHOICES = [
     ('pendente', 'PENDENTE'),
     ('validado', 'VALIDADO'),
