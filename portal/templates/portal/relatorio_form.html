@@ -30,14 +30,23 @@
           <label for="meta_padrao_monitoramento">Meta</label>
           <select id="meta_padrao_monitoramento" name="meta_padrao_monitoramento" required>
             <option value="">— escolha —</option>
-            {% for m in metas_padrao %}<option value="{{ m.id }}" data-grupo="{{ m.grupo_plano_trabalho }}">{{ m.codigo }} — {{ m.descricao|truncatechars:70 }}</option>{% endfor %}
+            {% for m in metas_padrao %}<option value="{{ m.id }}" data-grupo="{{ m.grupo_plano_trabalho }}" {% if dados.meta_padrao_monitoramento == m.id %}selected{% endif %}>{{ m.codigo }} — {{ m.descricao|truncatechars:70 }}</option>{% endfor %}
           </select>
           <div class="field-hint">A meta precisa ser do grupo de plano de trabalho da região.</div>
+          <div class="field-hint" id="entrega-ref"></div>
         </div>
         {% endif %}
         <div class="field">
-          <label for="periodo_avaliatorio">Período avaliatório</label>
-          <input type="text" id="periodo_avaliatorio" name="periodo_avaliatorio" value="{{ dados.periodo_avaliatorio }}" placeholder="2026-09" required>
+          <label for="periodo_avaliatorio">Mês do relatório</label>
+          {% if editando %}
+          <input type="text" id="periodo_avaliatorio" name="periodo_avaliatorio" value="{{ dados.periodo_avaliatorio }}" required>
+          {% else %}
+          <select id="periodo_avaliatorio" name="periodo_avaliatorio" required>
+            <option value="">— escolha —</option>
+            {% for m in meses %}<option value="{{ m.valor }}" {% if dados.periodo_avaliatorio == m.valor %}selected{% endif %}>{{ m.display }}</option>{% endfor %}
+          </select>
+          <div class="field-hint">Escolha o mês — a lista de metas mostra só as relevantes a ele.</div>
+          {% endif %}
         </div>
         <div class="field">
           <label for="situacao_execucao">Status da meta</label>
@@ -231,4 +240,54 @@
     aplicar();
   })();
 </script>
+
+{% if not editando %}
+{{ catalogo_mes|json_script:"catalogo-mes" }}
+<script>
+  // Filtra a lista de metas pelo mês escolhido e mostra a entrega de referência do cronograma.
+  (function () {
+    var no = document.getElementById('catalogo-mes');
+    var selP = document.getElementById('periodo_avaliatorio');
+    var selM = document.getElementById('meta_padrao_monitoramento');
+    if (!no || !selP || !selM || selM.tagName !== 'SELECT') { return; }
+    var catalogo = JSON.parse(no.textContent);
+    var ref = document.getElementById('entrega-ref');
+    var todas = Array.from(selM.options).map(function (o) { return { value: o.value, text: o.text }; });
+
+    function fmt(e) {
+      var d = e.data ? e.data.split('-').reverse().join('/') : null;
+      return 'entrega nº ' + e.n + (d ? ' — prevista para ' + d : ' — sem data fixa');
+    }
+    function mostrarEntrega() {
+      var entregas = ((catalogo[selP.value] || {})[selM.value]) || [];
+      if (!ref) { return; }
+      if (!entregas.length) { ref.textContent = ''; return; }
+      ref.textContent = entregas.length === 1
+        ? 'Esta é a ' + fmt(entregas[0])
+        : 'Entregas no período: ' + entregas.map(fmt).join('; ');
+    }
+    function aplicarFiltro() {
+      var permitidos = Object.keys(catalogo[selP.value] || {});
+      var atual = selM.value;
+      selM.innerHTML = '';
+      var vazia = document.createElement('option'); vazia.value = ''; vazia.text = '— escolha —';
+      selM.appendChild(vazia);
+      todas.forEach(function (o) {
+        if (o.value === '') { return; }
+        if (!selP.value || permitidos.indexOf(o.value) >= 0) {
+          var opt = document.createElement('option'); opt.value = o.value; opt.text = o.text;
+          selM.appendChild(opt);
+        }
+      });
+      if (atual && Array.from(selM.options).some(function (o) { return o.value === atual; })) {
+        selM.value = atual;
+      }
+      mostrarEntrega();
+    }
+    selP.addEventListener('change', aplicarFiltro);
+    selM.addEventListener('change', mostrarEntrega);
+    aplicarFiltro();
+  })();
+</script>
+{% endif %}
 {% endblock %}

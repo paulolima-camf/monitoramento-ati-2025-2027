@@ -335,12 +335,22 @@ class MetaRegraQuantidadeInline(admin.TabularInline):
     extra = 0
     autocomplete_fields = ['regiao']
 
+class MetaPrazoInline(admin.TabularInline):
+    model = meta_prazo
+    extra = 0
+
 class MetaPadraoMonitoramentoAdmin(BaseAdmin):
     list_display = ('grupo_plano_trabalho', 'codigo', 'peso', 'indica_quantitativa', 'produto_principal')
     list_filter = [('grupo_plano_trabalho', DropdownFilter), ('indica_quantitativa', BooleanFieldListFilter)]
     search_fields = ['codigo', 'descricao', 'produto_principal']
-    inlines = [MetaPadraoMonitoramentoCriterioInline, MetaRegraQuantidadeInline]
+    inlines = [MetaPadraoMonitoramentoCriterioInline, MetaRegraQuantidadeInline, MetaPrazoInline]
 admin.site.register(meta_padrao_monitoramento, MetaPadraoMonitoramentoAdmin)
+
+class MetaPrazoAdmin(BaseAdmin):
+    list_display = ('meta_padrao_monitoramento', 'n_entrega', 'data_prevista')
+    list_filter = [('meta_padrao_monitoramento', RelatedDropdownFilter)]
+    autocomplete_fields = ['meta_padrao_monitoramento']
+admin.site.register(meta_prazo, MetaPrazoAdmin)
 
 class RegistroEntregaAdmin(BaseAdmin):
     list_display = ('origem', 'meta_padrao_monitoramento', 'regiao', 'periodo_avaliatorio', 'status', 'nota_item', 'nota_item_sem_pesquisa')

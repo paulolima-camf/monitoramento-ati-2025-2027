@@ -6,16 +6,30 @@
 {% block conteudo %}
 <div class="page-head">
   <div>
-    <h2>Relatório mensal</h2>
-    <p>Uma entrega por meta, em cada período avaliatório. Os campos que aparecem dependem do
-      <strong>status da meta</strong> e da <strong>situação em relação ao prazo</strong>. As
-      evidências vão para o banco, separadas por critério de qualidade.</p>
+    <h2>Relatório mensal — <strong>{{ mes_display }}</strong></h2>
+    <p>Só aparecem as metas relevantes a este mês (do catálogo de datas), separadas por plano de
+      trabalho. <strong>{{ feitas }} de {{ total }}</strong> preenchidas.</p>
   </div>
 </div>
 
 <div class="panel">
   <div class="panel-head">
-    <div><h3>Entregas registradas</h3><div class="nome-sql">camf_registro_entrega</div></div>
+    <div>
+      <form method="get" class="inline-form">
+        <label for="mes" class="field-inline-label">Mês:</label>
+        <select id="mes" name="mes" onchange="this.form.submit()">
+          {% for m in meses %}<option value="{{ m.valor }}" {% if m.valor == mes_valor %}selected{% endif %}>{{ m.display }}</option>{% endfor %}
+        </select>
+        {% if regioes|length > 1 %}
+        <label for="regiao" class="field-inline-label">Região:</label>
+        <select id="regiao" name="regiao" onchange="this.form.submit()">
+          <option value="">Todas</option>
+          {% for r in regioes %}<option value="{{ r.id }}" {% if regiao_sel == r.id|stringformat:'s' %}selected{% endif %}>{{ r.codigo }}</option>{% endfor %}
+        </select>
+        {% endif %}
+        <noscript><button type="submit" class="btn btn-ghost btn-sm">Ver</button></noscript>
+      </form>
+    </div>
     {% if pode_registrar %}
     <div class="btn-row">
       <a class="btn btn-primary btn-sm" href="{% url 'portal:relatorio_novo' %}">
@@ -24,30 +38,68 @@
     </div>
     {% endif %}
   </div>
+
+  {% for bloco in blocos %}
   <div class="table-wrap">
+    <h4 class="table-titulo">{{ bloco.nome }}</h4>
+    {% if bloco.linhas %}
     <table class="data">
       <thead>
-        <tr><th>Meta</th><th>Região</th><th>Período</th><th>Status</th><th>Prazo</th><th>Nota</th><th></th></tr>
+        <tr><th>Meta</th><th>Descrição</th><th>Região</th><th>Entrega prevista</th><th>Preenchida?</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
-        {% for r in registros %}
+        {% for l in bloco.linhas %}
         <tr>
-          <td>{{ r.meta_padrao_monitoramento.codigo }}</td>
-          <td>{{ r.regiao.codigo }}</td>
-          <td>{{ r.periodo_avaliatorio|default:"—" }}</td>
-          <td>{{ r.get_situacao_execucao_display|default:"—" }}</td>
-          <td>{{ r.get_situacao_prazo_display|default:"—" }}</td>
-          <td>{{ r.nota_item|default:"—" }}</td>
-          <td class="acoes"><a class="btn btn-ghost btn-sm" href="{% url 'portal:relatorio_editar' r.pk %}">Abrir</a></td>
-        </tr>
-        {% empty %}
-        <tr class="empty-row">
-          <td colspan="7"><strong>Nenhum relatório ainda.</strong>
-            <span class="sub">{% if pode_registrar %}Use <em>Novo relatório</em> para começar.{% else %}O preenchimento é por conta de ATI.{% endif %}</span></td>
+          <td>{{ l.meta.codigo }}</td>
+          <td class="col-desc">{{ l.meta.descricao }}</td>
+          <td>{{ l.regiao.codigo }}</td>
+          <td>
+            {% for e in l.entregas %}nº{{ e.n_entrega }}{% if e.data_prevista %} · {{ e.data_prevista|date:"d/m/Y" }}{% endif %}{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}
+          </td>
+          <td>{% if l.preenchida %}✓{% else %}—{% endif %}</td>
+          <td>{% if l.registro %}{{ l.registro.get_situacao_execucao_display|default:"—" }}{% else %}—{% endif %}</td>
+          <td class="acoes">
+            {% if l.registro %}<a class="btn btn-ghost btn-sm" href="{% url 'portal:relatorio_editar' l.registro.pk %}">Abrir</a>
+            {% elif pode_registrar %}<a class="btn btn-primary btn-sm" href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ mes_valor }}&meta={{ l.meta.id }}">Registrar</a>{% endif %}
+          </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
+    {% else %}
+    <p class="field-hint">Nenhuma meta com entrega prevista neste mês.</p>
+    {% endif %}
   </div>
+
+  {% if bloco.sem_data %}
+  <details class="sem-data">
+    <summary><strong>Sem data fixa — {{ bloco.nome }}</strong> ({{ bloco.sem_data|length }})</summary>
+    <p class="field-hint">⚠️ Metas de prazo relativo (ex.: "sob demanda", "10 dias após o ciclo").
+      O tratamento delas <strong>ainda precisa de alinhamento e conversa interna</strong> — por ora
+      ficam agrupadas aqui, fora do filtro por mês.</p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Meta</th><th>Descrição</th><th>Região</th><th>Preenchida?</th><th></th></tr></thead>
+        <tbody>
+          {% for l in bloco.sem_data %}
+          <tr>
+            <td>{{ l.meta.codigo }}</td>
+            <td class="col-desc">{{ l.meta.descricao }}</td>
+            <td>{{ l.regiao.codigo }}</td>
+            <td>{% if l.preenchida %}✓{% else %}—{% endif %}</td>
+            <td class="acoes">
+              {% if l.registro %}<a class="btn btn-ghost btn-sm" href="{% url 'portal:relatorio_editar' l.registro.pk %}">Abrir</a>
+              {% elif pode_registrar %}<a class="btn btn-ghost btn-sm" href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&meta={{ l.meta.id }}">Registrar</a>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {% endif %}
+  {% empty %}
+  <div class="table-wrap"><p class="field-hint">Nenhuma meta para este mês.</p></div>
+  {% endfor %}
 </div>
 {% endblock %}
