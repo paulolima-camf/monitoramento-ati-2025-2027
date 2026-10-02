@@ -312,6 +312,12 @@ def extrair_linhas_xlsx(conteudo, nome_aba=None):
         valores = [_normalizar_celula_xlsx(v) for v in bruta[:len(colunas)]]
         if all(v is None for v in valores):
             continue  # linha em branco no meio ou no fim da planilha — o Excel gera muitas
+        # O openpyxl OMITE células vazias no FIM da linha: uma linha cujas últimas colunas estão em
+        # branco vem mais curta que o cabeçalho, e sem este padding essas colunas sumiam do dict —
+        # o que fazia o "vazio obrigatório → 0" do importador não agir nelas (elas nem chegavam
+        # lá). Preenche o rabo que faltou com None para que TODA coluna do cabeçalho exista na linha.
+        if len(valores) < len(colunas):
+            valores += [None] * (len(colunas) - len(valores))
         extras = [v for v in bruta[len(colunas):] if _normalizar_celula_xlsx(v) is not None]
         if extras:
             return [], [f'Linha {numero} da planilha tem mais colunas preenchidas do que o '
