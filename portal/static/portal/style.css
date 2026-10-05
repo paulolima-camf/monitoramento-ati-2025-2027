@@ -166,6 +166,7 @@ a { color: inherit; }
 .col-desc { max-width: 380px; white-space: normal; line-height: 1.4; }
 .sem-data { margin: 14px 12px 0; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; background: var(--surface-2); }
 .sem-data summary { cursor: pointer; font-size: 13.5px; color: var(--ink); }
+.aval-titulo { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; border-top: 1px solid var(--line); padding-top: 12px; }
 .valor-fixo { padding: 9px 0; font-size: 14.5px; color: var(--ink); }
 .checkbox-lista { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; background: var(--paper); }
 .checkbox-lista .chk { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; font-weight: 400; color: var(--ink); margin: 0; }
@@ -274,6 +275,16 @@ table.data tbody tr:hover { background: var(--surface-2); }
 /* ---------- Formulário CRUD ---------- */
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; max-width: 720px; }
 .form-grid .field-wide { grid-column: 1 / -1; }
+/* Fileira de três (ID atividade · atividade principal · secundárias) ocupando a largura toda. */
+.form-grid .campo-trio { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px 20px; }
+@media (max-width: 720px) { .form-grid .campo-trio { grid-template-columns: 1fr; } }
+/* Multi-seleção em dropdown (atividades secundárias): uma caixa que abre uma lista de checkboxes. */
+.multi-dd { position: relative; }
+.multi-dd-botao { width: 100%; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); font-family: inherit; font-size: 14.5px; cursor: pointer; }
+.multi-dd-botao::after { content: '▾'; float: right; color: var(--muted); }
+.multi-dd-painel { position: absolute; z-index: 5; left: 0; right: 0; margin-top: 4px; max-height: 220px; overflow: auto; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 10px; box-shadow: 0 6px 18px rgba(0, 0, 0, .12); }
+.multi-dd-painel .chk { display: block; margin-bottom: 6px; font-size: 13.5px; }
+.multi-dd-painel .vazio { color: var(--muted); font-size: 13px; }
 .form-actions { display: flex; gap: 10px; margin-top: 22px; }
 
 /* ---------- Upload ---------- */

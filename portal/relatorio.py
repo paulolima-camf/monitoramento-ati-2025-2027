@@ -18,9 +18,10 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 
 from ati_camf.blocos import BLOCOS
-from ati_camf.models import instituicao_regiao, regiao
+from ati_camf.models import TIPO_PLANO_CHOICES, instituicao_regiao, plano, regiao
 from ati_orc.models import atividade
 from ati_acomp.models import espaco_participativo
+from camf import catalogo_atividades as cat_ativ
 from camf import catalogo_datas as cat
 from camf import monitoramento_regras as regras
 from camf.models import (criterio_qualidade_meta, meta_padrao_monitoramento, registro_entrega,
@@ -130,6 +131,43 @@ def _metas_por_grupo():
             'r1r2': meta_padrao_monitoramento.objects.filter(grupo_plano_trabalho='r1r2')}
 
 
+def _mapa_principais(regioes, metas_padrao):
+    """{meta_id: {regiao_id: {id, codigo, descricao}}} — a atividade principal de cada (meta, região),
+    derivada do orçamento, no formato que o JS do formulário consome para autopreencher o campo."""
+    mapa = {}
+    for (meta_id, reg_id), a in cat_ativ.principais_para(list(regioes), metas_padrao).items():
+        mapa.setdefault(meta_id, {})[reg_id] = {
+            'id': a.id, 'codigo': a.codigo, 'descricao': a.descricao}
+    return mapa
+
+
+def _secundarias_do_plano(plano_obj, excluir_codigo=None):
+    """Atividades FINALÍSTICAS do plano (classificação contém 'fim'), UMA por código (dedup) — as de
+    apoio/gestão ficam de fora. `excluir_codigo` tira a principal da lista. É sempre de UM plano só:
+    uma secundária nunca pode ser de outro plano (ponto a alinhar com o financeiro — ver memória)."""
+    vistas = {}
+    for a in (atividade.objects
+              .filter(plano=plano_obj, classificacao_atividade__nome__icontains='fim')
+              .order_by('codigo', 'id')):
+        if a.codigo and a.codigo != excluir_codigo:
+            vistas.setdefault(a.codigo, a)
+    return list(vistas.values())
+
+
+def _opcoes(atividades):
+    return [{'id': a.id, 'codigo': a.codigo, 'descricao': a.descricao} for a in atividades]
+
+
+def _secundarias_map(regioes, inst):
+    """{'regiao_id|tipo_plano': [atividade...]} — as secundárias possíveis por plano, para o JS do
+    'novo' montar o dropdown conforme região e meta. A principal é removida no JS (depende da meta)."""
+    mapa = {}
+    for reg in regioes:
+        for p in plano.objects.filter(instituicao=inst, regiao=reg):
+            mapa[f'{reg.id}|{p.tipo_plano}'] = _opcoes(_secundarias_do_plano(p))
+    return mapa
+
+
 @login_required(login_url='portal:login')
 def relatorio_novo_view(request):
     insts = instituicoes_do_usuario(request.user)
@@ -197,20 +235,32 @@ def relatorio_novo_view(request):
                 {'n': pr.n_entrega, 'data': pr.data_prevista.isoformat() if pr.data_prevista else None})
         catalogo_mes[m['valor']] = por_meta
 
+    metas_padrao = meta_padrao_monitoramento.objects.filter(
+        grupo_plano_trabalho__in=[r.grupo_plano_trabalho for r in regioes])
+    rotulo_tipo = dict(TIPO_PLANO_CHOICES)
+    tipos_presentes = (plano.objects.filter(instituicao=inst)
+                       .values_list('tipo_plano', flat=True).distinct())
+    tipos_plano = [{'value': t, 'label': rotulo_tipo.get(t, t)}
+                   for t in ('anexo_i1', 'participacao_informada') if t in tipos_presentes]
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': False, 'erros': erros, 'dados': dados,
         'regioes': regioes,
+        'tipos_plano': tipos_plano,
         'meses': meses,
         'catalogo_mes': catalogo_mes,
-        'metas_padrao': meta_padrao_monitoramento.objects.filter(
-            grupo_plano_trabalho__in=[r.grupo_plano_trabalho for r in regioes]),
-        'atividades': atividade.objects.filter(plano__instituicao=inst).select_related('plano'),
+        'metas_padrao': metas_padrao,
+        'metas_info': {m.id: {'codigo': m.codigo, 'descricao': m.descricao} for m in metas_padrao},
+        'atividades_principais': _mapa_principais(regioes, metas_padrao),
+        'secundarias_map': _secundarias_map(regioes, inst),
+        'principal_id': None,
         'espacos': espaco_participativo.objects.filter(atividade__plano__instituicao=inst)
                    .select_related('atividade')[:500],
         'sel_atividades': set(), 'sel_espacos': set(),
         'situacao_execucao_choices': _choices('situacao_execucao'),
         'situacao_prazo_choices': _choices('situacao_prazo'),
         'mapa_visibilidade': regras.mapa_visibilidade(),
+        'metas_quantitativas': list(meta_padrao_monitoramento.objects
+                                    .filter(indica_quantitativa=True).values_list('id', flat=True)),
     }))
 
 
@@ -252,22 +302,34 @@ def relatorio_editar_view(request, pk):
 
     notas = regras.calcular_notas(registro)
     criterios = registro.meta_padrao_monitoramento.criterios_qualidade.all()
+    principal = cat_ativ.atividade_principal(registro.meta_padrao_monitoramento, registro.regiao)
+    plano_meta = cat_ativ.plano_da_meta(registro.meta_padrao_monitoramento, registro.regiao)
+    secundarias = _secundarias_do_plano(
+        plano_meta, excluir_codigo=principal.codigo if principal else None) if plano_meta else []
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': True, 'registro': registro, 'erros': erros, 'dados': _dados_de(registro),
         'regioes': _regioes_da_conta(inst) if inst else regiao.objects.none(),
         'metas_padrao': meta_padrao_monitoramento.objects.filter(
             grupo_plano_trabalho=registro.regiao.grupo_plano_trabalho),
-        'atividades': (atividade.objects.filter(plano__instituicao=inst).select_related('plano')
-                       if inst else atividade.objects.none()),
         'espacos': (espaco_participativo.objects.filter(atividade__plano__instituicao=inst)
                     .select_related('atividade')[:500] if inst else espaco_participativo.objects.none()),
-        'sel_atividades': set(registro_entrega_atividade.objects
-                              .filter(registro_entrega=registro).values_list('atividade_id', flat=True)),
+        'atividade_principal_atual': ({'id': principal.id, 'codigo': principal.codigo,
+                                       'descricao': principal.descricao} if principal else None),
+        'principal_id': principal.id if principal else None,
+        # Só as secundárias (finalísticas, do mesmo plano) aparecem no dropdown; a principal tem
+        # campo próprio (travado). Pré-seleção por código, porque o id pode variar entre as linhas
+        # repetidas da mesma atividade no orçamento.
+        'secundarias_opcoes': _opcoes(secundarias),
+        'sel_codigos': set(registro_entrega_atividade.objects
+                           .filter(registro_entrega=registro, principal=False)
+                           .values_list('atividade__codigo', flat=True)),
         'sel_espacos': set(registro_entrega_espaco.objects
                            .filter(registro_entrega=registro).values_list('espaco_participativo_id', flat=True)),
         'situacao_execucao_choices': _choices('situacao_execucao'),
         'situacao_prazo_choices': _choices('situacao_prazo'),
         'mapa_visibilidade': regras.mapa_visibilidade(),
+        'metas_quantitativas': list(meta_padrao_monitoramento.objects
+                                    .filter(indica_quantitativa=True).values_list('id', flat=True)),
         'criterios': criterios,
         'evidencias': registro_entrega_evidencia.objects.filter(registro_entrega=registro),
         'notas': notas,
@@ -293,14 +355,30 @@ def _aplicar_campos(registro, dados):
 
 
 def _sincronizar_vinculos(registro, inst, dados):
-    """Reescreve os vínculos M:N a partir do que veio no POST, sempre limitado ao que é da ATI."""
+    """Reescreve os vínculos M:N a partir do que veio no POST, sempre limitado ao que é da ATI.
+
+    A atividade PRINCIPAL não vem do formulário (é campo travado): é derivada do orçamento pela
+    meta/região e gravada com `principal=True`. As do checkbox entram como secundárias
+    (`principal=False`), sem a principal."""
+    principal = cat_ativ.atividade_principal(registro.meta_padrao_monitoramento, registro.regiao)
+    principal_id = principal.id if principal else None
+
+    # Secundárias só podem ser do MESMO plano da meta — nunca de outro plano/região.
+    pl = cat_ativ.plano_da_meta(registro.meta_padrao_monitoramento, registro.regiao)
     ativ_ids = {int(x) for x in dados.getlist('atividades') if x.isdigit()}
-    validas = set(atividade.objects.filter(plano__instituicao=inst, id__in=ativ_ids)
-                  .values_list('id', flat=True))
+    ativ_ids.discard(principal_id)
+    secundarias = (set(atividade.objects.filter(plano=pl, id__in=ativ_ids).values_list('id', flat=True))
+                   if pl else set())
+
+    desejadas = set(secundarias) | ({principal_id} if principal_id else set())
     registro_entrega_atividade.objects.filter(registro_entrega=registro).exclude(
-        atividade_id__in=validas).delete()
-    for aid in validas:
-        registro_entrega_atividade.objects.get_or_create(registro_entrega=registro, atividade_id=aid)
+        atividade_id__in=desejadas).delete()
+    if principal_id:
+        registro_entrega_atividade.objects.update_or_create(
+            registro_entrega=registro, atividade_id=principal_id, defaults={'principal': True})
+    for aid in secundarias:
+        registro_entrega_atividade.objects.update_or_create(
+            registro_entrega=registro, atividade_id=aid, defaults={'principal': False})
 
     esp_ids = {int(x) for x in dados.getlist('espacos') if x.isdigit()}
     validos = set(espaco_participativo.objects.filter(

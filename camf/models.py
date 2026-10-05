@@ -588,10 +588,15 @@ class registro_entrega_evidencia(models.Model):
 
 class registro_entrega_atividade(models.Model):
     """Atividades do plano de trabalho vinculadas a uma entrega (item 10 do plano). M:N — uma
-    entrega de meta cobre uma ou mais atividades."""
+    entrega de meta cobre uma ou mais atividades.
+
+    `principal` marca a atividade principal da meta (uma por entrega), derivada do orçamento em
+    `camf/catalogo_atividades.py` e gravada ao salvar; as demais são secundárias, escolhidas no
+    formulário. O banco não impõe "uma principal por entrega" — é a aplicação que garante."""
     id = models.AutoField(primary_key=True)
     registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
     atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade')
+    principal = models.BooleanField(default=0, db_default=0, verbose_name='Atividade principal da meta')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):

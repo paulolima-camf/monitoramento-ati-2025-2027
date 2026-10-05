@@ -22,7 +22,11 @@ from decimal import Decimal, ROUND_HALF_UP
 def campos_visiveis(execucao, prazo):
     """Conjunto de blocos que abrem para (execucao, prazo). Blocos possíveis:
     justificativa, espaco, metodologia, desafios, estrategias, proximos_passos, acomp_camf,
-    data_entrega, criterios_qualidade, quantidade, documentacao.
+    data_entrega, criterios_qualidade, quantidade, documentacao, avaliacao.
+
+    `avaliacao` (prévia da nota + nota de prazo) e os campos de avaliação só abrem em "Concluída":
+    meta em andamento não é avaliada (regra do João, 01/10). `quantidade` abre em "Concluída" mas o
+    formulário ainda a esconde quando a meta não é quantitativa (JS, por `indica_quantitativa`).
 
     Fonte: reflexões.csv. Duas combinações não constam da planilha e foram inferidas de forma
     conservadora (abrem o mesmo que a variante "Atenção"/"Em atraso"): "Não iniciada + Em atraso"
@@ -37,7 +41,7 @@ def campos_visiveis(execucao, prazo):
         return v
     if execucao == 'concluida':
         v |= {'espaco', 'metodologia', 'desafios', 'estrategias',
-              'data_entrega', 'criterios_qualidade', 'quantidade', 'documentacao'}
+              'data_entrega', 'criterios_qualidade', 'quantidade', 'documentacao', 'avaliacao'}
         # "Dentro do prazo" fecha próximos passos e acompanhamento (reflexões.csv); qualquer outro
         # prazo (atraso/atenção) os abre.
         if prazo != 'dentro':
