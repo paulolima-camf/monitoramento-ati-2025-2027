@@ -163,28 +163,25 @@ Estão detalhadas em `system_design.md`, que fica em `Projetos/historico/monitor
 
 ## Documentação
 
-| Arquivo | Para quê |
-|---|---|
-**A documentação de projeto não fica neste repositório.** Em 03/09/2026 ela foi movida para
-fora, junto com o histórico de decisões, para que o repositório — e a VM — tenham só o código e o
-necessário para rodar. Ela continua existindo, no workspace do Paulo:
-
-```
-Projetos/historico/monitoramento-ati-2025-2027/
-```
+**A documentação de projeto fica neste repositório, sim — desde 07/10/2026.**
 
 | Arquivo | Para quê |
 |---|---|
-| `CLAUDE.md` | Contexto do projeto e estado |
-| `demandas.md` | Escopo, fases e o log de decisões |
-| `system_design.md` | Convenções técnicas e achados de modelagem |
-| `explicação/` | O que cada domínio significa no negócio |
-| `explicação/deploy-vm-nova.md` | O procedimento de deploy na VM do Google Cloud |
-| `explicação/auditoria-campos-redundantes.md` | Os 19 booleanos do schema revisados antes do deploy |
-| `reuniao/` | Transcrições e sínteses das reuniões |
+| [`documentacao.md`](documentacao.md) | **Comece aqui.** Como o sistema funciona: os apps, o bloco de ID por ATI, como o portal aceita dado, as duas frentes finalísticas novas, as regras de ouro de schema |
+| [`demandas.md`](demandas.md) | Log cronológico de decisões — escopo, fases, o que está decidido mas ainda não implementado, transcrição resumida das reuniões mais recentes |
+| `CLAUDE.md` | Resumo operacional para uma sessão de Claude Code que abre este repositório |
 
-O histórico dessas decisões **não se perdeu do Git**: os arquivos estiveram versionados até
-03/09/2026, então `git log --follow -- CLAUDE.md` continua mostrando tudo.
+> Entre 03/09 e 07/10/2026 esses arquivos ficaram fora do repositório, no workspace local do
+> Paulo, para que o repo (e a VM) carregassem só o código necessário para rodar. Voltaram para
+> dentro **de propósito**: quem implementa — o João e o Claude de cada um — precisa conseguir
+> `git pull` o estado mais atual sem depender do disco de ninguém. O detalhe mais fino por domínio
+> (`system_design.md`, `explicação/`, transcrições completas de reunião) continua só no workspace
+> local do Paulo, em `Projetos/historico/monitoramento-ati-2025-2027/` — se algo de lá passar a
+> ser necessário com frequência aqui, é sinal de trazer também.
+
+O histórico de decisões **não se perdeu do Git** mesmo no período em que ficou fora: os arquivos
+estiveram versionados até 03/09/2026, então `git log --follow -- CLAUDE.md` continua mostrando
+tudo.
 
 ---
 

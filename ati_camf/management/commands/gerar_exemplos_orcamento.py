@@ -122,6 +122,10 @@ AJUDA = {
     "dt_contratacao": "Data no formato AAAA-MM-DD.",
     "dt_demissao": "Só se a pessoa saiu. Em branco se está ativa.",
     "tipo_demissao_id": "Só se houve demissão. Ver a aba 'ids'.",
+    "saldo_anterior_13": "Saldo de 13º trazido do ciclo anterior. Se não houver, 0.00.",
+    "saldo_anterior_ferias": "Saldo de férias trazido do ciclo anterior. Se não houver, 0.00.",
+    "saldo_anterior_rescisao": "Saldo de rescisão trazido do ciclo anterior. Se não houver, 0.00.",
+    "saldo_anterior_total": "Soma dos três saldos anteriores. Se não houver, 0.00.",
     "funcionario_id": "O id do FUNCIONÁRIO — o número que você usou na planilha de funcionário.",
     "percentual": "Quanto do tempo da pessoa é deste plano. Ex.: 38.00 para 38%. "
                   "Os percentuais podem NÃO somar 100%: pode haver parte em plano fora do escopo.",

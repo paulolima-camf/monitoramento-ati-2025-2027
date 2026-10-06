@@ -104,9 +104,19 @@ vezes não apaga nada. Entregáveis vão para fora do repo, em `~/Documents/dump
   `ATI` (add/change/view, sem delete, só nas tabelas da ATI); (3) vincular à instituição em
   *Usuário ↔ Instituição* — é esse vínculo que define o que a pessoa enxerga.
 
-## Documentação de projeto (fora do repo)
+## Documentação de projeto
 
-Desde 03/09/2026 a documentação de projeto **não fica neste repositório** — foi movida para o
-workspace do Paulo em `Projetos/historico/monitoramento-ati-2025-2027/` (`CLAUDE.md` de contexto,
-`demandas.md`, `system_design.md`, `explicação/`, `reuniao/`). O histórico segue no Git:
-`git log --follow -- CLAUDE.md`.
+**Desde 07/10/2026 a documentação de projeto fica neste repositório, sim** — leia
+[`documentacao.md`](documentacao.md) (como o sistema funciona: apps, bloco de ID, portal, as
+frentes finalísticas, regras de ouro) e [`demandas.md`](demandas.md) (log cronológico de
+decisões — o que falta, o que já foi decidido mas não implementado). Comece pelo `documentacao.md`
+se for sua primeira vez aqui; vá direto ao `demandas.md`, seção **"▶️ RETOMAR AQUI"** mais recente,
+se já conhece o sistema e só quer saber o que está em aberto.
+
+> Entre 03/09/2026 e 07/10/2026 esses dois arquivos ficaram fora do repo, no workspace local do
+> Paulo (`Projetos/historico/monitoramento-ati-2025-2027/`), para o repo carregar só código — a
+> ideia era que a VM de produção não precisasse puxar nada além do necessário para rodar. Isso
+> voltou a trazer os dois para dentro **de propósito**, porque quem implementa (o João, e o Claude
+> de cada um) precisa conseguir `git pull` o estado mais recente sem depender do disco do Paulo. O
+> `system_design.md` e o detalhe por domínio (`explicação/`) continuam só no workspace local — se
+> algo de lá for cotidianamente necessário aqui, é sinal de trazer também.
