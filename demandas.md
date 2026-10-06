@@ -89,12 +89,20 @@ evitar problema na hora de imprimir relatório e manter a identidade simples que
 e branco + laranja de destaque, do jeito que já é todo o material institucional). Logo da CAMF existe
 em PNG/JPEG, mas não há mais nenhum outro material de identidade visual formal.
 
-⚠️ **Conflito a resolver com o João**: a seção de 10/09 deste mesmo arquivo registra que "o portal tem
-**tema escuro** e a barra lateral recolhe" como já entregue. Isso contradiz a diretriz acima. Quem vai
-trabalhar no visual é o **João** — ele precisa estar ciente dessa diretriz antes de redesenhar, e vale
-confirmar com ele se o tema escuro atual sai ou fica como opção secundária.
+⚠️ A seção de 10/09 deste mesmo arquivo registra que "o portal tem **tema escuro** e a barra lateral
+recolhe" como já entregue — contradiz a diretriz acima.
 
-**Status: decisão institucional registrada; implementação é do João, não entrou na fila do Paulo.**
+### ✅ RESOLVIDO em 07/10/2026 pelo Paulo
+
+**"A opção correta é laranja e branco, sem verde-petróleo."** Não é mais pendência de confirmação
+com o João — é mudança que ele já deve aplicar. Referência oficial: **<https://camf.org.br/>**,
+apontada pelo próprio Paulo como a página institucional que deve servir de base para a escolha das
+cores. Detalhe técnico completo (paleta encontrada no CSS do site, pontos de partida de hex,
+pendência de conferir o tom exato) está em [`system_design.md`](system_design.md), seção
+"RESOLVIDO (07/10/2026)".
+
+**Status: decisão fechada — laranja+branco substitui verde-petróleo e tema escuro em todo o
+sistema. Implementação é do João.**
 
 ### 6 · Script de "realizado" (acompanhamento) — resolvido, sem lacuna
 
