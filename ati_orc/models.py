@@ -8,7 +8,7 @@ class meta(models.Model):
     id = models.AutoField(primary_key=True)
     plano = models.ForeignKey(plano, models.PROTECT, verbose_name='Plano')
     codigo_local = models.CharField(max_length=10, verbose_name='Código (conforme numerado no plano da ATI)')
-    descricao = models.CharField(max_length=300, verbose_name='Descrição')
+    descricao = models.CharField(max_length=1000, verbose_name='Descrição')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
@@ -30,7 +30,10 @@ class atividade(models.Model):
     codigo = models.CharField(max_length=15, blank=True, null=True, verbose_name='Código')
     dt_inicio = models.DateField(verbose_name='Data início')
     dt_fim = models.DateField(verbose_name='Data fim')
-    descricao = models.CharField(max_length=300, verbose_name='Descrição', db_comment='unique=True global removido em 2026-08-12: era redundante com unique_together (plano, descricao) e impedia duas ATIs de terem atividades com o mesmo nome — "Gestão", "Comunicação" etc. são nomes que toda ATI usa. Bateu de verdade na importação da NACAB (MF00/MG00 se repetem entre os dois planos dela).')
+    # 700 (não 1000 como em meta.descricao): esta coluna entra na chave única (plano, descricao), e
+    # um índice sobre varchar(1000) em utf8mb4 estoura o limite de 3072 bytes do InnoDB. 700 cobre
+    # com folga o maior texto real visto (588) e ainda cabe no índice composto.
+    descricao = models.CharField(max_length=700, verbose_name='Descrição', db_comment='unique=True global removido em 2026-08-12: era redundante com unique_together (plano, descricao) e impedia duas ATIs de terem atividades com o mesmo nome — "Gestão", "Comunicação" etc. são nomes que toda ATI usa. Bateu de verdade na importação da NACAB (MF00/MG00 se repetem entre os dois planos dela).')
     descricao_metodologica = models.TextField(blank=True, null=True, verbose_name='Descrição metodológica')
     situacao_atividade = models.ForeignKey(situacao_atividade, models.PROTECT, verbose_name='Situação')
     classificacao_atividade = models.ForeignKey(classificacao_atividade, models.PROTECT, verbose_name='Classificação')
@@ -188,7 +191,8 @@ class funcionario(models.Model):
     id = models.AutoField(primary_key=True)
     instituicao = models.ForeignKey(instituicao, models.PROTECT, verbose_name='Instituição')
     identificador = models.CharField(max_length=15, verbose_name='Identificador')
-    dt_contratacao = models.DateField(verbose_name='Data de contratação')
+    dt_contratacao = models.DateField(blank=True, null=True, verbose_name='Data de contratação',
+                                      db_comment='Opcional desde 01/10/2026: algumas ATIs (NACAB) não têm a data de contratação de parte dos funcionários — decisão do Paulo.')
     dt_demissao = models.DateField(null=True, blank=True, verbose_name='Data de demissão')
     tipo_demissao = models.ForeignKey(tipo_demissao, models.PROTECT, blank=True, null=True, verbose_name='Tipo de demissão')
     saldo_anterior_13 = models.DecimalField(max_digits=12, decimal_places=2, default=0, db_default=0, verbose_name='Saldo anterior 13')

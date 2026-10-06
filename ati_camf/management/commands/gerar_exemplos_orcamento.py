@@ -122,6 +122,10 @@ AJUDA = {
     "dt_contratacao": "Data no formato AAAA-MM-DD.",
     "dt_demissao": "Só se a pessoa saiu. Em branco se está ativa.",
     "tipo_demissao_id": "Só se houve demissão. Ver a aba 'ids'.",
+    "saldo_anterior_13": "Saldo de 13º trazido do ciclo anterior. Se não houver, 0.00.",
+    "saldo_anterior_ferias": "Saldo de férias trazido do ciclo anterior. Se não houver, 0.00.",
+    "saldo_anterior_rescisao": "Saldo de rescisão trazido do ciclo anterior. Se não houver, 0.00.",
+    "saldo_anterior_total": "Soma dos três saldos anteriores. Se não houver, 0.00.",
     "funcionario_id": "O id do FUNCIONÁRIO — o número que você usou na planilha de funcionário.",
     "percentual": "Quanto do tempo da pessoa é deste plano. Ex.: 38.00 para 38%. "
                   "Os percentuais podem NÃO somar 100%: pode haver parte em plano fora do escopo.",
@@ -233,6 +237,40 @@ class Command(BaseCommand):
         self.stdout.write(f"\n  ATI: {inst.nome} (instituicao_id={inst.id}) · bloco {bloco} "
                           f"· primeiro id livre: {primeiro_id}")
 
+    # ------------------------------------------------------------------ dado real (meta/atividade)
+    def _linhas_reais(self, tabela, inst, colunas):
+        """Para `meta` e `atividade`: quando a ATI já tem plano aprovado e carregado, a planilha
+        sai com as linhas REAIS já cadastradas (id incluído), não com 2 linhas fictícias — pedido
+        do Paulo em 07/10/2026, porque a CAMF já monta essas duas tabelas a partir do plano de
+        trabalho antes de mandar (ver `demandas.md`, seção "3b"). `None` quando não há dado real
+        ainda — aí cai no exemplo fictício de sempre.
+
+        Os valores vêm diretamente do objeto (não reconstruídos), então plano/meta/região/situação
+        já são os reais — nada de inferir placeholder."""
+        if tabela.slug == "meta":
+            qs = tabela.model.objects.filter(plano__instituicao=inst).order_by("plano_id", "codigo_local")
+        elif tabela.slug == "atividade":
+            qs = tabela.model.objects.filter(plano__instituicao=inst).order_by("plano_id", "codigo")
+        else:
+            return None
+        if not qs.exists():
+            return None
+
+        linhas = []
+        for obj in qs:
+            linha = {}
+            for c in colunas:
+                valor = getattr(obj, c)
+                if valor is None:
+                    continue
+                if isinstance(valor, bool):
+                    valor = int(valor)
+                elif hasattr(valor, "isoformat"):
+                    valor = valor.isoformat()
+                linha[c] = valor
+            linhas.append(linha)
+        return linhas
+
     # ------------------------------------------------------------------ planilha
     def _planilha(self, arq, tabela, inst, planos, regioes, primeiro_id, bloco):
         colunas = ["id"] + [tabela.model._meta.get_field(c).attname for c in tabela.campos_form]
@@ -240,6 +278,9 @@ class Command(BaseCommand):
             colunas.append("instituicao_id")
         campos_por_attname = {getattr(f, "attname", None): f
                               for f in tabela.model._meta.get_fields()}
+
+        linhas_reais = self._linhas_reais(tabela, inst, colunas)
+        usa_dado_real = linhas_reais is not None
 
         wb = openpyxl.Workbook()
 
@@ -255,35 +296,41 @@ class Command(BaseCommand):
             ws.column_dimensions[get_column_letter(i)].width = max(14, min(len(c) + 6, 34))
         ws.freeze_panes = "A2"
 
-        exemplos = EXEMPLOS.get(tabela.slug, [{}])
+        exemplos = linhas_reais if usa_dado_real else EXEMPLOS.get(tabela.slug, [{}])
         for linha, dados in enumerate(exemplos, start=2):
             base = dict(dados)
-            base["id"] = primeiro_id + (linha - 2)
-            if "plano_id" in colunas:
-                # `rateio_planejado` é único por (funcionario, plano): as duas linhas de exemplo
-                # precisam de planos diferentes, senão o próprio exemplo colide.
-                if tabela.slug == "rateio_planejado" and len(planos) > 1:
-                    base.setdefault("plano_id", planos[linha - 2].id)
-                else:
-                    base.setdefault("plano_id", planos[0].id)
-            if "instituicao_id" in colunas:
-                base.setdefault("instituicao_id", inst.id)
-            if "regiao_id" in colunas and regioes:
-                # A região vem do PLANO usado NESTA linha, não de `regioes[0]`. Com um plano por
-                # região (Guaicuy desde 15/09/2026), pegar a primeira região da ATI produziria
-                # uma linha de exemplo que o próprio sistema recusa — `atividade.clean()` exige
-                # que a região bata com a do plano.
-                plano_da_linha = next((p for p in planos if p.id == base.get("plano_id")), None)
-                if plano_da_linha is not None and plano_da_linha.regiao_id:
-                    base.setdefault("regiao_id", plano_da_linha.regiao_id)
-                else:
-                    base.setdefault("regiao_id", regioes[0].id)
-            if "meta_id" in colunas:
-                base.setdefault("meta_id", primeiro_id)
-            if "atividade_id" in colunas:
-                base.setdefault("atividade_id", primeiro_id)
-            if "funcionario_id" in colunas:
-                base.setdefault("funcionario_id", primeiro_id)
+            if usa_dado_real:
+                # O dicionário já veio do objeto real — id, plano_id, meta_id, região etc. já são
+                # os verdadeiros. Nada de placeholder a inferir; só falta o preenchimento de
+                # campo obrigatório que porventura esteja vazio, feito pelo laço logo abaixo.
+                pass
+            else:
+                base["id"] = primeiro_id + (linha - 2)
+                if "plano_id" in colunas:
+                    # `rateio_planejado` é único por (funcionario, plano): as duas linhas de
+                    # exemplo precisam de planos diferentes, senão o próprio exemplo colide.
+                    if tabela.slug == "rateio_planejado" and len(planos) > 1:
+                        base.setdefault("plano_id", planos[linha - 2].id)
+                    else:
+                        base.setdefault("plano_id", planos[0].id)
+                if "instituicao_id" in colunas:
+                    base.setdefault("instituicao_id", inst.id)
+                if "regiao_id" in colunas and regioes:
+                    # A região vem do PLANO usado NESTA linha, não de `regioes[0]`. Com um plano
+                    # por região (Guaicuy desde 15/09/2026), pegar a primeira região da ATI
+                    # produziria uma linha de exemplo que o próprio sistema recusa —
+                    # `atividade.clean()` exige que a região bata com a do plano.
+                    plano_da_linha = next((p for p in planos if p.id == base.get("plano_id")), None)
+                    if plano_da_linha is not None and plano_da_linha.regiao_id:
+                        base.setdefault("regiao_id", plano_da_linha.regiao_id)
+                    else:
+                        base.setdefault("regiao_id", regioes[0].id)
+                if "meta_id" in colunas:
+                    base.setdefault("meta_id", primeiro_id)
+                if "atividade_id" in colunas:
+                    base.setdefault("atividade_id", primeiro_id)
+                if "funcionario_id" in colunas:
+                    base.setdefault("funcionario_id", primeiro_id)
             # `funcionario_custo` tem ~30 campos de folha obrigatórios que não aceitam vazio.
             # Preencher cada um à mão no exemplo seria ruído; o que a ATI precisa ver é que eles
             # NÃO podem ficar em branco. Numérico obrigatório sem valor no exemplo entra como 0.
@@ -308,11 +355,21 @@ class Command(BaseCommand):
 
         # ---------------- aba 2: como preencher
         ws2 = wb.create_sheet("como preencher")
-        aviso = ws2.cell(row=1, column=1,
-                         value=f"As duas linhas da aba 'dados' são EXEMPLO — apague e escreva os "
-                               f"seus dados. Os ids começam em {primeiro_id} e nunca repetem. "
-                               f"Não escreva nada fora da tabela: qualquer texto solto na aba "
-                               f"'dados' é lido como se fosse uma linha.")
+        if usa_dado_real:
+            texto_aviso = (
+                f"As {len(exemplos)} linhas da aba 'dados' são o que JÁ ESTÁ CADASTRADO no "
+                f"sistema para a sua instituição — a CAMF montou a partir do seu plano de "
+                f"trabalho aprovado. Confira se bate com o que você tem; não é para apagar. "
+                f"Use esses mesmos ids ({tabela.slug}_id) nas demais planilhas deste pacote. "
+                f"Não escreva nada fora da tabela: qualquer texto solto na aba 'dados' é lido "
+                f"como se fosse uma linha.")
+        else:
+            texto_aviso = (
+                f"As duas linhas da aba 'dados' são EXEMPLO — apague e escreva os "
+                f"seus dados. Os ids começam em {primeiro_id} e nunca repetem. "
+                f"Não escreva nada fora da tabela: qualquer texto solto na aba "
+                f"'dados' é lido como se fosse uma linha.")
+        aviso = ws2.cell(row=1, column=1, value=texto_aviso)
         aviso.font = Font(bold=True, color="B3261E", size=11)
         aviso.alignment = Alignment(wrap_text=True, vertical="top")
         ws2.merge_cells(start_row=1, start_column=1, end_row=2, end_column=3)

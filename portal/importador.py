@@ -26,9 +26,10 @@ Duas saídas para o mesmo motor de validação:
 """
 
 from collections import namedtuple
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import models as djm, transaction
 
 from ati_camf.blocos import faixa as faixa_do_bloco
 
@@ -75,6 +76,21 @@ def _montar_instancia(model, linha, mapa_campos):
             except (TypeError, ValueError):
                 raise ValueError(f'"id" inválido: {valor!r}')
             kwargs['id'] = id_explicito
+            continue
+        # Valores decimais (dinheiro, horas, percentuais): a ATI manda com casas infinitas (lixo
+        # de fórmula do Excel) e células em branco. Desde 01/10/2026 (decisão do Paulo) o
+        # importador arredonda para as casas do campo e trata vazio de campo OBRIGATÓRIO como 0 —
+        # em vez de recusar. Campo opcional vazio segue NULL.
+        if isinstance(campo, djm.DecimalField):
+            vazio = valor is None or (isinstance(valor, str) and valor.strip() == '')
+            if vazio:
+                kwargs[campo.attname] = None if campo.null else Decimal('0')
+                continue
+            try:
+                casas = Decimal(1).scaleb(-campo.decimal_places)   # 0.01 para 2 casas decimais
+                kwargs[campo.attname] = Decimal(str(valor)).quantize(casas, rounding=ROUND_HALF_UP)
+            except (InvalidOperation, ValueError):
+                raise ValueError(f'coluna "{coluna_bruta}": valor numérico inválido: {valor!r}')
             continue
         if valor is None:
             kwargs[campo.attname] = None

@@ -61,16 +61,19 @@ class fornecedor(models.Model):
     #   2. Nunca se faz conta com CNPJ ou CPF. É identificador, não quantidade.
     # Veio como BigIntegerField do schema antigo (ver ..\monitoramento-ati\ati_acomp\models.py) —
     # corrigido em 19/08/2026.
-    cnpj = models.CharField(max_length=14, verbose_name='CNPJ ou CPF (sem pontuação)',
+    # Opcional desde 01/10/2026: fornecedor ESTRANGEIRO não tem CNPJ/CPF brasileiro (pedido da
+    # NACAB). Quem tiver um id fiscal de até 14 caracteres preenche; quem não tiver, deixa vazio.
+    # Com NULL, a chave única (instituicao, cnpj) não deduplica estrangeiros sem id — aceitável.
+    cnpj = models.CharField(max_length=14, blank=True, null=True, verbose_name='CNPJ ou CPF (sem pontuação)',
                             help_text='14 caracteres para CNPJ (aceita letras desde 2026) ou 11 '
-                                      'para CPF. Sem ponto, barra ou hífen.')
+                                      'para CPF. Sem ponto, barra ou hífen. Vazio para fornecedor estrangeiro.')
     nome = models.CharField(max_length=100)
     endereco = models.CharField(max_length=200, blank=True, null=True, verbose_name='Endereço completo')
     cidade = models.CharField(max_length=100, verbose_name='Cidade')
     sigla_estado = models.CharField(max_length=2, choices=estados, verbose_name='Estado')
     # Também texto: como número, CEP com zero à esquerda perde o zero — 01310-100 viraria 1310100.
-    cep = models.CharField(max_length=8, verbose_name='CEP (sem hífen)',
-                           help_text='8 dígitos, com o zero à esquerda quando houver.')
+    cep = models.CharField(max_length=8, blank=True, null=True, verbose_name='CEP (sem hífen)',
+                           help_text='8 dígitos, com o zero à esquerda quando houver. Vazio para fornecedor estrangeiro.')
     observacao = models.TextField(blank=True, null=True, verbose_name='Obervação')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)

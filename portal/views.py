@@ -20,6 +20,11 @@ from .importador import salvar_tudo, validar_e_preparar, validar_grade
 from .tabelas import TABELAS, get_tabela_ou_404, tabelas_do_grupo
 
 CENTAVO = Decimal('0.01')
+# Tolerância da Conferência (01/10/2026): com o arredondamento por célula do importador, os dois
+# eixos do orçamento (rubrica × atividade) somam milhares de valores já arredondados e derivam
+# alguns centavos entre si. R$1,00 absorve esse ruído e ainda acusa divergência real (que é de
+# milhares). Antes era R$0,01, e marcava "não bate" por causa do arredondamento.
+TOLERANCIA_CONFERENCIA = Decimal('1.00')
 PAGINA_DO_GRUPO = {'orc': 'orcamento', 'acomp': 'acompanhamento', 'rh': 'rh'}
 
 
@@ -196,8 +201,8 @@ def conferencia_view(request):
             'num_atividades_cad': atividade.objects.filter(plano=p).count(),
             'dif_contratado': total_rub - contratado,
             'dif_eixos': total_rub - total_ativ,
-            'bate_contratado': abs(total_rub - contratado) < CENTAVO,
-            'bate_eixos': abs(total_rub - total_ativ) < CENTAVO,
+            'bate_contratado': abs(total_rub - contratado) < TOLERANCIA_CONFERENCIA,
+            'bate_eixos': abs(total_rub - total_ativ) < TOLERANCIA_CONFERENCIA,
         })
         for origem, qs in (('rubrica', rub_qs), ('atividade', ativ_qs)):
             for reg in qs.values('ano', 'mes').annotate(total=Sum('valor')).order_by('ano', 'mes'):
@@ -212,7 +217,7 @@ def conferencia_view(request):
     for chave in sorted(meses_map):
         registro = meses_map[chave]
         registro['dif'] = registro['rubrica'] - registro['atividade']
-        registro['bate'] = abs(registro['dif']) < CENTAVO
+        registro['bate'] = abs(registro['dif']) < TOLERANCIA_CONFERENCIA
         linhas_mes.append(registro)
 
     # Largura da barra de proporção, relativa ao maior mês. Serve para enxergar a distribuição
