@@ -11,32 +11,42 @@
 
 ---
 
-## ⚠️ Há um conflito entre duas decisões — leia isto antes de desenhar qualquer coisa
+## ✅ RESOLVIDO (07/10/2026): laranja e branco, sem verde-petróleo, sem tema escuro
 
-Este repositório tem **dois planos visuais diferentes**, de datas diferentes, que se contradizem.
-Ninguém decidiu ainda qual vale — é a primeira coisa a resolver com o Poeri antes de codificar.
+Havia um conflito registrado aqui entre o plano de 10/09/2026 (tema escuro por padrão,
+verde-petróleo como cor da marca, "sem logo em arquivo") e a fala do Poeri em 06/10 (fundo branco
+sempre, laranja só como destaque). **O Paulo decidiu por escrito em 07/10: a opção correta é
+laranja e branco, sem verde-petróleo** — e pediu para o João já aplicar essa mudança, não é mais
+pendência de confirmação.
 
-| | **Decisão de 10/09/2026** (já parcialmente implementada) | **Decisão de 06/10/2026** (Poeri, mais recente) |
-|---|---|---|
-| **Tema** | **Escuro por padrão**, com claro como alternativa (`prefers-color-scheme`) | **Nunca escuro/"negativo"** — fundo branco sempre |
-| **Cor da marca** | **Verde-petróleo** ("é a cor da CAMF no sistema") | **Laranja**, só como destaque (botão, item selecionado, ícone) — é a cor que está no logo e em todo material institucional já impresso |
-| **Logo** | "Não há logo em arquivo" — a marca era só o texto "CAMF" | **Existe**, em PNG — está em [`identidade_visual/logo_camf.png`](identidade_visual/logo_camf.png) |
-| **Motivo dado** | Inspiração num produto de referência (visual mais moderno) | Simplicidade institucional + problema de imprimir fundo escuro em relatório |
-| **Quem decidiu** | Paulo, sozinho, por critério técnico/estético | **Poeri** (liderança da CAMF), em reunião, explicitamente dizendo que a decisão de visual é dele |
+**A referência oficial é <https://camf.org.br/>** — o próprio Paulo apontou que essa é a página
+institucional e que ela deve servir de base para a escolha das cores, não um produto de referência
+externo. Conferido em 07/10:
+- A página roda em WordPress (tema "Skylark"), **fundo claro/branco**, visual limpo e corporativo —
+  nenhum traço de tema escuro.
+- O CSS da página declara a paleta padrão de cores do editor WordPress (Gutenberg), que inclui
+  `--wp--preset--color--luminous-vivid-orange: #ff6900` e
+  `--wp--preset--color--luminous-vivid-amber: #fcb900` — as duas tonalidades de laranja/âmbar
+  disponíveis no site. **Isto é a paleta padrão do WordPress, não uma cor exclusiva da CAMF** —
+  então o laranja exato usado nos elementos visíveis do site (botões, links, destaques) pode ser
+  um desses dois, os dois, ou uma variação. Antes de cravar o hex definitivo no `style.css`, abra
+  `camf.org.br` com o DevTools do navegador e inspecione um botão/destaque real da página — não
+  assuma só pela lista de presets.
+- Isso bate com a logo (`identidade_visual/logo_camf.png`): círculo laranja, texto branco,
+  contorno preto — visualmente próximo de `#E07B39`/`#FF6900`, a confirmar o tom exato.
 
-**Por que a de 06/10 provavelmente prevalece**: é mais recente, veio de quem tem autoridade
-institucional sobre a identidade da CAMF (Poeri), e tem uma logo real para comprovar a cor — o
-círculo laranja com "CAMF" em branco. Mas **isso não foi confirmado por escrito com o João nem
-re-aprovado formalmente** — a reunião de 06/10 só registrou a fala do Poeri; não houve uma sessão
-de design revisando o tema escuro já no ar.
+**Decisão final, sem pendência de confirmação:**
 
-**O que fazer**: antes de qualquer CSS novo, confirmar com o Poeri (ou com o Paulo, que estava na
-reunião) se:
-1. O tema escuro sai de vez, ou fica como opção secundária (toggle), com o claro = laranja+branco
-   virando o padrão.
-2. Se a cor de marca no sistema muda de verde-petróleo para laranja, ou se as duas convivem (ex.:
-   laranja só nos elementos que remetem à identidade institucional — logo, cabeçalho — e
-   verde-petróleo continua nos componentes internos do sistema).
+| | Valor |
+|---|---|
+| **Fundo** | Branco/claro, sempre. **Tema escuro sai do padrão** — se o João quiser manter como opção secundária por algum motivo técnico, perguntar ao Paulo antes, mas não é mais a decisão institucional |
+| **Cor de destaque** | Laranja — ponto de partida: `#FF6900` (laranja vívido do WordPress) ou `#FCB900` (âmbar), **confirmar contra o DevTools de camf.org.br** e contra a logo antes de fixar |
+| **Cor de marca no sistema** | Laranja substitui o verde-petróleo em toda referência à identidade da CAMF (cabeçalho, botão primário, item selecionado, ícone ativo) |
+| **Texto** | Preto sobre branco |
+| **Logo** | `identidade_visual/logo_camf.png` — usar no cabeçalho do portal, do jeito que já aparece nos PDFs/DOCX gerados pelo sistema |
+
+**Urgência**: isto não é mais "pendência a resolver depois" — é mudança que o João já deve começar
+a aplicar.
 
 ---
 
@@ -95,8 +105,10 @@ interpretação, não diretriz oficial — vale checar antes de assumir.
 
 ## Pendências abertas (não travar o trabalho nelas, mas não esquecer)
 
-- [`demandas.md`](demandas.md), seção 06/10, item 5: resolver o conflito desta página com o Poeri
-  antes de generalizar a mudança de cor pelo sistema inteiro.
-- Tom exato do laranja (hex) — hoje só visto no PNG, não documentado em nenhum design token.
-- Se o tema escuro vira opcional, decidir o rótulo/local do toggle (hoje salvo em `localStorage`,
-  por decisão de 10/09 — ver `demandas.md`, trecho "🎨 O visual").
+- **Tom exato do laranja (hex)** — ponto de partida `#FF6900`/`#FCB900` (ver seção acima), mas
+  ainda não conferido pixel a pixel contra o que está de fato renderizado em camf.org.br nem
+  contra a logo. Inspecionar com DevTools antes de fixar no `style.css`.
+- O `style.css` atual tem a paleta inteira em verde-petróleo, incluindo o modo escuro atrás de
+  `@media (prefers-color-scheme: dark)` (ver `demandas.md`, trecho "🎨 O visual", 10/09) — é
+  trabalho de troca de token, não de reescrever componente por componente, mas precisa decidir se
+  o bloco inteiro do tema escuro é removido ou só deixa de ser o padrão.
