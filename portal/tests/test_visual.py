@@ -165,11 +165,9 @@ class ContrasteWcag(SimpleTestCase):
                     razao, self.MINIMO,
                     f'{rotulo_tema} · {rotulo}: {razao:.2f}:1 (mínimo {self.MINIMO})')
 
-    def test_tema_escuro_o_padrao(self):
-        self._conferir_tema(':root {', 'ESCURO (padrão)')
-
-    def test_tema_claro_a_alternativa(self):
-        self._conferir_tema(':root[data-theme="light"]', 'CLARO')
+    def test_tema_unico_claro(self):
+        # Desde 07/10/2026 há um só tema (branco + laranja da CAMF). O `:root` é ele.
+        self._conferir_tema(':root {', 'CLARO (único)')
 
 
 class CssBemFormado(SimpleTestCase):

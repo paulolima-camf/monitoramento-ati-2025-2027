@@ -1,75 +1,18 @@
 /* =============================================================================================
-   TEMA — ESCURO POR PADRÃO desde 15/09/2026, a pedido do Paulo (referências visuais de 14/09).
-   Até então o claro era o padrão e o escuro vinha só por `prefers-color-scheme`.
+   TEMA — CLARO ÚNICO: branco + laranja da CAMF. Decisão do Paulo em 07/10/2026 (laranja e branco,
+   sem verde-petróleo, sem tema escuro). Referência oficial: camf.org.br. O tema escuro e o
+   `data-theme="light"` foram removidos — há um só tema.
 
-   A INVERSÃO NÃO FOI SÓ TROCAR OS TOKENS DE LUGAR. Duas coisas dependiam de o escuro ser
-   exceção, e ambas apareceriam como defeito:
+   Laranja: `--accent` (#FF6900, vívido) é o realce/foco/linha-ativa; `--accent-strong` (#BC3D0A,
+   profundo) é o que carrega TEXTO (link, botão primário, pílula) — mais escuro de propósito, para
+   passar o contraste WCAG (texto branco sobre ele e ele como texto sobre branco). Os dois são
+   ponto de partida: conferir o tom exato no DevTools de camf.org.br e na logo antes de cravar.
 
-   1. A SIDEBAR pintava o fundo com um gradiente de `--accent-strong`. No escuro esse token é um
-      verde-menta CLARO, então a sidebar viraria uma faixa menta brilhante com texto escuro. Agora
-      ela tem tokens próprios (`--sidebar-*`): no claro, o gradiente verde de sempre; no escuro, a
-      superfície mais escura da tela.
-   2. OS CARTÕES (`.panel`, `.stat-card`, `.grade-wrap`) se distinguiam do fundo só por
-      `box-shadow` — e sombra no escuro é quase invisível, então cartão e fundo virariam a mesma
-      coisa. `--card-line` é transparente no claro e borda de verdade no escuro.
-
-   `color-scheme` é obrigatório aqui: sem ele, `select`, barra de rolagem e seletor de data do
-   NAVEGADOR continuam claros dentro da tela escura.
-
-   Para voltar ao claro: `<html data-theme="light">`. O escuro NÃO consulta
-   `prefers-color-scheme` de propósito — foi decisão de padrão do produto, não preferência do
-   sistema de quem acessa.
+   Duas escolhas que se mantêm: cartão delimitado por BORDA (`--card-line`), não por sombra
+   (sombra difusa foi apontada como "cara de IA"); e canto de 2px (raio grande é sinal de template
+   genérico). `color-scheme: light` mantém select/scroll/date-picker do navegador coerentes.
    ============================================================================================= */
 :root {
-  color-scheme: dark;
-
-  --ink: #E8EDEA;
-  --ink-soft: #BFC9C3;
-  --paper: #0F1513;
-  --surface: #171F1B;
-  --surface-2: #1F2A24;
-  --line: #2C3731;
-  --line-soft: #232E28;
-  --card-line: #2C3731;
-  --muted: #8B9891;
-  --accent: #5CC7B0;
-  --accent-strong: #6FD6C0;
-  --accent-soft: #17302B;
-  --on-accent: #06120F;
-  --good: #74D08F;
-  --good-soft: #14291B;
-  --warn: #E6B657;
-  --warn-soft: #2C2413;
-  --bad: #F2938C;
-  --bad-soft: #341B19;
-  --on-bad: #2A0F0D;
-
-  /* A sidebar no escuro é a superfície MAIS escura da tela: dá profundidade sem depender de
-     sombra — navegação ao fundo, conteúdo em cima. */
-  --sidebar-a: #0A0F0D;
-  --sidebar-b: #0D1411;
-  --sidebar-c: #070C0A;
-  --sidebar-ink: #E6EDE9;
-  --sidebar-ink-soft: rgba(230,237,233,0.74);
-  --sidebar-hover: rgba(230,237,233,0.07);
-  --sidebar-active: rgba(230,237,233,0.12);
-  --sidebar-active-line: #6FD6C0;
-  --sidebar-line: rgba(230,237,233,0.10);
-
-  /* Sem sombra difusa: era ela o "sombreado" que o Paulo apontou. O que delimita cartão aqui é
-     a borda (`--card-line`). Fica um fio de 1px para dar assentamento, sem halo. */
-  --shadow: 0 1px 0 rgba(0,0,0,0.22);
-  --font-display: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
-  --font-body: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  /* 16px/10px era o canto de "cartão de landing page", e é um dos sinais mais citados de tela
-     gerada por IA. 2px lê como ferramenta de trabalho: o canto existe para não cortar o olho,
-     não para decorar. Mudar o raio é uma das três alavancas que a pesquisa aponta como as que
-     mais tiram o aspecto genérico (as outras duas são cor primária e fonte). */
-  --radius: 2px;
-  --radius-sm: 2px;
-}
-
-:root[data-theme="light"] {
   color-scheme: light;
 
   --ink: #17231F;
@@ -79,33 +22,39 @@
   --surface-2: #EFEDE6;
   --line: #DDD9CE;
   --line-soft: #E9E6DD;
-  /* Era `transparent` porque a sombra desenhava o cartão. Sem a sombra, o cartão precisa de
-     contorno próprio também no tema claro. */
   --card-line: #DDD9CE;
-  --muted: #5C6660;   /* era #6B7570: 4.30:1 sobre a página e 4.07:1 no cabeçalho de tabela */
-  --accent: #1F6F63;
-  --accent-strong: #123F38;
-  --accent-soft: #DCEAE6;
-  --on-accent: #F5FBF9;
-  --good: #276B3C;    /* era #2E7D46: 4.35:1 na pílula verde */
+  --muted: #5C6660;   /* 4,5:1+ sobre página/cartão/cabeçalho de tabela */
+  --accent: #FF6900;          /* laranja vívido da CAMF — realce, foco, linha do item ativo */
+  --accent-strong: #BC3D0A;   /* laranja profundo — texto e fundo de botão (contraste WCAG) */
+  --accent-soft: #FFF0E6;     /* tint claro — pílula de acento, hover, avatar */
+  --on-accent: #FFFFFF;
+  --good: #276B3C;
   --good-soft: #E3F1E6;
-  --warn: #7A5408;    /* era #9A6B0A: 4.15:1 na pílula e no aviso de segurança */
+  --warn: #7A5408;
   --warn-soft: #FBF0DA;
   --bad: #B3261E;
   --bad-soft: #FBE7E5;
   --on-bad: #FFFFFF;
 
-  --sidebar-a: color-mix(in srgb, #123F38 88%, #1F6F63);
-  --sidebar-b: #123F38;
-  --sidebar-c: color-mix(in srgb, #123F38 82%, #000);
-  --sidebar-ink: #F5FBF9;
-  --sidebar-ink-soft: rgba(245,251,249,0.82);
-  --sidebar-hover: rgba(245,251,249,0.08);
-  --sidebar-active: rgba(245,251,249,0.14);
-  --sidebar-active-line: #6FD6C0;
-  --sidebar-line: rgba(245,251,249,0.16);
+  /* Sidebar clara: fundo branco, texto escuro, laranja só no item ativo (laranja = destaque,
+     nunca faixa colorida grande — diretriz do Paulo/Poeri). */
+  --sidebar-a: #FFFFFF;
+  --sidebar-b: #FFFFFF;
+  --sidebar-c: #F7F6F3;
+  --sidebar-ink: #17231F;
+  --sidebar-ink-soft: #4A544E;
+  --sidebar-hover: rgba(23,35,31,0.05);
+  --sidebar-active: rgba(255,105,0,0.10);
+  --sidebar-active-line: #FF6900;
+  --sidebar-line: #DDD9CE;
 
+  /* Sem sombra difusa: o que delimita cartão é a borda (`--card-line`). Fio de 1px, sem halo. */
   --shadow: 0 1px 0 rgba(23,35,31,0.05);
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  --font-body: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  /* Canto pequeno (2px) lê como ferramenta de trabalho, não cartão de landing page. */
+  --radius: 2px;
+  --radius-sm: 2px;
 }
 
 * { box-sizing: border-box; }
@@ -187,6 +136,7 @@ a { color: inherit; }
 .app-shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
 .sidebar { background: var(--sidebar-b); color: var(--sidebar-ink); border-right: 1px solid var(--sidebar-line); padding: 22px 15px; display: flex; flex-direction: column; gap: 20px; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; }
+.brand-logo { width: 34px; height: 34px; display: block; flex: none; }
 .brand-text { font-family: var(--font-display); font-size: 15px; line-height: 1.2; }
 .brand-text small { display: block; font-family: var(--font-body); font-size: 11px; opacity: .7; font-weight: 400; margin-top: 1px; }
 .nav { display: flex; flex-direction: column; gap: 2px; }
@@ -309,7 +259,9 @@ table.data tbody tr:hover { background: var(--surface-2); }
    Os templates usam <div> para que a quebra aconteça mesmo com o CSS em cache no navegador. */
 .nome-sql { display: block; font-family: ui-monospace, 'Cascadia Code', 'Cascadia Mono', Consolas, 'Courier New', monospace; font-size: 11px; font-weight: 400; color: var(--muted); letter-spacing: 0; line-height: 1.3; }
 .tab-link .nome-sql { margin-top: 4px; font-size: 10.5px; opacity: .85; }
-.tab-link.active .nome-sql { color: var(--accent-strong); opacity: .8; }
+/* Aba CHEIA ativa tem fundo laranja escuro (--accent-strong): o nome da tabela embaixo precisa ser
+   claro (--on-accent) para não sumir. A aba "simples" (fundo transparente) não tem nome-sql dentro. */
+.tab-link.active .nome-sql { color: var(--on-accent); opacity: .85; }
 .page-head .nome-sql,
 .panel-head .nome-sql { margin-top: 4px; font-size: 11.5px; }
 .dropzone-static { border: 1.5px dashed var(--line); border-radius: var(--radius); background: var(--surface); padding: 32px 24px; text-align: center; }
