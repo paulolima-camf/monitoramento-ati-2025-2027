@@ -302,7 +302,7 @@ class Command(BaseCommand):
 -- script, a faixa de IDs reservada à sua ATI) está no PDF que acompanha este arquivo.
 -- ============================================================================
 
-CREATE DATABASE IF NOT EXISTS `{banco}` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE IF NOT EXISTS `{banco}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE `{banco}`;
 
 SET FOREIGN_KEY_CHECKS = 0;
@@ -324,6 +324,12 @@ SET FOREIGN_KEY_CHECKS = 0;
         # um id, ele nasceria dentro do bloco de outra assessoria: exatamente a colisão que o
         # esquema de blocos existe para impedir.
         corpo_estrutura, n_auto = re.subn(r" AUTO_INCREMENT=\d+", "", corpo_estrutura)
+
+        # `utf8mb4_0900_ai_ci` só existe a partir do MySQL 8.0.1 — a ATI que recebe isto pode ter
+        # uma versão mais antiga. Achado real: o Carlos não conseguiu restaurar o dump completo
+        # por isso ("Unknown collation", 07/10/2026). `utf8mb4_unicode_ci` existe desde o MySQL
+        # 5.5 e não muda dado nenhum, só a colação.
+        corpo_estrutura = corpo_estrutura.replace("utf8mb4_0900_ai_ci", "utf8mb4_unicode_ci")
 
         # Tira os COMMENT das colunas e das tabelas. Os `db_comment` do projeto são notas NOSSAS —
         # número de decisão ("P12"), data de reunião, quem disse o quê, percentual de

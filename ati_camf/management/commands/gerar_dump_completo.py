@@ -133,6 +133,12 @@ class Command(BaseCommand):
         corpo_estrutura, _ = re.subn(
             r"^CREATE TABLE `", "CREATE TABLE IF NOT EXISTS `", corpo_estrutura, flags=re.M)
 
+        # `utf8mb4_0900_ai_ci` só existe a partir do MySQL 8.0.1 — quem recebe o dump pode ter
+        # uma versão mais antiga (achado real: o Carlos não conseguiu restaurar por isso, 07/10,
+        # "Unknown collation"). `utf8mb4_unicode_ci` existe desde o MySQL 5.5 e é compatível com
+        # qualquer instalação razoavelmente recente, sem trocar dado nenhum — só a colação.
+        corpo_estrutura = corpo_estrutura.replace("utf8mb4_0900_ai_ci", "utf8mb4_unicode_ci")
+
         drops = [l for l in corpo_estrutura.splitlines() if l.lstrip().upper().startswith("DROP ")]
         if drops:
             raise CommandError(f"Saiu com {len(drops)} DROP — abortado. Primeiro: {drops[0][:120]}")
@@ -168,7 +174,7 @@ class Command(BaseCommand):
 {chr(10).join(f'--   {n:>6}  {t}' for t, n in contagens if n)}
 -- ============================================================================
 
-CREATE DATABASE IF NOT EXISTS `{banco}` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE IF NOT EXISTS `{banco}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE `{banco}`;
 
 SET FOREIGN_KEY_CHECKS = 0;
