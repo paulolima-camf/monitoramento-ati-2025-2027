@@ -44,7 +44,7 @@
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand">
-        <img class="brand-logo" src="{% static 'portal/logo_camf.png' %}" alt="CAMF" width="34" height="34">
+        <img class="brand-mark" src="{% static 'portal/camf-logo.png' %}" alt="CAMF" width="30" height="28">
         <div class="brand-text">CAMF<small>Monitoramento das ATIs</small></div>
       </div>
       <nav class="nav">
@@ -84,7 +84,6 @@
         </div>
         <div class="topbar-user">
           <div class="user-meta">{% if instituicao_atual %}<strong>{{ instituicao_atual.nome }}</strong><span>{{ request.user.username }}</span>{% else %}<strong>{{ request.user.username }}</strong>{% endif %}</div>
-          <div class="avatar">{% if instituicao_atual %}{{ instituicao_atual.nome|slice:":2"|upper }}{% else %}{{ request.user.username|slice:":2"|upper }}{% endif %}</div>
           <a class="btn btn-ghost btn-sm" href="{% url 'portal:alterar_senha' %}">Minha senha</a>
           <a class="btn btn-ghost btn-sm" href="{% url 'portal:logout' %}">Sair</a>
         </div>

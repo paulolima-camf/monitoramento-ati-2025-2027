@@ -1,16 +1,32 @@
 /* =============================================================================================
-   TEMA — CLARO ÚNICO: branco + laranja da CAMF. Decisão do Paulo em 07/10/2026 (laranja e branco,
-   sem verde-petróleo, sem tema escuro). Referência oficial: camf.org.br. O tema escuro e o
-   `data-theme="light"` foram removidos — há um só tema.
+   TEMA — CLARO POR PADRÃO desde 07/10/2026, a pedido do Paulo: rebranding de verde-petróleo
+   para a cor real da logo da CAMF (laranja) sobre fundo branco. Entre 15/09 e 07/10 o padrão
+   tinha sido o escuro (ver histórico abaixo) — voltou a ser o claro porque a decisão desta vez
+   foi "sair do verde-petróleo para o laranja e para o branco, usando a logo da CAMF".
 
-   Laranja: `--accent` (#FF6900, vívido) é o realce/foco/linha-ativa; `--accent-strong` (#BC3D0A,
-   profundo) é o que carrega TEXTO (link, botão primário, pílula) — mais escuro de propósito, para
-   passar o contraste WCAG (texto branco sobre ele e ele como texto sobre branco). Os dois são
-   ponto de partida: conferir o tom exato no DevTools de camf.org.br e na logo antes de cravar.
+   A cor vem de `identidade_visual/logo_camf.png`, amostrada por pixel (não "parece laranja" —
+   medida): preenchimento `#E97132`, contorno `#042433` (um azul-marinho quase preto), texto
+   branco. `--accent`/`--accent-strong` usam o laranja; a SIDEBAR usa o azul-marinho do contorno
+   da logo em vez do laranja — um laranja de fundo inteiro de navegação é cansativo, e o
+   contraste marinho+laranja é o par que a própria logo já usa.
 
-   Duas escolhas que se mantêm: cartão delimitado por BORDA (`--card-line`), não por sombra
-   (sombra difusa foi apontada como "cara de IA"); e canto de 2px (raio grande é sinal de template
-   genérico). `color-scheme: light` mantém select/scroll/date-picker do navegador coerentes.
+   `--accent-strong` NÃO é o laranja puro da logo (`#E97132`): texto branco sobre `#E97132` dá
+   só 3.06:1, abaixo do mínimo de 4.5:1. `#A8470F` (mesma família, mais escuro) dá 5.88:1 — é
+   essa a cor que carrega texto branco em cima (botão primário, pílula de acento).
+
+   HISTÓRICO — por que o escuro tinha virado padrão em 15/09, e o que isso ainda deixou pronto:
+   duas coisas dependiam de o escuro ser exceção, e ambas continuam resolvidas pelos tokens
+   `--sidebar-*` e `--card-line` abaixo (não foram desfeitas, só recoloridas):
+   1. A SIDEBAR não pinta mais o fundo com o MESMO tom do acento — tem tokens próprios, então
+      trocar `--accent` não muda a cor da navegação por acidente.
+   2. OS CARTÕES (`.panel`, `.stat-card`, `.grade-wrap`) se distinguem do fundo pela borda
+      (`--card-line`), não só por sombra — sombra no escuro é quase invisível.
+
+   `color-scheme` é obrigatório aqui: sem ele, `select`, barra de rolagem e seletor de data do
+   NAVEGADOR não acompanham o tema.
+
+   Para o escuro: `<html data-theme="dark">`. Nenhum dos dois consulta `prefers-color-scheme` de
+   propósito — é decisão de padrão do produto, não preferência do sistema de quem acessa.
    ============================================================================================= */
 :root {
   color-scheme: light;
@@ -23,10 +39,12 @@
   --line: #DDD9CE;
   --line-soft: #E9E6DD;
   --card-line: #DDD9CE;
-  --muted: #5C6660;   /* 4,5:1+ sobre página/cartão/cabeçalho de tabela */
-  --accent: #FF6900;          /* laranja vívido da CAMF — realce, foco, linha do item ativo */
-  --accent-strong: #BC3D0A;   /* laranja profundo — texto e fundo de botão (contraste WCAG) */
-  --accent-soft: #FFF0E6;     /* tint claro — pílula de acento, hover, avatar */
+  --muted: #5C6660;   /* 4.30:1 sobre a página e 4.07:1 no cabeçalho de tabela, medido em 15/09 */
+  /* Laranja da logo (`#E97132`) é usado puro só como traço/foco/preenchimento de barra — nunca
+     como fundo de texto branco (ver nota de contraste acima). */
+  --accent: #E97132;
+  --accent-strong: #A8470F;
+  --accent-soft: #FCE6D6;
   --on-accent: #FFFFFF;
   --good: #276B3C;
   --good-soft: #E3F1E6;
@@ -36,25 +54,71 @@
   --bad-soft: #FBE7E5;
   --on-bad: #FFFFFF;
 
-  /* Sidebar clara: fundo branco, texto escuro, laranja só no item ativo (laranja = destaque,
-     nunca faixa colorida grande — diretriz do Paulo/Poeri). */
-  --sidebar-a: #FFFFFF;
-  --sidebar-b: #FFFFFF;
-  --sidebar-c: #F7F6F3;
-  --sidebar-ink: #17231F;
-  --sidebar-ink-soft: #4A544E;
-  --sidebar-hover: rgba(23,35,31,0.05);
-  --sidebar-active: rgba(255,105,0,0.10);
-  --sidebar-active-line: #FF6900;
-  --sidebar-line: #DDD9CE;
+  /* Azul-marinho do contorno da logo (`#042433`), não o laranja — ver nota de topo. */
+  --sidebar-a: color-mix(in srgb, #042433 88%, #0B3A4F);
+  --sidebar-b: #042433;
+  --sidebar-c: color-mix(in srgb, #042433 82%, #000);
+  --sidebar-ink: #FFFFFF;
+  --sidebar-ink-soft: rgba(255,255,255,0.82);
+  --sidebar-hover: rgba(255,255,255,0.08);
+  --sidebar-active: rgba(255,255,255,0.14);
+  --sidebar-active-line: #E97132;
+  --sidebar-line: rgba(255,255,255,0.16);
 
-  /* Sem sombra difusa: o que delimita cartão é a borda (`--card-line`). Fio de 1px, sem halo. */
   --shadow: 0 1px 0 rgba(23,35,31,0.05);
   --font-display: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
   --font-body: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  /* Canto pequeno (2px) lê como ferramenta de trabalho, não cartão de landing page. */
+  /* 16px/10px era o canto de "cartão de landing page", e é um dos sinais mais citados de tela
+     gerada por IA. 2px lê como ferramenta de trabalho: o canto existe para não cortar o olho,
+     não para decorar. Mudar o raio é uma das três alavancas que a pesquisa aponta como as que
+     mais tiram o aspecto genérico (as outras duas são cor primária e fonte). */
   --radius: 2px;
   --radius-sm: 2px;
+}
+
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --ink: #E8EDEA;
+  --ink-soft: #BFC9C3;
+  --paper: #0F1513;
+  --surface: #171F1B;
+  --surface-2: #1F2A24;
+  --line: #2C3731;
+  --line-soft: #232E28;
+  --card-line: #2C3731;
+  --muted: #8B9891;
+  /* Mesma lógica do claro, invertida: aqui é o `--accent-strong` que carrega texto ESCURO em
+     cima (botão/pílula), então ele pode ser o laranja claro/vibrante — contraste já sobra
+     (9.5:1+), não precisou escurecer como no claro. */
+  --accent: #FF8A4C;
+  --accent-strong: #FFB27A;
+  --accent-soft: #2E1D12;
+  --on-accent: #2B1206;
+  --good: #74D08F;
+  --good-soft: #14291B;
+  --warn: #E6B657;
+  --warn-soft: #2C2413;
+  --bad: #F2938C;
+  --bad-soft: #341B19;
+  --on-bad: #2A0F0D;
+
+  /* A sidebar no escuro é a superfície MAIS escura da tela: dá profundidade sem depender de
+     sombra — navegação ao fundo, conteúdo em cima. */
+  --sidebar-a: #0A0F0D;
+  --sidebar-b: #0D1411;
+  --sidebar-c: #070C0A;
+  --sidebar-ink: #E6EDE9;
+  --sidebar-ink-soft: rgba(230,237,233,0.74);
+  --sidebar-hover: rgba(230,237,233,0.07);
+  --sidebar-active: rgba(230,237,233,0.12);
+  --sidebar-active-line: #FF8A4C;
+  --sidebar-line: rgba(230,237,233,0.10);
+
+  /* Sem sombra difusa: era ela o "sombreado" que o Paulo apontou em 15/09. O que delimita
+     cartão aqui é a borda (`--card-line`). Fica um fio de 1px para dar assentamento, sem halo. */
+  --shadow: 0 1px 0 rgba(0,0,0,0.22);
 }
 
 * { box-sizing: border-box; }
@@ -87,15 +151,11 @@ a { color: inherit; }
   width: 100%; max-width: 380px; background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius); box-shadow: var(--shadow); padding: 36px 32px 28px;
 }
-/* Assinatura tipográfica. Era um quadrado de 44px com a letra "C" — placeholder que nunca virou
-   marca, e que em 10/09/2026 ainda estava em produção. Não há logo da CAMF em arquivo, então a
-   marca é o próprio nome, no tipo de display. O `--accent-strong` já tem versão para modo
-   escuro, então isto acompanha o tema sem regra extra. */
-.login-mark {
-  font-family: var(--font-display); font-weight: 700; font-size: 15px;
-  letter-spacing: .16em; color: var(--accent-strong);
-  margin-bottom: 22px;
-}
+/* A logo real (`identidade_visual/logo_camf.png`, recortada para `camf-logo.png`) substituiu o
+   quadrado de 44px com a letra "C" — placeholder que nunca virou marca, e que em 10/09/2026
+   ainda estava em produção. Ela já carrega laranja+branco por conta própria, então não depende
+   de token de cor do tema. */
+.login-mark { display: block; margin-bottom: 18px; }
 .login-card h1 { font-size: 22px; margin-bottom: 4px; }
 .login-sub { color: var(--muted); font-size: 13.5px; margin: 0 0 26px; }
 .login-foot { margin-top: 18px; font-size: 12px; color: var(--muted); text-align: center; }
@@ -136,7 +196,7 @@ a { color: inherit; }
 .app-shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
 .sidebar { background: var(--sidebar-b); color: var(--sidebar-ink); border-right: 1px solid var(--sidebar-line); padding: 22px 15px; display: flex; flex-direction: column; gap: 20px; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; }
-.brand-logo { width: 34px; height: 34px; display: block; flex: none; }
+.brand-mark { flex: none; }
 .brand-text { font-family: var(--font-display); font-size: 15px; line-height: 1.2; }
 .brand-text small { display: block; font-family: var(--font-body); font-size: 11px; opacity: .7; font-weight: 400; margin-top: 1px; }
 .nav { display: flex; flex-direction: column; gap: 2px; }
@@ -159,7 +219,6 @@ a { color: inherit; }
 .topbar-title { font-family: var(--font-display); font-size: 18px; }
 .topbar-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
 .topbar-user { display: flex; align-items: center; gap: 10px; margin-left: auto; }
-.avatar { width: 32px; height: 32px; border-radius: var(--radius); background: var(--accent-soft); color: var(--accent-strong); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
 .user-meta { text-align: right; }
 .user-meta strong { display: block; font-size: 13px; }
 .user-meta span { font-size: 11.5px; color: var(--muted); }

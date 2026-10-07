@@ -1,5 +1,49 @@
 # Demandas — painel
 
+## 🎨 06/10/2026 — Rebrand: verde-petróleo → laranja/branco com a logo real da CAMF — ✅ FEITO
+
+**Decisão do Paulo**: sair do verde-petróleo (acento de 10/09–15/09) para o laranja e o branco,
+usando a logo real da CAMF (`identidade_visual/logo_camf.png`, que já existia no repo e nunca
+tinha sido usada em tela — até aqui a marca era só o texto "CAMF" em tipo de display, ver nota de
+15/09 no `demandas.md` antigo). Em seguida confirmou que **o padrão volta a ser o tema CLARO**
+(branco), não só o acento — reverte a decisão de 15/09 de ter o escuro como padrão; o escuro
+continua existindo como alternativa (`data-theme="dark"`).
+
+**Cor medida, não "parece laranja"**: amostrada por pixel do PNG da logo —
+preenchimento `#E97132`, contorno `#042433` (azul-marinho quase preto), texto branco.
+`--accent-strong` (o que carrega texto branco em cima, botão primário) **não é o laranja puro**:
+branco sobre `#E97132` dá só 3.06:1 (abaixo do mínimo de 4.5:1 que `test_visual.py` cobra); usei
+`#A8470F`, mesma família mais escura, 5.88:1. A SIDEBAR usa o **azul-marinho** do contorno da logo,
+não o laranja — laranja de fundo inteiro da navegação cansava visualmente, e marinho+laranja é o
+par que a própria logo já usa.
+
+**O que mudou**:
+- `portal/static/portal/style.css` — os dois blocos de tokens trocaram de papel: `:root` (sem
+  qualificador) agora é o CLARO/laranja e é o que o navegador aplica por padrão;
+  `:root[data-theme="dark"]` é a alternativa, com laranja mais claro/vibrante (`#FF8A4C`/`#FFB27A`)
+  porque no escuro é o token QUE CARREGA TEXTO ESCURO em cima, o oposto do claro — já tinha essa
+  assimetria antes com o verde, só recolorido.
+- `identidade_visual/logo_camf.png` (1280×720, muita margem branca) recortado para
+  `portal/static/portal/camf-logo.png` (668×620, fundo transparente) — é esse arquivo que as telas
+  usam.
+- `login.html` (`.login-mark`) e `_base_app.html` (`.brand`, novo `.brand-mark`) passaram a
+  renderizar a logo de verdade em vez do texto "CAMF" sozinho.
+- `portal/tests/test_visual.py` — os dois testes de contraste (`ContrasteWcag`) trocaram de nome e
+  de seletor para refletir a inversão: o que testava `:root {}` como "ESCURO (padrão)" passou a
+  testar como "CLARO (padrão)", e vice-versa para `data-theme="dark"`.
+
+**Verificado**: `manage.py test --settings=ati.settings_test` — 126/126 (os 11 de `test_visual.py`
+cobertos, incluindo os dois pares de contraste recalculados). `manage.py verificar_telas` — 147
+telas renderizadas, nenhuma sintaxe vazando. Os dois arquivos estáticos (`camf-logo.png`,
+`style.css`) servem 200 pelo `runserver` local. **Não vi a renderização num navegador real** — não
+há ferramenta de screenshot neste ambiente; o Paulo deve abrir `/portal/` localmente antes do
+deploy para conferir visualmente (mesma régua do `verificar-telas-antes-de-deploy`).
+
+**Não mudou**: `--good`/`--warn`/`--bad` (pílulas de status) e os neutros do tema escuro (`--paper`,
+`--surface` etc.) continuam os mesmos — só o acento, a sidebar e a logo são do rebrand.
+
+---
+
 ## ▶️ RETOMAR AQUI — 06/10/2026 — Reunião Poeri/Carlos/Bárbara/Josimara + decisões do Paulo (07/10)
 
 > Origem: reunião de 06/10 (transcrição em [`reuniões/06-10/transcricao.md`](reuniões/06-10/transcricao.md))

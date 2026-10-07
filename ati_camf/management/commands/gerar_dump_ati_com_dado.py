@@ -244,6 +244,11 @@ class Command(BaseCommand):
         corpo_estrutura, n_create = re.subn(
             r"^CREATE TABLE `", "CREATE TABLE IF NOT EXISTS `", corpo_estrutura, flags=re.M)
 
+        # `utf8mb4_0900_ai_ci` só existe a partir do MySQL 8.0.1 — a ATI pode ter versão mais
+        # antiga. Achado real: o Carlos não conseguiu restaurar por isso ("Unknown collation",
+        # 07/10/2026). `utf8mb4_unicode_ci` existe desde o MySQL 5.5, não muda dado nenhum.
+        corpo_estrutura = corpo_estrutura.replace("utf8mb4_0900_ai_ci", "utf8mb4_unicode_ci")
+
         # Mesma limpeza do gerar_dump_ati: nenhuma nota interna sai num arquivo que vai pra fora.
         corpo_estrutura, n_com_col = re.subn(r" COMMENT '(?:[^'\\]|\\.)*'", "", corpo_estrutura)
         corpo_estrutura, n_com_tab = re.subn(r" COMMENT='(?:[^'\\]|\\.)*'", "", corpo_estrutura)
@@ -285,7 +290,7 @@ class Command(BaseCommand):
 --     mysql -u root -p < {arquivo.name}
 -- ============================================================================
 
-CREATE DATABASE IF NOT EXISTS `{banco}` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE IF NOT EXISTS `{banco}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE `{banco}`;
 
 SET FOREIGN_KEY_CHECKS = 0;
