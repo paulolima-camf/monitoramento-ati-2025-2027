@@ -83,6 +83,84 @@ CAMF).
 
 **Status: DECIDIDO, NÃO IMPLEMENTADO.**
 
+### 1b · 06/10 — Estimativa de custo pedida pelo Poeri — ~US$0/mês neste ciclo, mas é custo adiado
+
+**Pergunta do Poeri**: quanto o upload de arquivo no relatório mensal aumenta de custo. Não há
+dado real para medir ainda — `registro_entrega_evidencia` está com **0 linhas** no banco local, o
+recurso (B6) só existe desde 30/09 e o primeiro relatório real (setembro) é esperado 21/10.
+
+**Estimativa, com preço real do GCP (`us-east1`, pesquisado em 06/10)**: disco `pd-balanced`
+US$0,10/GB/mês, snapshot diário US$0,05/GB/mês só sobre o delta. O disco de 20 GB já tem ~5,5 GB
+fixos (SO+swap+venv+banco, medido em `deploy-vm-nova.md`) e só redimensiona ao passar de 70%
+(14 GB) — sobram ~8,5 GB de folga. Os 2-4 GB de evidência estimados para o ciclo (linha abaixo)
+cabem nessa folga: **custo extra hoje é ~zero**.
+
+**O ponto que importa**: disco do GCP **nunca encolhe** e redimensiona em **saltos do disco
+inteiro**, não proporcional ao uso. Ao estourar os 14 GB (evidência + o que já existe de foto de
+evento + crescimento normal), o próximo salto é para 40 GB = **+US$2,00/mês (~US$24/ano) para
+sempre**, mesmo que só faltasse 1 GB. É exatamente o "sobe de preço em saltos" que o Poeri já
+tinha citado de memória — agora com número atrás. Comparado a isso, o link do Drive (decisão 1)
+custa **US$0** no GCP, porque usa a cota do Workspace que a CAMF já paga à parte.
+
+**Não verificado**: quanto de `arquivos/` já está ocupado em produção de verdade (fotos de evento
+já são reais desde o go-live) — precisa de `df -h`/`du -sh` na VM para o número exato; não
+consultei produção sem confirmação explícita do Paulo na conversa (regra de ouro nº 1).
+
+⚠️ **Risco de prazo**: a decisão 1 segue "decidida, não implementada". Se não sair até 21/10, o
+primeiro relatório real (setembro) cai no `FileField` antigo — baixo custo agora, mas é o caminho
+que a própria decisão de 07/10 descartou.
+
+### 1c · 06/10 (tarde) — REVERTE A DECISÃO 1: fica no disco. Dois itens novos: só foto/PDF, e módulo de revisão sem download
+
+**Decisão do Paulo, depois de ver a estimativa de custo em 1b**: "está tudo certo, não vamos mudar
+como funciona" — a evidência **continua no `FileField` em disco** (a forma que o B6 já construiu
+em 30/09). **A decisão 1 (link do Drive) fica cancelada.** Não apago o registro dela acima — fica
+como histórico de um caminho considerado e descartado, com o raciocínio que levou lá.
+
+**Dois itens novos — ✅ DECISÃO FECHADA em 06/10 (tarde), NÃO IMPLEMENTADOS ainda:**
+
+**A · Restringir o upload a foto + PDF, tirar formato editável — lista final.**
+`EXTENSOES_EVIDENCIA` (`camf/models.py:543-544`) hoje aceita `pdf, jpg, jpeg, png, doc, docx, xls,
+xlsx, csv, odt, ods, txt`. **Decisão do Paulo (06/10): fica em `jpg, jpeg, png, webp, gif, pdf`.**
+Tira os 7 formatos editáveis/planilha (`doc, docx, xls, xlsx, csv, odt, ods, txt`) e **não entra
+HEIC/HEIF** (formato nativo do iPhone) — eu tinha levantado como pendência porque HEIC não abre
+inline em Chrome/Edge no Windows, só no Safari; ficou de fora por decisão explícita, não esquecido.
+Se uma ATI mandar foto de iPhone sem converter, o upload é recusado e a tela precisa dizer
+claramente "exporte como JPEG" (iPhone faz isso nativamente ao compartilhar/enviar por e-mail) —
+nenhuma conversão automática no servidor por ora.
+
+Por que cada formato da lista, pra não ficar "porque sim":
+| extensão | por quê |
+|---|---|
+| `jpg`/`jpeg` | o padrão universal de foto — toda câmera, todo celular Android, iPhone quando exporta |
+| `png` | print de tela, foto com transparência/texto sobreposto — comum em captura de WhatsApp/documento |
+| `webp` | formato que Android e navegadores modernos geram por padrão às vezes; recusar causaria erro confuso pra quem nem escolheu o formato |
+| `gif` | baixo risco incluir (é imagem, abre igual às outras); mantido mais por completude que por necessidade real |
+| `pdf` | comprovante/relatório escaneado ou exportado — o outro tipo de evidência, além de foto |
+
+**B · Módulo de revisão (CAMF) — visualizar a foto/PDF dentro do sistema. Baixar NÃO é problema.**
+**Confirmado pelo Paulo (06/10): podem baixar o PDF sem problema — a exigência é só que consigam
+visualizar pelo sistema.** Isso fecha a ressalva que eu tinha levantado (não dava pra impedir
+download de verdade) — deixa de ser uma limitação a aceitar e vira não-requisito. Simplifica a
+implementação: não precisa se preocupar em esconder link, suprimir toolbar do visualizador de PDF
+nem nada equivalente — só **exibir** inline é suficiente, baixar por cima é aceitável.
+
+Hoje não existe nenhuma tela de revisão — `portal/relatorio.py` só tem a tela de preenchimento da
+ATI (`relatorio_lista_view`/`relatorio_novo_view`/`relatorio_editar_view`), ninguém do lado da CAMF
+abre as evidências ainda. Precisa de uma tela nova, só pro grupo CAMF (mesmo padrão de
+`is_staff`/grupo que o resto do portal usa), que liste as evidências de um registro e exiba cada
+uma inline:
+- **Imagem**: `<img src="...">` aponta pra URL autenticada de `portal/arquivos.py` — exibe
+  diretamente, nenhum código novo de servidor.
+- **PDF**: `<iframe>`/`<embed>` com a mesma URL abre o visualizador nativo do navegador dentro da
+  página. `servir_arquivo` **já não força `Content-Disposition: attachment` hoje** — não precisa
+  mudar nada lá, só construir a tela que usa a URL em vez de expor um link cru de "baixar".
+
+**Escopo técnico, pra quando for implementar** (registrado aqui, não feito): view nova (provável
+`portal/revisao.py`, no padrão dos outros módulos do app), rota só acessível a `is_staff`/grupo
+CAMF, template com lista de `registro_entrega_evidencia` + painel/modal de visualização por
+`<img>`/`<iframe>`, sem link de download na tela.
+
 ### 2 · Tamanho medido dos documentos reais — dá o número por trás da decisão 1
 
 Medido em `documentos-equipe/` (os documentos reais que já recebemos das ATIs — planos de trabalho,
