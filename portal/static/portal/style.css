@@ -601,6 +601,7 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
 .anexo-slot:last-child { border-bottom: none; }
 .anexo-slot-info { flex: 0 0 220px; font-size: 13.5px; color: var(--ink); }
 .anexo-slot-apoio { color: var(--muted); font-size: 11.5px; font-weight: 400; margin-top: 2px; }
+.anexo-slot-apoio-pendente { font-style: italic; opacity: 0.65; }
 .anexo-slot-arquivos { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 160px; }
 .anexo-slot-vazio { font-size: 12.5px; color: var(--muted); }
 .chip { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 3px 6px; font-size: 12.5px; }
@@ -621,6 +622,18 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
   margin-top: 16px; padding: 10px 12px; border-radius: var(--radius-sm);
   background: var(--warn-soft); color: var(--warn); font-size: 13px; line-height: 1.5;
 }
+
+/* Painel "Informações da Entrega" (Fase 1b, 08/10/2026): antes era só um field-hint discreto,
+   que ficava invisível demais pra algo que a ATI precisa notar (seletor de processo decisório,
+   nota de redundância, aviso de periodicidade). Precisa de caixa própria, não se misturar no
+   campo de ID Meta. */
+.painel-entrega {
+  margin-top: 6px; padding: 10px 12px; border: 1px solid var(--line);
+  border-radius: var(--radius-sm); background: var(--line-soft);
+}
+.painel-entrega .field { margin-bottom: 8px; }
+.painel-entrega .field:last-child { margin-bottom: 0; }
+.painel-entrega .field-hint { margin-top: 0; }
 
 /* Botão de ação destrutiva, preenchido — diferente do `.btn-danger`, que é só texto vermelho
    numa listagem. Aqui é o "Excluir" que confirma de verdade. */

@@ -15,7 +15,14 @@ O trimestre (usado só para achar o início da janela) difere por grupo de plano
 
 As datas vêm de `camf.meta_prazo`. Entregas sem data (`data_prevista` nula) são de prazo relativo
 ("sob demanda", "10 dias após o ciclo") — vão para uma lista "sem data" à parte, fora do filtro
-mensal - Ponto para ser discutido com o Paulo
+mensal por padrão.
+
+**Atualizado 08/10/2026 (decisão do João, Fase 1b do plano):** metas 100% sem data (nenhuma entrega
+com `data_prevista`, `metas_sem_data` abaixo) PODEM ser registradas pela ATI em qualquer mês do
+relatório — o mês escolhido só define o `periodo_avaliatorio`, sem exigir que exista uma entrega
+datada casando com ele. A única exceção é a periodicidade especial
+(`meta_padrao_monitoramento.periodicidade_sem_data='ultimo_mes_trimestre'`, hoje só a meta 16): essas
+só ficam liberadas para registro no último mês de cada trimestre (ver `metas_sem_data_liberada_no_mes`).
 """
 import re
 from datetime import date, timedelta
@@ -150,10 +157,26 @@ def metas_sem_data(regiao):
     return meta_padrao_monitoramento.objects.filter(id__in=ids).order_by('codigo')
 
 
+def metas_sem_data_liberada_no_mes(meta, ano, mes, grupo):
+    """A meta (100% sem data) pode ser registrada no mês (ano, mes)? `'livre'` (padrão) sempre pode;
+    `'ultimo_mes_trimestre'` só pode quando (ano, mes) é o último mês do trimestre que o contém."""
+    if meta.periodicidade_sem_data != 'ultimo_mes_trimestre':
+        return True
+    d = _data_de(ano, mes - 1, 1)
+    fim = fim_do_trimestre(d, grupo)
+    return (ano, mes) == (fim.year, fim.month)
+
+
+MESES_JANELA_PREENCHIMENTO = 3   # quantos meses (incluindo o corrente) ficam disponíveis pra escolha
+
+
 def meses_disponiveis(grupo):
-    """Lista de meses (do mais recente ao mais antigo) que o catálogo cobre, ATÉ o mês corrente.
-    Meses futuros ficam ocultos — não se preenche relatório de mês que ainda não chegou.
-    Cada item: {'valor': 'AAAA-MM', 'display': 'Setembro de 2026'}."""
+    """Lista de meses (do mais recente ao mais antigo) que o catálogo cobre, ATÉ o mês corrente —
+    limitada a `MESES_JANELA_PREENCHIMENTO` meses (pedido do João, 08/10/2026: a lista estava indo
+    até a entrega mais antiga do catálogo, ~14 meses atrás, poluindo o seletor; o preenchimento real
+    só acontece no mês corrente ou pouco antes). Meses futuros ficam ocultos — não se preenche
+    relatório de mês que ainda não chegou. Cada item: {'valor': 'AAAA-MM', 'display': 'Setembro de
+    2026'}."""
     from datetime import date as _date
     datas = list(meta_prazo.objects
                  .filter(meta_padrao_monitoramento__grupo_plano_trabalho=grupo,
@@ -162,8 +185,8 @@ def meses_disponiveis(grupo):
     if not datas:
         return []
     hoje = _date.today()
-    ini = _idx_data(min(datas))
     fim = min(_idx_data(max(datas)), _idx(hoje.year, hoje.month))  # não passa do mês corrente
+    ini = max(_idx_data(min(datas)), fim - (MESES_JANELA_PREENCHIMENTO - 1))
     itens = []
     for idx in range(fim, ini - 1, -1):
         ano, mes = idx // 12, idx % 12 + 1

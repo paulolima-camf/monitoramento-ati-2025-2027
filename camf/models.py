@@ -359,6 +359,11 @@ TIPO_VALOR_QUANTIDADE_CHOICES = [
     ('percentual', 'Percentual'),
 ]
 
+PERIODICIDADE_SEM_DATA_CHOICES = [
+    ('livre', 'Livre — qualquer mês'),
+    ('ultimo_mes_trimestre', 'Só no último mês do trimestre'),
+]
+
 class meta_padrao_monitoramento(models.Model):
     """Catálogo de metas do monitoramento — **não confundir com `ati_orc.meta`** (que é local ao
     plano de cada ATI). Aqui a chave é `(grupo_plano_trabalho, codigo)`: o mesmo código de meta
@@ -374,6 +379,8 @@ class meta_padrao_monitoramento(models.Model):
     indica_quantitativa = models.BooleanField(default=0, db_default=0, verbose_name='Tem critério de quantidade')
     tipo_valor_quantidade = models.CharField(max_length=10, blank=True, null=True, choices=TIPO_VALOR_QUANTIDADE_CHOICES, verbose_name='Tipo do valor de quantidade')
     criterios_qualidade = models.ManyToManyField(criterio_qualidade_meta, through='meta_padrao_monitoramento_criterio', verbose_name='Critérios de qualidade')
+    periodicidade_sem_data = models.CharField(max_length=20, default='livre', db_default='livre', choices=PERIODICIDADE_SEM_DATA_CHOICES, verbose_name='Periodicidade (metas sem data fixa)', db_comment='Só relevante para metas 100% sem data (catalogo_datas.metas_sem_data). "livre" = a ATI registra em qualquer mês (padrão); "ultimo_mes_trimestre" = só liberada pra registro no último mês de cada trimestre (ex.: meta 16).')
+    nota_redundancia = models.TextField(blank=True, null=True, verbose_name='Nota de redundância/relação com outra meta', db_comment='Texto fixo mostrado no painel "Informações da Entrega" quando esta meta se relaciona com outra (ex.: mesma evidência, material de apoio de outra). Em branco na maioria das metas.')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):
@@ -432,6 +439,7 @@ class meta_prazo(models.Model):
     meta_padrao_monitoramento = models.ForeignKey(meta_padrao_monitoramento, models.PROTECT, verbose_name='Meta padrão')
     n_entrega = models.IntegerField(verbose_name='Número da entrega')
     data_prevista = models.DateField(blank=True, null=True, verbose_name='Data prevista', db_comment='Nula = prazo relativo (sem data fixa); a entrega existe mas não entra no filtro por período.')
+    rotulo = models.CharField(max_length=120, blank=True, null=True, verbose_name='Rótulo da entrega', db_comment='Nome do processo/etapa que esta entrega representa (ex.: "(1) Priorização de danos"), só preenchido quando a meta tem várias entregas sem data que NÃO são intercambiáveis — a ATI escolhe pelo rótulo, não só pelo mês. Em branco na maioria das entregas.')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):

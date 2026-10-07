@@ -74,9 +74,9 @@
   {% if bloco.sem_data %}
   <details class="sem-data">
     <summary><strong>Sem data fixa — {{ bloco.nome }}</strong> ({{ bloco.sem_data|length }})</summary>
-    <p class="field-hint">⚠️ Metas de prazo relativo (ex.: "sob demanda", "10 dias após o ciclo").
-      O tratamento delas <strong>ainda precisa de alinhamento e conversa interna</strong> — por ora
-      ficam agrupadas aqui, fora do filtro por mês.</p>
+    <p class="field-hint">Metas de prazo relativo (ex.: "sob demanda", "10 dias após o ciclo") — a
+      ATI pode registrá-las em qualquer mês, exceto quando indicado "só no último mês do
+      trimestre".</p>
     <div class="table-wrap">
       <table class="data">
         <thead><tr><th>Meta</th><th>Descrição</th><th>Região</th><th>Preenchida?</th><th></th></tr></thead>
@@ -89,7 +89,8 @@
             <td>{% if l.preenchida %}✓{% else %}—{% endif %}</td>
             <td class="acoes">
               {% if l.registro %}<a class="btn btn-ghost btn-sm" href="{% url 'portal:relatorio_editar' l.registro.pk %}">Abrir</a>
-              {% elif pode_registrar %}<a class="btn btn-ghost btn-sm" href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&meta={{ l.meta.id }}">Registrar</a>{% endif %}
+              {% elif l.liberada and pode_registrar %}<a class="btn btn-ghost btn-sm" href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ mes_valor }}&meta={{ l.meta.id }}">Registrar</a>
+              {% elif not l.liberada %}<span class="field-hint">Só no último mês do trimestre</span>{% endif %}
             </td>
           </tr>
           {% endfor %}

@@ -19,8 +19,9 @@ from ati_acomp.models import espaco_participativo
 from camf import monitoramento_regras as regras
 from camf.models import (categoria_espaco_participativo, criterio_qualidade_meta,
                          meta_padrao_monitoramento, meta_padrao_monitoramento_criterio,
-                         meta_regra_quantidade, registro_entrega, registro_entrega_atividade,
-                         registro_entrega_espaco, registro_entrega_evidencia)
+                         meta_prazo, meta_regra_quantidade, registro_entrega,
+                         registro_entrega_atividade, registro_entrega_espaco,
+                         registro_entrega_evidencia)
 
 from .base import CenarioPortal
 
@@ -296,4 +297,70 @@ class AcessoEvidencia(MonitoramentoBase):
             'arquivo': SimpleUploadedFile('malicioso.exe', b'x', 'application/octet-stream')})
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, 'não aceita')
+
+
+class MetasSemData(MonitoramentoBase):
+    """Fase 1b (08/10/2026) — metas 100% sem data fixa (catalogo_datas.metas_sem_data): a ATI
+    registra em qualquer mês por padrão ('livre'); periodicidade especial
+    ('ultimo_mes_trimestre') só libera no mês que fecha o trimestre; entregas rotuladas (vários
+    processos decisórios não intercambiáveis, como a meta 7 real) exigem escolha explícita."""
+
+    def test_livre_qualquer_mes(self):
+        meta = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='11', descricao='Sob demanda',
+            produto_principal='x', peso=1)
+        meta_prazo.objects.create(meta_padrao_monitoramento=meta, n_entrega=1, data_prevista=None)
+        r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_novo'), {
+            'regiao': self.r3.id, 'meta_padrao_monitoramento': meta.id,
+            'periodo_avaliatorio': '2026-11', 'situacao_execucao': 'nao_iniciada',
+            'situacao_prazo': 'dentro'})
+        reg = registro_entrega.objects.get(meta_padrao_monitoramento=meta)
+        self.assertRedirects(r, reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertEqual(reg.periodo_avaliatorio, '2026-11')
+        self.assertIsNone(reg.n_entrega)
+        self.assertIsNone(reg.dt_prevista)
+
+    def test_entregas_rotuladas_exige_selecao_do_processo(self):
+        meta = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='7b', descricao='Processos decisórios',
+            produto_principal='x', peso=1)
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=meta, n_entrega=1, rotulo='(1) Priorização de danos')
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=meta, n_entrega=2, rotulo='(2) 1ª Onda/Crédito e Microcrédito')
+        c = self.entrar(self.user_nacab)
+        dados_base = {
+            'regiao': self.r3.id, 'meta_padrao_monitoramento': meta.id,
+            'periodo_avaliatorio': '2026-11', 'situacao_execucao': 'nao_iniciada',
+            'situacao_prazo': 'dentro'}
+
+        r = c.post(reverse('portal:relatorio_novo'), dados_base)
+        self.assertContains(r, 'processo decisório')
+        self.assertEqual(registro_entrega.objects.filter(meta_padrao_monitoramento=meta).count(), 0)
+
+        r2 = c.post(reverse('portal:relatorio_novo'), dict(dados_base, entrega_rotulo='2'))
+        reg = registro_entrega.objects.get(meta_padrao_monitoramento=meta)
+        self.assertRedirects(r2, reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertEqual(reg.n_entrega, 2)
+        self.assertIsNone(reg.dt_prevista)
+
+    def test_periodicidade_ultimo_mes_trimestre(self):
+        meta = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='16b', descricao='Editais',
+            produto_principal='x', peso=1, periodicidade_sem_data='ultimo_mes_trimestre')
+        meta_prazo.objects.create(meta_padrao_monitoramento=meta, n_entrega=1, data_prevista=None)
+        c = self.entrar(self.user_nacab)
+        dados_base = {
+            'regiao': self.r3.id, 'meta_padrao_monitoramento': meta.id,
+            'situacao_execucao': 'nao_iniciada', 'situacao_prazo': 'dentro'}
+
+        # Agosto está no 3º trimestre (jul-set, grupo padrao), mas não é o último mês dele.
+        r = c.post(reverse('portal:relatorio_novo'), dict(dados_base, periodo_avaliatorio='2026-08'))
+        self.assertContains(r, 'último mês do trimestre')
+        self.assertEqual(registro_entrega.objects.filter(meta_padrao_monitoramento=meta).count(), 0)
+
+        # Setembro fecha o 3º trimestre -> liberada.
+        r2 = c.post(reverse('portal:relatorio_novo'), dict(dados_base, periodo_avaliatorio='2026-09'))
+        reg = registro_entrega.objects.get(meta_padrao_monitoramento=meta)
+        self.assertRedirects(r2, reverse('portal:relatorio_editar', args=[reg.pk]))
         self.assertEqual(registro_entrega_evidencia.objects.count(), 0)

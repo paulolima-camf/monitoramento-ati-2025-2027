@@ -78,6 +78,16 @@
         {% if editando %}
         <div class="field"><label>ID Meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.codigo }}</div></div>
         <div class="field"><label>Descrição da meta</label><div class="valor-fixo" id="meta-desc">{{ registro.meta_padrao_monitoramento.descricao }}</div></div>
+        {% if entrega_info.rotulo or entrega_info.nota_redundancia or entrega_info.periodicidade %}
+        <div class="field">
+          <label>Informações da Entrega</label>
+          <div class="painel-entrega">
+            {% if entrega_info.rotulo %}<div class="valor-fixo">Processo decisório: {{ entrega_info.rotulo }}</div>{% endif %}
+            {% if entrega_info.nota_redundancia %}<div class="field-hint">{{ entrega_info.nota_redundancia }}</div>{% endif %}
+            {% if entrega_info.periodicidade == 'ultimo_mes_trimestre' %}<div class="field-hint">Só pode ser registrada no último mês do trimestre.</div>{% endif %}
+          </div>
+        </div>
+        {% endif %}
         {% else %}
         <div class="field">
           <label for="meta_padrao_monitoramento">ID Meta</label>
@@ -86,6 +96,7 @@
             {% for m in metas_padrao %}<option value="{{ m.id }}" data-grupo="{{ m.grupo_plano_trabalho }}" {% if dados.meta_padrao_monitoramento == m.id %}selected{% endif %}>{{ m.codigo }}</option>{% endfor %}
           </select>
           <div class="field-hint" id="entrega-ref"></div>
+          <div id="entrega-extra"></div>
         </div>
         <div class="field">
           <label>Descrição da meta</label>
@@ -213,7 +224,11 @@
       {% for info in criterios_info %}
       <div class="anexo-slot" id="criterio-{{ info.criterio_qualidade.id }}">
         <div class="anexo-slot-info">{{ info.criterio_qualidade.nome }}
-          {% if info.texto_apoio %}<div class="anexo-slot-apoio">{{ info.texto_apoio }}</div>{% endif %}
+          {% if info.texto_apoio %}
+          <div class="anexo-slot-apoio">{{ info.texto_apoio }}</div>
+          {% else %}
+          <div class="anexo-slot-apoio anexo-slot-apoio-pendente">Texto de apoio a definir</div>
+          {% endif %}
         </div>
         <div class="anexo-slot-arquivos">
           {% for ev in info.evidencias %}
@@ -591,6 +606,8 @@
 
 {% if not editando %}
 {{ catalogo_mes|json_script:"catalogo-mes" }}
+{{ sem_data_por_mes|json_script:"sem-data-por-mes" }}
+{{ metas_extra_info|json_script:"metas-extra-info" }}
 {{ atividades_principais|json_script:"ativ-principais" }}
 {{ secundarias_map|json_script:"secundarias-map" }}
 {{ metas_info|json_script:"metas-info" }}
@@ -604,6 +621,8 @@
   // código, para o script de visibilidade (acima) reagir; `preencher` nunca re-dispara (evita laço).
   (function () {
     var catalogo = JSON.parse(document.getElementById('catalogo-mes').textContent);
+    var semDataPorMes = JSON.parse(document.getElementById('sem-data-por-mes').textContent);
+    var metasExtra = JSON.parse(document.getElementById('metas-extra-info').textContent);
     var principais = JSON.parse(document.getElementById('ativ-principais').textContent);
     var secMap = JSON.parse(document.getElementById('secundarias-map').textContent);
     var metasInfo = JSON.parse(document.getElementById('metas-info').textContent);
@@ -615,6 +634,7 @@
     var campoMeta = document.getElementById('meta-desc');
     var painel = document.getElementById('sec-dd-painel');
     var ref = document.getElementById('entrega-ref');
+    var extra = document.getElementById('entrega-extra');
     var selT = document.getElementById('plano-tipo');
     if (!selM) { return; }
 
@@ -627,7 +647,12 @@
     function metasDoMes() {
       var ids = Object.keys(metasInfo);
       var c = catalogo[mes()];
-      if (mes() && c) { ids = ids.filter(function (id) { return c.hasOwnProperty(id); }); }
+      var semData = semDataPorMes[mes()] || [];   // metas 100% sem data liberadas nesse mês (Fase 1b)
+      if (mes() && c) {
+        ids = ids.filter(function (id) {
+          return c.hasOwnProperty(id) || semData.indexOf(Number(id)) !== -1;
+        });
+      }
       var t = tipoSel();            // só as metas do plano escolhido (Anexo × PI)
       if (t) { ids = ids.filter(function (id) { return tipoDe(metasInfo[id].codigo) === t; }); }
       return ids;
@@ -694,6 +719,40 @@
         ref.textContent = !ents.length ? '' : (ents.length === 1
           ? ('Esta é a entrega nº ' + ents[0].n + (ents[0].data ? ' — prevista para ' + ents[0].data.split('-').reverse().join('/') : ' — sem data fixa'))
           : ('Entregas no período: ' + ents.length));
+      }
+      if (extra) {
+        extra.innerHTML = ''; extra.className = '';
+        var info = meta ? metasExtra[meta] : null;
+        if (info) {
+          extra.className = 'painel-entrega';
+          var titulo = document.createElement('div');
+          titulo.innerHTML = '<strong>Informações da Entrega</strong>';
+          titulo.style.marginBottom = '6px';
+          extra.appendChild(titulo);
+          if (info.rotulos && info.rotulos.length) {
+            var lab = document.createElement('label');
+            lab.textContent = 'Qual processo decisório está sendo relatado?';
+            var sel = document.createElement('select');
+            sel.name = 'entrega_rotulo'; sel.required = true;
+            var optVazia = document.createElement('option'); optVazia.value = ''; optVazia.text = '— escolha —';
+            sel.appendChild(optVazia);
+            info.rotulos.forEach(function (r) {
+              var o = document.createElement('option'); o.value = r.n; o.text = r.rotulo; sel.appendChild(o);
+            });
+            var campo = document.createElement('div'); campo.className = 'field';
+            campo.appendChild(lab); campo.appendChild(sel);
+            extra.appendChild(campo);
+          }
+          if (info.nota_redundancia) {
+            var nota = document.createElement('div'); nota.className = 'field-hint';
+            nota.textContent = info.nota_redundancia; extra.appendChild(nota);
+          }
+          if (info.periodicidade === 'ultimo_mes_trimestre') {
+            var aviso = document.createElement('div'); aviso.className = 'field-hint';
+            aviso.textContent = 'Só pode ser registrada no último mês do trimestre.';
+            extra.appendChild(aviso);
+          }
+        }
       }
     }
 

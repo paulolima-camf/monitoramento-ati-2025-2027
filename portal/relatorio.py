@@ -27,7 +27,7 @@ from camf import catalogo_atividades as cat_ativ
 from camf import catalogo_datas as cat
 from camf import monitoramento_regras as regras
 from camf.models import (criterio_qualidade_meta, meta_padrao_monitoramento,
-                         meta_padrao_monitoramento_criterio, meta_regra_quantidade,
+                         meta_padrao_monitoramento_criterio, meta_prazo, meta_regra_quantidade,
                          registro_entrega, registro_entrega_atividade, registro_entrega_espaco,
                          registro_entrega_evidencia)
 
@@ -112,8 +112,9 @@ def relatorio_lista_view(request):
             feitas += 1 if registro else 0
         for meta in cat.metas_sem_data(reg):
             registro = feitos.get((reg.id, meta.id))
+            liberada = cat.metas_sem_data_liberada_no_mes(meta, ano, mes, reg.grupo_plano_trabalho)
             sem_planos['Participação Informada' if eh_pi(meta) else 'Anexo I.1'].append(
-                {'meta': meta, 'regiao': reg,
+                {'meta': meta, 'regiao': reg, 'liberada': liberada,
                  'registro': registro, 'preenchida': registro is not None})
 
     # Um bloco por plano, cada um com sua tabela do mês E o dropdown "sem data" logo abaixo.
@@ -203,6 +204,15 @@ def relatorio_novo_view(request):
         mes = cat.parse_mes(dados.get('periodo_avaliatorio'))
         if mes is None:
             erros.append('Escolha o mês do relatório.')
+        elif meta is not None and reg is not None and meta in cat.metas_sem_data(reg):
+            if not cat.metas_sem_data_liberada_no_mes(meta, mes[0], mes[1], reg.grupo_plano_trabalho):
+                erros.append('Esta meta só pode ser registrada no último mês do trimestre.')
+        rotulos_meta = []
+        if meta is not None and not erros:
+            rotulos_meta = list(meta_prazo.objects.filter(
+                meta_padrao_monitoramento=meta, rotulo__isnull=False))
+            if rotulos_meta and dados.get('entrega_rotulo') not in [str(p.n_entrega) for p in rotulos_meta]:
+                erros.append('Escolha qual processo decisório está sendo relatado.')
 
         if not erros:
             periodo = cat.mes_valor(*mes)
@@ -228,6 +238,10 @@ def relatorio_novo_view(request):
                 if len(prazos) == 1:
                     r.n_entrega = prazos[0].n_entrega
                     r.dt_prevista = prazos[0].data_prevista
+                elif rotulos_meta:
+                    # Meta sem data com entregas rotuladas (ex. meta 7 — processos decisórios não
+                    # intercambiáveis): a ATI escolhe qual processo está relatando (Fase 1b).
+                    r.n_entrega = int(dados['entrega_rotulo'])
                 _aplicar_campos(r, dados)
                 r.save()
                 notas = regras.calcular_notas(r)
@@ -235,7 +249,10 @@ def relatorio_novo_view(request):
                     setattr(r, campo, valor)
                 r.save()
                 _sincronizar_vinculos(r, inst, dados)
-            messages.success(request, 'Relatório iniciado. Agora anexe as evidências e confira a nota.')
+            if r.situacao_execucao == 'concluida':
+                messages.success(request, 'Relatório iniciado. Agora anexe as evidências e confira a nota.')
+            else:
+                messages.success(request, 'Relatório iniciado.')
             faltando = _campos_faltando(r)
             if faltando:
                 messages.warning(request, 'Ainda falta preencher: ' + ', '.join(faltando) + '.')
@@ -254,6 +271,28 @@ def relatorio_novo_view(request):
                 {'n': pr.n_entrega, 'data': pr.data_prevista.isoformat() if pr.data_prevista else None})
         catalogo_mes[m['valor']] = por_meta
 
+    # Metas 100% sem data (Fase 1b): liberadas em qualquer mês, exceto periodicidade especial
+    # ('ultimo_mes_trimestre', ex. meta 16) — aí só no mês que fecha o trimestre.
+    reg_do_grupo = regioes.filter(grupo_plano_trabalho=grupo).first()
+    metas_sem_data = list(cat.metas_sem_data(reg_do_grupo)) if reg_do_grupo else []
+    sem_data_por_mes = {}
+    for m in meses:
+        ano_m, mes_m = cat.parse_mes(m['valor'])
+        sem_data_por_mes[m['valor']] = [
+            meta.id for meta in metas_sem_data
+            if cat.metas_sem_data_liberada_no_mes(meta, ano_m, mes_m, grupo)]
+    # Conteúdo do painel "Informações da Entrega" pras metas sem data: rótulo por processo
+    # decisório (meta 7), nota de redundância (12/17) e aviso de periodicidade (16).
+    metas_extra_info = {}
+    for meta in metas_sem_data:
+        rotulos = [{'n': p.n_entrega, 'rotulo': p.rotulo} for p in
+                   meta_prazo.objects.filter(meta_padrao_monitoramento=meta, rotulo__isnull=False)
+                   .order_by('n_entrega')]
+        if rotulos or meta.nota_redundancia or meta.periodicidade_sem_data != 'livre':
+            metas_extra_info[meta.id] = {
+                'rotulos': rotulos, 'nota_redundancia': meta.nota_redundancia or '',
+                'periodicidade': meta.periodicidade_sem_data}
+
     metas_padrao = meta_padrao_monitoramento.objects.filter(
         grupo_plano_trabalho__in=[r.grupo_plano_trabalho for r in regioes])
     rotulo_tipo = dict(TIPO_PLANO_CHOICES)
@@ -267,6 +306,8 @@ def relatorio_novo_view(request):
         'tipos_plano': tipos_plano,
         'meses': meses,
         'catalogo_mes': catalogo_mes,
+        'sem_data_por_mes': sem_data_por_mes,
+        'metas_extra_info': metas_extra_info,
         'metas_padrao': metas_padrao,
         'metas_info': {m.id: {'codigo': m.codigo, 'descricao': m.descricao} for m in metas_padrao},
         'atividades_principais': _mapa_principais(regioes, metas_padrao),
@@ -376,6 +417,21 @@ def relatorio_editar_view(request, pk):
         trimestre_fim_prazo = cat.fim_do_trimestre(
             registro.dt_prevista, registro.meta_padrao_monitoramento.grupo_plano_trabalho).isoformat()
 
+    # Painel "Informações da Entrega" (Fase 1b) — conteúdo pras metas sem data: qual processo
+    # decisório foi escolhido (meta 7), nota de redundância (12/17), aviso de periodicidade (16).
+    meta_atual = registro.meta_padrao_monitoramento
+    entrega_info = {}
+    if registro.n_entrega:
+        rotulo = meta_prazo.objects.filter(
+            meta_padrao_monitoramento=meta_atual, n_entrega=registro.n_entrega,
+            rotulo__isnull=False).values_list('rotulo', flat=True).first()
+        if rotulo:
+            entrega_info['rotulo'] = rotulo
+    if meta_atual.nota_redundancia:
+        entrega_info['nota_redundancia'] = meta_atual.nota_redundancia
+    if meta_atual.periodicidade_sem_data == 'ultimo_mes_trimestre':
+        entrega_info['periodicidade'] = 'ultimo_mes_trimestre'
+
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': True, 'registro': registro, 'erros': erros, 'dados': _dados_de(registro),
         'regioes': _regioes_da_conta(inst) if inst else regiao.objects.none(),
@@ -408,6 +464,7 @@ def relatorio_editar_view(request, pk):
         'faixas_quantidade': faixas_quantidade,
         'dt_prevista_iso': registro.dt_prevista.isoformat() if registro.dt_prevista else None,
         'trimestre_fim_prazo': trimestre_fim_prazo,
+        'entrega_info': entrega_info,
         'indica_quantitativa': registro.meta_padrao_monitoramento.indica_quantitativa,
     }))
 
