@@ -10,7 +10,7 @@
   {% if ambiente_dev %}<div class="proto-badge" title="Esta faixa não aparece em produção">ambiente de desenvolvimento · banco local</div>{% endif %}
   <div class="login-screen">
     <div class="login-card">
-      <div class="login-mark">CAMF</div>
+      <img class="login-mark" src="{% static 'portal/camf-logo.png' %}" alt="CAMF" width="56" height="52">
       <h1>Portal de Dados das ATIs</h1>
       <p class="login-sub">Sistema de Monitoramento CAMF · ciclo 2025–2027</p>
       {% if erro %}<div class="login-erro">{{ erro }}</div>{% endif %}

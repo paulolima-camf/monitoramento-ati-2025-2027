@@ -165,11 +165,11 @@ class ContrasteWcag(SimpleTestCase):
                     razao, self.MINIMO,
                     f'{rotulo_tema} · {rotulo}: {razao:.2f}:1 (mínimo {self.MINIMO})')
 
-    def test_tema_escuro_o_padrao(self):
-        self._conferir_tema(':root {', 'ESCURO (padrão)')
+    def test_tema_claro_o_padrao(self):
+        self._conferir_tema(':root {', 'CLARO (padrão)')
 
-    def test_tema_claro_a_alternativa(self):
-        self._conferir_tema(':root[data-theme="light"]', 'CLARO')
+    def test_tema_escuro_a_alternativa(self):
+        self._conferir_tema(':root[data-theme="dark"]', 'ESCURO')
 
 
 class CssBemFormado(SimpleTestCase):
