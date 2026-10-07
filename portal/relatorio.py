@@ -10,12 +10,14 @@ O registro é criado primeiro (com os campos de texto e os vínculos); as evidê
 anexadas na tela de edição, quando o registro já tem id — é lá que faz sentido subir arquivo por
 critério e ver a prévia de nota.
 """
+import os
 import uuid
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 
 from ati_camf.blocos import BLOCOS
 from ati_camf.models import TIPO_PLANO_CHOICES, instituicao_regiao, plano, regiao
@@ -24,8 +26,9 @@ from ati_acomp.models import espaco_participativo
 from camf import catalogo_atividades as cat_ativ
 from camf import catalogo_datas as cat
 from camf import monitoramento_regras as regras
-from camf.models import (criterio_qualidade_meta, meta_padrao_monitoramento, registro_entrega,
-                         registro_entrega_atividade, registro_entrega_espaco,
+from camf.models import (criterio_qualidade_meta, meta_padrao_monitoramento,
+                         meta_padrao_monitoramento_criterio, meta_regra_quantidade,
+                         registro_entrega, registro_entrega_atividade, registro_entrega_espaco,
                          registro_entrega_evidencia)
 
 from .views import escopo_do_usuario, instituicoes_do_usuario
@@ -203,11 +206,20 @@ def relatorio_novo_view(request):
 
         if not erros:
             periodo = cat.mes_valor(*mes)
+            # Alerta de duplicidade → registro já enviado: se já existe um registro desta conta
+            # para esta meta×região×mês (o jeito "Novo relatório" solto não passa pelo link direto
+            # do panorama, que já evita isso), abre o existente em vez de criar um segundo.
+            existente = _registros_da_conta(insts).filter(
+                meta_padrao_monitoramento=meta, regiao=reg, periodo_avaliatorio=periodo).first()
+            if existente is not None:
+                messages.info(request, 'Já existe um registro para esta meta neste mês e região — '
+                                       'abrindo o existente.')
+                return redirect('portal:relatorio_editar', pk=existente.pk)
             with transaction.atomic():
                 r = registro_entrega(
                     id_externo=uuid.uuid4().hex, origem=f'{_sigla(inst)}-{reg.codigo}',
                     meta_padrao_monitoramento=meta, regiao=reg,
-                    periodo_avaliatorio=periodo,
+                    periodo_avaliatorio=periodo, preenchido_por=request.user,
                 )
                 # Atrela à entrega do cronograma: se aquele mês tem UMA entrega dessa meta, grava o
                 # número e a data prevista. Se tem várias (raro), fica em aberto (ver Questões em aberto).
@@ -218,8 +230,15 @@ def relatorio_novo_view(request):
                     r.dt_prevista = prazos[0].data_prevista
                 _aplicar_campos(r, dados)
                 r.save()
+                notas = regras.calcular_notas(r)
+                for campo, valor in notas.items():
+                    setattr(r, campo, valor)
+                r.save()
                 _sincronizar_vinculos(r, inst, dados)
             messages.success(request, 'Relatório iniciado. Agora anexe as evidências e confira a nota.')
+            faltando = _campos_faltando(r)
+            if faltando:
+                messages.warning(request, 'Ainda falta preencher: ' + ', '.join(faltando) + '.')
             return redirect('portal:relatorio_editar', pk=r.pk)
 
     grupos = list({r.grupo_plano_trabalho for r in regioes})
@@ -270,42 +289,93 @@ def relatorio_editar_view(request, pk):
     inst = _inst_unica(insts)
     registro = get_object_or_404(_registros_da_conta(insts), pk=pk)
 
+    # Trava real (Fase 1): registro enviado vira read-only pela ATI. Nenhuma reabertura por
+    # complementação ainda (Fase 5) — essa condição entra quando a janela existir.
+    pode_editar = inst is not None and registro.enviado_em is None
+
     erros = []
-    if request.method == 'POST' and inst is not None:
+    if request.method == 'POST' and pode_editar:
         acao = request.POST.get('acao')
         if acao == 'evidencia':
             erros = _adicionar_evidencia(request, registro)
             if not erros:
                 messages.success(request, 'Evidência anexada.')
-                return redirect('portal:relatorio_editar', pk=pk)
+                tipo = request.POST.get('tipo') or 'produto_principal'
+                ancora = 'produto-principal' if tipo != 'criterio' else f"criterio-{request.POST.get('criterio')}"
+                return redirect(f"{reverse('portal:relatorio_editar', args=[pk])}#{ancora}")
         elif acao == 'remover_evidencia':
             registro_entrega_evidencia.objects.filter(
                 registro_entrega=registro, id=request.POST.get('evidencia_id')).delete()
             messages.success(request, 'Evidência removida.')
             return redirect('portal:relatorio_editar', pk=pk)
         else:
+            situacao_antiga = registro.situacao_execucao
+            limpou = False
             with transaction.atomic():
                 _aplicar_campos(registro, request.POST)
                 registro.periodo_avaliatorio = (request.POST.get('periodo_avaliatorio')
                                                 or registro.periodo_avaliatorio)[:30]
-                # nota_prazo é entrada (a régua de prazo/J5 está em aberto) — aceita se enviada.
-                np = request.POST.get('nota_prazo')
-                if np not in (None, ''):
-                    registro.nota_prazo = np
+                registro.preenchido_por = request.user
+                # Corrigir um "Concluída" marcado por engano (pedido do João, 07/10/2026): ao
+                # sair de Concluída pra qualquer outra situação, apaga o que só fazia sentido
+                # como Concluída — evidências, data de entrega, quantidade. O aviso/confirmação
+                # já aconteceu no navegador (JS, antes do POST); aqui só executa. Não reverte:
+                # se a ATI confirmou, assumimos que foi erro de preenchimento mesmo.
+                if situacao_antiga == 'concluida' and registro.situacao_execucao != 'concluida':
+                    registro_entrega_evidencia.objects.filter(registro_entrega=registro).delete()
+                    registro.dt_entrega = None
+                    registro.qtd_metas_aplicadas = None
+                    limpou = True
                 notas = regras.calcular_notas(registro)
                 for campo, valor in notas.items():
                     setattr(registro, campo, valor)
                 registro.save()
                 _sincronizar_vinculos(registro, inst, request.POST)
-            messages.success(request, 'Relatório salvo. Nota recalculada.')
+            if limpou:
+                messages.success(request, 'Relatório salvo — como a situação deixou de ser '
+                                          '"Concluída", as evidências, a data de entrega e a '
+                                          'quantidade foram apagadas.')
+            else:
+                messages.success(request, 'Relatório salvo. Nota recalculada.')
+            faltando = _campos_faltando(registro)
+            if faltando:
+                messages.warning(request, 'Ainda falta preencher: ' + ', '.join(faltando) + '.')
             return redirect('portal:relatorio_editar', pk=pk)
 
     notas = regras.calcular_notas(registro)
-    criterios = registro.meta_padrao_monitoramento.criterios_qualidade.all()
     principal = cat_ativ.atividade_principal(registro.meta_padrao_monitoramento, registro.regiao)
     plano_meta = cat_ativ.plano_da_meta(registro.meta_padrao_monitoramento, registro.regiao)
     secundarias = _secundarias_do_plano(
         plano_meta, excluir_codigo=principal.codigo if principal else None) if plano_meta else []
+    sel_codigos = set(registro_entrega_atividade.objects
+                      .filter(registro_entrega=registro, principal=False)
+                      .values_list('atividade__codigo', flat=True))
+
+    # Entrega e Evidências (Fase 1): um slot por critério, com o texto de apoio desta meta
+    # (meta_padrao_monitoramento_criterio.texto_apoio) e as evidências já anexadas àquele critério.
+    evidencias = list(registro_entrega_evidencia.objects.filter(registro_entrega=registro))
+    for e in evidencias:
+        e.nome_arquivo = os.path.basename(e.arquivo.name)
+    criterios_info = list(
+        meta_padrao_monitoramento_criterio.objects
+        .filter(meta_padrao_monitoramento=registro.meta_padrao_monitoramento)
+        .select_related('criterio_qualidade').order_by('criterio_qualidade__nome'))
+    for info in criterios_info:
+        info.evidencias = [e for e in evidencias
+                           if e.tipo == 'criterio' and e.criterio_qualidade_meta_id == info.criterio_qualidade_id]
+
+    # Prévia ao vivo (Nota de Prazo e Nota de Quantidade, sem round-trip — pedido do João em
+    # 07/10/2026): o navegador só precisa da régua fixa de dias de atraso (já embutida no JS) e
+    # destes dois dados pequenos — a faixa de quantidade da região e o fim do trimestre de
+    # `dt_prevista` (pré-calculado aqui, não reimplementamos o cálculo de trimestre em JS).
+    faixas_quantidade = list(meta_regra_quantidade.objects.filter(
+        meta_padrao_monitoramento=registro.meta_padrao_monitoramento, regiao=registro.regiao
+    ).values('valor_min', 'valor_max', 'nota'))
+    trimestre_fim_prazo = None
+    if registro.dt_prevista:
+        trimestre_fim_prazo = cat.fim_do_trimestre(
+            registro.dt_prevista, registro.meta_padrao_monitoramento.grupo_plano_trabalho).isoformat()
+
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': True, 'registro': registro, 'erros': erros, 'dados': _dados_de(registro),
         'regioes': _regioes_da_conta(inst) if inst else regiao.objects.none(),
@@ -320,9 +390,8 @@ def relatorio_editar_view(request, pk):
         # campo próprio (travado). Pré-seleção por código, porque o id pode variar entre as linhas
         # repetidas da mesma atividade no orçamento.
         'secundarias_opcoes': _opcoes(secundarias),
-        'sel_codigos': set(registro_entrega_atividade.objects
-                           .filter(registro_entrega=registro, principal=False)
-                           .values_list('atividade__codigo', flat=True)),
+        'secundarias_selecionadas': [a for a in secundarias if a.codigo in sel_codigos],
+        'sel_codigos': sel_codigos,
         'sel_espacos': set(registro_entrega_espaco.objects
                            .filter(registro_entrega=registro).values_list('espaco_participativo_id', flat=True)),
         'situacao_execucao_choices': _choices('situacao_execucao'),
@@ -330,10 +399,16 @@ def relatorio_editar_view(request, pk):
         'mapa_visibilidade': regras.mapa_visibilidade(),
         'metas_quantitativas': list(meta_padrao_monitoramento.objects
                                     .filter(indica_quantitativa=True).values_list('id', flat=True)),
-        'criterios': criterios,
-        'evidencias': registro_entrega_evidencia.objects.filter(registro_entrega=registro),
+        'criterios_info': criterios_info,
+        'evidencias': evidencias,
+        'evidencias_produto_principal': [e for e in evidencias if e.tipo == 'produto_principal'],
+        'evidencias_outras': [e for e in evidencias if e.tipo in ('relatorio', 'outro')],
         'notas': notas,
-        'pode_editar': inst is not None,
+        'pode_editar': pode_editar,
+        'faixas_quantidade': faixas_quantidade,
+        'dt_prevista_iso': registro.dt_prevista.isoformat() if registro.dt_prevista else None,
+        'trimestre_fim_prazo': trimestre_fim_prazo,
+        'indica_quantitativa': registro.meta_padrao_monitoramento.indica_quantitativa,
     }))
 
 
@@ -350,8 +425,54 @@ def _aplicar_campos(registro, dados):
     registro.situacao_prazo = dados.get('situacao_prazo') or None
     registro.necessita_acomp_camf = bool(dados.get('necessita_acomp_camf'))
     registro.dt_entrega = dados.get('dt_entrega') or None
-    qtd = dados.get('qtd_metas_aplicadas')
-    registro.qtd_metas_aplicadas = qtd if qtd not in (None, '') else None
+    # Campo texto (não "number"): "number" com vírgula decimal (comum no Brasil, ex. "150,5")
+    # é inválido pro navegador, que silenciosamente reseta o campo pra vazio sem mostrar erro —
+    # era exatamente o bug de "quantidade não salva" relatado em 07/10/2026. Aceita os dois.
+    qtd = (dados.get('qtd_metas_aplicadas') or '').strip().replace(',', '.')
+    registro.qtd_metas_aplicadas = qtd or None
+
+
+# Rótulo de cada campo de texto simples (pra compor o aviso de "falta preencher").
+_ROTULO_TEXTO = {
+    'justificativa': 'Justificativa', 'metodologia': 'Metodologia',
+    'desafios': 'Desafios e dificuldades', 'estrategias': 'Estratégias adotadas',
+    'proximos_passos': 'Próximos passos',
+}
+
+
+def _campos_faltando(registro):
+    """Campos que a situação atual exige (regra da Irla, `campos_visiveis`) e ainda estão vazios —
+    vira aviso ao clicar "Salvar rascunho" (não bloqueia o salvar; rascunho pode ficar incompleto,
+    a ATI volta depois). Consulta o banco direto, pra servir tanto o 'novo' quanto o 'editar' sem
+    precisar que quem chama já tenha os critérios/evidências em mãos."""
+    visiveis = regras.campos_visiveis(registro.situacao_execucao, registro.situacao_prazo)
+    faltando = []
+    for bloco, rotulo in _ROTULO_TEXTO.items():
+        if bloco in visiveis and not getattr(registro, bloco):
+            faltando.append(rotulo)
+    if 'acomp_camf' in visiveis and registro.necessita_acomp_camf and not registro.acomp_camf_descricao:
+        faltando.append('Descrição do acompanhamento CAMF')
+    if 'data_entrega' in visiveis and not registro.dt_entrega:
+        faltando.append('Data de entrega')
+    if ('quantidade' in visiveis and registro.meta_padrao_monitoramento.indica_quantitativa
+            and registro.qtd_metas_aplicadas is None):
+        faltando.append('Quantidade aplicada')
+    if 'documentacao' in visiveis:
+        tem_produto_principal = registro_entrega_evidencia.objects.filter(
+            registro_entrega=registro, tipo='produto_principal').exists()
+        if not tem_produto_principal:
+            faltando.append('Produto principal (anexo)')
+    if 'criterios_qualidade' in visiveis:
+        exigidos = (meta_padrao_monitoramento_criterio.objects
+                    .filter(meta_padrao_monitoramento=registro.meta_padrao_monitoramento)
+                    .select_related('criterio_qualidade'))
+        atendidos = set(registro_entrega_evidencia.objects.filter(
+            registro_entrega=registro, tipo='criterio', criterio_qualidade_meta__isnull=False
+        ).values_list('criterio_qualidade_meta_id', flat=True))
+        for info in exigidos:
+            if info.criterio_qualidade_id not in atendidos:
+                faltando.append(f'Critério de qualidade: {info.criterio_qualidade.nome}')
+    return faltando
 
 
 def _sincronizar_vinculos(registro, inst, dados):
@@ -422,6 +543,5 @@ def _dados_de(registro):
         'necessita_acomp_camf': registro.necessita_acomp_camf,
         'dt_entrega': registro.dt_entrega.isoformat() if registro.dt_entrega else '',
         'qtd_metas_aplicadas': registro.qtd_metas_aplicadas if registro.qtd_metas_aplicadas is not None else '',
-        'nota_prazo': registro.nota_prazo if registro.nota_prazo is not None else '',
     })
     return d

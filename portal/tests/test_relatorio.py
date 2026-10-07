@@ -71,9 +71,12 @@ class NotaEVisibilidade(MonitoramentoBase):
         self.assertNotIn('proximos_passos', concl)  # dentro do prazo fecha próximos passos
 
     def test_nota_item_composta(self):
+        # nota_prazo agora é calculada (dt_entrega × dt_prevista) — "10" aqui vem de entrega no
+        # prazo, não mais de um valor digitado direto no campo.
         r = registro_entrega.objects.create(
             id_externo='x1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
-            regiao=self.r3, qtd_metas_aplicadas=Decimal('280'), nota_prazo=Decimal('10'))
+            regiao=self.r3, qtd_metas_aplicadas=Decimal('280'),
+            dt_prevista='2026-09-30', dt_entrega='2026-09-30')
         registro_entrega_evidencia.objects.create(
             registro_entrega=r, tipo='criterio', criterio_qualidade_meta=self.criterio,
             arquivo=SimpleUploadedFile('e.pdf', b'x'))
@@ -84,6 +87,38 @@ class NotaEVisibilidade(MonitoramentoBase):
         self.assertEqual(notas['nota_item'], Decimal('8.50'))
         # sem pesquisa: 10*.35+10*.35+10*.30 = 10
         self.assertEqual(notas['nota_item_sem_pesquisa'], Decimal('10.00'))
+
+    def test_nota_qualidade_por_faixa(self):
+        """Por faixa (Dicionário de Metas, "Critérios Gerais", 07/10/2026) — não é mais
+        10 × (atendidos/exigidos) contínuo. Com 3 critérios exigidos, as 4 faixas:
+        0/3=0%→0; 1/3≈33%→4 (abaixo de 50%); 2/3≈66%→7 (no mínimo 50%); 3/3=100%→10."""
+        criterio2 = criterio_qualidade_meta.objects.create(nome='Relatoria e Memória do Processo')
+        criterio3 = criterio_qualidade_meta.objects.create(nome='Publicização e Transparência')
+        meta_pad2 = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='99', descricao='Meta de teste — 3 critérios',
+            produto_principal='x', peso=1, indica_quantitativa=False)
+        for c in (self.criterio, criterio2, criterio3):
+            meta_padrao_monitoramento_criterio.objects.create(
+                meta_padrao_monitoramento=meta_pad2, criterio_qualidade=c)
+        r = registro_entrega.objects.create(
+            id_externo='x2', origem='NACAB-R3', meta_padrao_monitoramento=meta_pad2, regiao=self.r3)
+
+        self.assertEqual(regras.nota_qualidade(r), Decimal('0'))  # 0/3 = 0%
+
+        registro_entrega_evidencia.objects.create(
+            registro_entrega=r, tipo='criterio', criterio_qualidade_meta=self.criterio,
+            arquivo=SimpleUploadedFile('a.pdf', b'x'))
+        self.assertEqual(regras.nota_qualidade(r), Decimal('4'))  # 1/3 ≈ 33% -> 4, não 3.33
+
+        registro_entrega_evidencia.objects.create(
+            registro_entrega=r, tipo='criterio', criterio_qualidade_meta=criterio2,
+            arquivo=SimpleUploadedFile('b.pdf', b'x'))
+        self.assertEqual(regras.nota_qualidade(r), Decimal('7'))  # 2/3 ≈ 66% -> 7, não 6.67
+
+        registro_entrega_evidencia.objects.create(
+            registro_entrega=r, tipo='criterio', criterio_qualidade_meta=criterio3,
+            arquivo=SimpleUploadedFile('c.pdf', b'x'))
+        self.assertEqual(regras.nota_qualidade(r), Decimal('10'))  # 3/3 = 100%
 
 
 class TelasRelatorio(MonitoramentoBase):
@@ -136,6 +171,95 @@ class TelasRelatorio(MonitoramentoBase):
         self.assertEqual(reg.metodologia, 'assim')
         self.assertEqual(reg.nota_quantidade, 10)
 
+    def test_editar_aceita_quantidade_com_virgula(self):
+        """Bug relatado em 07/10/2026: campo era `type="number"`, que descarta silenciosamente
+        valor com vírgula decimal (comum no Brasil) sem mostrar erro nenhum. Virou campo de
+        texto comum, e o servidor normaliza vírgula pra ponto antes de gravar."""
+        reg = registro_entrega.objects.create(
+            id_externo='y2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        c = self.entrar(self.user_nacab)
+        r = c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'concluida',
+            'situacao_prazo': 'dentro', 'qtd_metas_aplicadas': '150,5'})
+        self.assertRedirects(r, reverse('portal:relatorio_editar', args=[reg.pk]))
+        reg.refresh_from_db()
+        self.assertEqual(reg.qtd_metas_aplicadas, Decimal('150.50'))
+        self.assertEqual(reg.nota_quantidade, 6)  # faixa 135–199 (ver setUpTestData)
+
+    def test_sair_de_concluida_apaga_evidencias_entrega_e_quantidade(self):
+        """Pedido do João em 07/10/2026: corrigir um "Concluída" marcado por engano — ao mudar
+        pra qualquer outra situação, apaga o que só fazia sentido como Concluída. A confirmação
+        em si é no navegador (JS); o servidor só executa quando o POST chega."""
+        reg = registro_entrega.objects.create(
+            id_externo='y6', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            situacao_prazo='dentro', dt_entrega='2026-09-15', qtd_metas_aplicadas=Decimal('280'))
+        registro_entrega_evidencia.objects.create(
+            registro_entrega=reg, tipo='criterio', criterio_qualidade_meta=self.criterio,
+            arquivo=SimpleUploadedFile('a.pdf', b'x'))
+        c = self.entrar(self.user_nacab)
+        r = c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'em_andamento',
+            'metodologia': 'corrigindo'}, follow=True)
+        reg.refresh_from_db()
+        self.assertEqual(reg.situacao_execucao, 'em_andamento')
+        self.assertIsNone(reg.dt_entrega)
+        self.assertIsNone(reg.qtd_metas_aplicadas)
+        self.assertEqual(registro_entrega_evidencia.objects.filter(registro_entrega=reg).count(), 0)
+        from django.contrib.messages import get_messages
+        avisos = ' | '.join(str(m) for m in get_messages(r.wsgi_request))
+        self.assertIn('apagadas', avisos)
+
+    def test_manter_concluida_nao_apaga_nada(self):
+        """Salvar de novo com a MESMA situação (Concluída -> Concluída) não deve disparar a
+        limpeza — só a transição concluída -> outra coisa apaga."""
+        reg = registro_entrega.objects.create(
+            id_externo='y7', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            situacao_prazo='dentro', dt_entrega='2026-09-15', qtd_metas_aplicadas=Decimal('280'))
+        c = self.entrar(self.user_nacab)
+        c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'concluida',
+            'situacao_prazo': 'dentro', 'dt_entrega': '2026-09-15', 'qtd_metas_aplicadas': '280'})
+        reg.refresh_from_db()
+        self.assertEqual(reg.dt_entrega.isoformat(), '2026-09-15')
+        self.assertEqual(reg.qtd_metas_aplicadas, Decimal('280.00'))
+
+    def test_salvar_rascunho_avisa_campos_faltando(self):
+        """Pedido do João em 07/10/2026: não trava o salvar (rascunho pode ficar incompleto), mas
+        avisa — como mensagem, não como bloco fixo no Resumo."""
+        from django.contrib.messages import get_messages
+        reg = registro_entrega.objects.create(
+            id_externo='y4', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        c = self.entrar(self.user_nacab)
+        r = c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'concluida',
+            'situacao_prazo': 'dentro'}, follow=True)
+        avisos = ' | '.join(str(m) for m in get_messages(r.wsgi_request))
+        self.assertIn('Data de entrega', avisos)
+        self.assertIn('Critério de qualidade', avisos)
+        self.assertIn('Produto principal', avisos)
+
+    def test_salvar_rascunho_sem_aviso_quando_completo(self):
+        reg = registro_entrega.objects.create(
+            id_externo='y5', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        registro_entrega_evidencia.objects.create(
+            registro_entrega=reg, tipo='produto_principal', arquivo=SimpleUploadedFile('p.pdf', b'x'))
+        registro_entrega_evidencia.objects.create(
+            registro_entrega=reg, tipo='criterio', criterio_qualidade_meta=self.criterio,
+            arquivo=SimpleUploadedFile('c.pdf', b'x'))
+        c = self.entrar(self.user_nacab)
+        r = c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'concluida',
+            'situacao_prazo': 'dentro', 'dt_entrega': '2026-09-15', 'qtd_metas_aplicadas': '280',
+            'metodologia': 'x', 'desafios': 'x', 'estrategias': 'x'}, follow=True)
+        from django.contrib.messages import get_messages
+        tags = [m.tags for m in get_messages(r.wsgi_request)]
+        self.assertNotIn('warning', tags)
+
     def test_camf_e_redirecionada(self):
         r = self.entrar(self.user_camf).get(reverse('portal:relatorio_novo'))
         self.assertRedirects(r, reverse('portal:relatorio'))
@@ -151,7 +275,10 @@ class AcessoEvidencia(MonitoramentoBase):
         r = c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
             'acao': 'evidencia', 'tipo': 'criterio', 'criterio': self.criterio.id,
             'arquivo': SimpleUploadedFile('prova.pdf', b'conteudo', 'application/pdf')})
-        self.assertRedirects(r, reverse('portal:relatorio_editar', args=[reg.pk]))
+        # Volta com âncora pro critério (07/10/2026): quem anexa o 4º/5º critério não perde a
+        # posição de rolagem ao recarregar.
+        self.assertRedirects(
+            r, f"{reverse('portal:relatorio_editar', args=[reg.pk])}#criterio-{self.criterio.id}")
         ev = registro_entrega_evidencia.objects.get()
         url = ev.arquivo.url
         # a NACAB baixa a dela; a Guaicuy recebe 404; a CAMF baixa

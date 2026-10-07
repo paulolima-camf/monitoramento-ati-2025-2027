@@ -282,7 +282,9 @@ table.data tbody tr:hover { background: var(--surface-2); }
 .field .errorlist { list-style: none; padding: 0; margin: 4px 0 0; color: var(--bad); font-size: 12px; }
 
 /* ---------- Formulário CRUD ---------- */
-.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; max-width: 720px; }
+/* Sem max-width: o card pode ser bem mais largo que 720px em telas grandes, e o formulário deve
+   acompanhar — era isso que sobrava como espaço em branco à direita (achado de 07/10/2026). */
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; }
 .form-grid .field-wide { grid-column: 1 / -1; }
 /* Fileira de três (ID atividade · atividade principal · secundárias) ocupando a largura toda. */
 .form-grid .campo-trio { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px 20px; }
@@ -589,6 +591,35 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
 .form-section-title {
   margin-top: 24px; margin-bottom: 8px; font-size: 11.5px; text-transform: uppercase;
   letter-spacing: .06em; color: var(--muted); font-weight: 700;
+}
+
+/* Anexo compacto por slot (07/10/2026): a primeira versão (uma tabela + um mini-formulário por
+   produto principal/critério) ficou longa demais com até 6 critérios. Virou uma linha só por
+   slot — nome, arquivos já anexados como chip, e o formulário de upload inline. A descrição,
+   opcional, só aparece ao clicar em "+ descrição" (ver script em relatorio_form.html). */
+.anexo-slot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
+.anexo-slot:last-child { border-bottom: none; }
+.anexo-slot-info { flex: 0 0 220px; font-size: 13.5px; color: var(--ink); }
+.anexo-slot-apoio { color: var(--muted); font-size: 11.5px; font-weight: 400; margin-top: 2px; }
+.anexo-slot-arquivos { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 160px; }
+.anexo-slot-vazio { font-size: 12.5px; color: var(--muted); }
+.chip { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 3px 6px; font-size: 12.5px; }
+.chip a { color: var(--accent-strong); text-decoration: none; }
+.chip-x { display: inline; margin: 0; }
+.chip-x button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 0 0 0 2px; line-height: 1; }
+.chip-x button:hover { color: var(--bad); }
+.anexo-slot-form { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.anexo-slot-arquivo { font-size: 12.5px; max-width: 170px; }
+.anexo-slot-tipo { font-size: 12.5px; padding: 5px 6px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--paper); }
+.anexo-desc-toggle { background: none; border: none; color: var(--accent-strong); font-size: 12px; cursor: pointer; padding: 0; text-decoration: underline; }
+.anexo-desc-input { font-size: 12.5px; padding: 5px 8px; max-width: 160px; border-radius: var(--radius-sm); border: 1px solid var(--line); }
+
+/* Aviso de caráter provisório (07/10/2026): a nota é autodeclarada pela ATI até a CAMF revisar —
+   este relatório pode compor documentação de auditoria externa, então o aviso precisa ser visível,
+   não discreto como um field-hint comum. Usa os tokens de "atenção" (amarelo), não de erro. */
+.aviso-provisorio {
+  margin-top: 16px; padding: 10px 12px; border-radius: var(--radius-sm);
+  background: var(--warn-soft); color: var(--warn); font-size: 13px; line-height: 1.5;
 }
 
 /* Botão de ação destrutiva, preenchido — diferente do `.btn-danger`, que é só texto vermelho

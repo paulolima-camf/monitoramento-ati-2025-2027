@@ -10,10 +10,11 @@
 <div class="erro-box"><h4>{{ erros|length }} problema(s):</h4><ul>{% for e in erros %}<li>{{ e }}</li>{% endfor %}</ul></div>
 {% endif %}
 
+<form method="post" id="form-relatorio">
+  {% csrf_token %}
 <div class="panel">
+  <div class="panel-head"><div><h3>1. Identificação</h3></div></div>
   <div class="panel-body pad">
-    <form method="post">
-      {% csrf_token %}
       <div class="form-grid">
         {% if editando %}
         <div class="field"><label>Região</label><div class="valor-fixo">{{ registro.regiao.codigo }}</div></div>
@@ -91,10 +92,17 @@
           <div class="valor-fixo" id="meta-desc">—</div>
         </div>
         {% endif %}
+      </div>
+  </div>
+</div>
 
+<div class="panel">
+  <div class="panel-head"><div><h3>2. Execução e acompanhamento</h3></div></div>
+  <div class="panel-body pad">
+      <div class="form-grid">
         <div class="field">
           <label for="situacao_execucao">Status da meta</label>
-          <select id="situacao_execucao" name="situacao_execucao">
+          <select id="situacao_execucao" name="situacao_execucao" {% if editando %}data-original="{{ registro.situacao_execucao|default:'' }}"{% endif %}>
             <option value="">— escolha —</option>
             {% for val, label in situacao_execucao_choices %}<option value="{{ val }}" {% if dados.situacao_execucao == val %}selected{% endif %}>{{ label }}</option>{% endfor %}
           </select>
@@ -144,44 +152,200 @@
           <label class="chk"><input type="checkbox" name="necessita_acomp_camf" {% if dados.necessita_acomp_camf %}checked{% endif %}> Necessita acompanhamento da CAMF</label>
           <textarea id="acomp_camf_descricao" name="acomp_camf_descricao" placeholder="Descrever o acompanhamento necessário">{{ dados.acomp_camf_descricao }}</textarea>
         </div>
+      </div>
+  </div>
+</div>
+</form>
 
-        <!-- Bloco de avaliação (só abre quando a meta é "Concluída") -->
-        <div class="field field-wide" data-bloco="avaliacao"><div class="aval-titulo">Avaliação (meta concluída)</div></div>
-        <div class="field field-wide" data-bloco="data_entrega">
-          {% if editando and registro.dt_prevista %}<div class="valor-fixo">Data prevista (cronograma): <strong>{{ registro.dt_prevista|date:"d/m/Y" }}</strong></div>{% endif %}
-          <label for="dt_entrega">Data de entrega (real)</label>
-          <input type="date" id="dt_entrega" name="dt_entrega" value="{{ dados.dt_entrega }}">
-          <div class="field-hint">A data real da entrega — é contra a data prevista que a nota de prazo é calculada.</div>
+<!-- Bloco 3 (Entrega e Evidências): só existe na tela de EDIÇÃO (editando=True). No "novo", o
+     registro ainda não tem id — evidência é FK pra registro_entrega, não tem onde anexar nada
+     antes do primeiro save. Por consistência (achado do João em 07/10/2026), Data de entrega e
+     Quantidade também ficam de fora do "novo": ou a seção toda aparece, ou nenhuma parte dela —
+     nada de mostrar só 2 de vários campos antes do registro existir. Dentro da edição, o painel
+     inteiro ainda só fica visível quando a meta está "Concluída" (data-bloco="documentacao",
+     regra da Irla) — isso sim é JS, sem reload, porque aqui o registro já existe. Os campos de
+     data de entrega e quantidade usam `form="form-relatorio"` porque, visualmente, ficam fora da
+     tag <form> (não dá pra aninhar <form> dentro de <form>, e os uploads de evidência abaixo
+     precisam do próprio <form multipart>). -->
+{% if editando %}
+<div class="panel" data-bloco="documentacao" id="bloco-entrega-evidencias">
+  <div class="panel-head"><div><h3>3. Entrega e evidências</h3><div class="nome-sql">produto principal · critérios de qualidade · quantidade</div></div></div>
+  <div class="panel-body pad">
+
+    <div class="field field-wide" data-bloco="data_entrega">
+      {% if registro.dt_prevista %}<div class="valor-fixo">Data prevista (cronograma): <strong>{{ registro.dt_prevista|date:"d/m/Y" }}</strong></div>{% endif %}
+      <label for="dt_entrega">Data de entrega (real)</label>
+      <input type="date" id="dt_entrega" name="dt_entrega" form="form-relatorio" value="{{ dados.dt_entrega }}">
+      <div class="field-hint">A data real da entrega — é contra a data prevista que a nota de prazo é calculada.</div>
+    </div>
+
+    <div class="anexo-slot" id="produto-principal">
+      <div class="anexo-slot-info">Produto principal
+        {% if registro.meta_padrao_monitoramento.produto_principal %}<div class="anexo-slot-apoio">Esperado: {{ registro.meta_padrao_monitoramento.produto_principal }}</div>{% endif %}
+      </div>
+      <div class="anexo-slot-arquivos">
+        {% for ev in evidencias_produto_principal %}
+        <span class="chip">
+          <a href="{{ ev.arquivo.url }}" title="{{ ev.descricao|default:'' }}">{{ ev.nome_arquivo }}</a>
+          {% if pode_editar %}
+          <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
+            {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
+            <button type="submit" aria-label="Remover">✕</button>
+          </form>
+          {% endif %}
+        </span>
+        {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
+      </div>
+      {% if pode_editar %}
+      <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
+        {% csrf_token %}
+        <input type="hidden" name="acao" value="evidencia">
+        <input type="hidden" name="tipo" value="produto_principal">
+        <input type="file" name="arquivo" required class="anexo-slot-arquivo">
+        <button type="button" class="anexo-desc-toggle">+ descrição</button>
+        <input type="text" name="descricao" maxlength="200" placeholder="Descrição (opcional)" class="anexo-desc-input" hidden>
+        <button type="submit" class="btn btn-secondary btn-sm">Anexar</button>
+      </form>
+      {% endif %}
+    </div>
+
+    <div data-bloco="criterios_qualidade">
+      {% for info in criterios_info %}
+      <div class="anexo-slot" id="criterio-{{ info.criterio_qualidade.id }}">
+        <div class="anexo-slot-info">{{ info.criterio_qualidade.nome }}
+          {% if info.texto_apoio %}<div class="anexo-slot-apoio">{{ info.texto_apoio }}</div>{% endif %}
         </div>
-        <div class="field field-wide" data-bloco="quantidade">
-          <label for="qtd_metas_aplicadas">Quantidade aplicada</label>
-          <input type="number" step="0.01" id="qtd_metas_aplicadas" name="qtd_metas_aplicadas" value="{{ dados.qtd_metas_aplicadas }}">
-          <div class="field-hint">Só para metas quantitativas — define a nota de quantidade pela faixa da região.</div>
+        <div class="anexo-slot-arquivos">
+          {% for ev in info.evidencias %}
+          <span class="chip">
+            <a href="{{ ev.arquivo.url }}" title="{{ ev.descricao|default:'' }}">{{ ev.nome_arquivo }}</a>
+            {% if pode_editar %}
+            <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
+              {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
+              <button type="submit" aria-label="Remover">✕</button>
+            </form>
+            {% endif %}
+          </span>
+          {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
         </div>
-        {% if editando %}
-        <div class="field field-wide" data-bloco="avaliacao">
-          <label for="nota_prazo">Nota de prazo (0–10)</label>
-          <input type="number" step="0.01" min="0" max="10" id="nota_prazo" name="nota_prazo" value="{{ dados.nota_prazo }}">
-          <div class="field-hint">Entrada por ora — a régua automática de prazo depende de definição pendente (J5).</div>
-        </div>
+        {% if pode_editar %}
+        <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
+          {% csrf_token %}
+          <input type="hidden" name="acao" value="evidencia">
+          <input type="hidden" name="tipo" value="criterio">
+          <input type="hidden" name="criterio" value="{{ info.criterio_qualidade.id }}">
+          <input type="file" name="arquivo" required class="anexo-slot-arquivo">
+          <button type="button" class="anexo-desc-toggle">+ descrição</button>
+          <input type="text" name="descricao" maxlength="200" placeholder="Descrição (opcional)" class="anexo-desc-input" hidden>
+          <button type="submit" class="btn btn-secondary btn-sm">Anexar</button>
+        </form>
         {% endif %}
-
       </div>
+      {% empty %}<p class="field-hint">Esta meta não exige critério de qualidade.</p>{% endfor %}
+    </div>
 
-      <div class="form-actions">
-        <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}">Voltar</a>
-        <button type="submit" class="btn btn-primary">{% if editando %}Salvar e recalcular nota{% else %}Salvar Registro da Meta{% endif %}</button>
+    <div class="anexo-slot">
+      <div class="anexo-slot-info">Outros documentos</div>
+      <div class="anexo-slot-arquivos">
+        {% for ev in evidencias_outras %}
+        <span class="chip">
+          <a href="{{ ev.arquivo.url }}" title="{{ ev.descricao|default:'' }}">{{ ev.get_tipo_display }}: {{ ev.nome_arquivo }}</a>
+          {% if pode_editar %}
+          <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
+            {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
+            <button type="submit" aria-label="Remover">✕</button>
+          </form>
+          {% endif %}
+        </span>
+        {% empty %}<span class="anexo-slot-vazio">nenhum documento extra</span>{% endfor %}
       </div>
-    </form>
+      {% if pode_editar %}
+      <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
+        {% csrf_token %}
+        <input type="hidden" name="acao" value="evidencia">
+        <select name="tipo" class="anexo-slot-tipo">
+          <option value="relatorio">Relatório</option>
+          <option value="outro">Outro</option>
+        </select>
+        <input type="file" name="arquivo" required class="anexo-slot-arquivo">
+        <button type="button" class="anexo-desc-toggle">+ descrição</button>
+        <input type="text" name="descricao" maxlength="200" placeholder="Descrição (opcional)" class="anexo-desc-input" hidden>
+        <button type="submit" class="btn btn-secondary btn-sm">Anexar</button>
+      </form>
+      {% endif %}
+    </div>
+
+    <div class="field field-wide" data-bloco="quantidade">
+      <div class="form-section-title">Quantidade</div>
+      <label for="qtd_metas_aplicadas">Quantidade aplicada</label>
+      <input type="text" inputmode="decimal" id="qtd_metas_aplicadas" name="qtd_metas_aplicadas" form="form-relatorio" value="{{ dados.qtd_metas_aplicadas }}">
+      <div class="field-hint">Só para metas quantitativas — define a nota de quantidade pela faixa da região. Use ponto ou vírgula para decimal.</div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% if not editando %}
+<div class="form-actions">
+  <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}">Voltar ao panorama</a>
+  <!-- "Continuar" só quando Concluída está selecionada (é quando tem mais coisa — entrega,
+       anexos, nota — pra continuar preenchendo); nas outras situações é só "Salvar" mesmo,
+       não tem bloco 3 nenhum esperando. Texto trocado ao vivo pelo script de visibilidade. -->
+  <button type="submit" form="form-relatorio" class="btn btn-primary" id="botao-salvar-novo">Salvar</button>
+</div>
+{% endif %}
+
+{% if editando %}
+<div class="panel" data-bloco="avaliacao">
+  <div class="panel-head"><div><h3>Notas (prévia)</h3><div class="nome-sql">ver explicação/monitoramento.md</div></div></div>
+  <div class="panel-body pad">
+    <table class="data">
+      <tbody>
+        <tr><th>Nota de prazo</th><td id="nota-prazo-valor">{{ notas.nota_prazo|default:"—" }}</td><td class="field-hint" id="nota-prazo-faixa"></td></tr>
+        <tr><th>Nota de qualidade</th><td id="nota-qualidade-valor">{{ notas.nota_qualidade|default:"—" }}</td><td class="field-hint">100% dos critérios = 10 · no mínimo 50% = 7 · abaixo de 50% = 4 · nenhum = 0</td></tr>
+        <tr><th>Nota de quantidade</th><td id="nota-quantidade-valor">{{ notas.nota_quantidade|default:"—" }}</td><td class="field-hint" id="nota-quantidade-faixa"></td></tr>
+        <tr><th>Nota do item (com pesquisa, teto 8,5)</th><td><strong id="nota-item-valor">{{ notas.nota_item|default:"—" }}</strong></td><td class="field-hint" id="composicao-cp"></td></tr>
+        <tr><th>Nota do item (sem pesquisa, teto 10)</th><td><strong id="nota-item-sp-valor">{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></td><td class="field-hint" id="composicao-sp"></td></tr>
+      </tbody>
+    </table>
+    <p class="field-hint">A de prazo e a de quantidade atualizam ao digitar (prévia, sem salvar);
+      a de qualidade só atualiza depois de anexar um arquivo — e as notas do item, que somam as
+      três, acompanham a mais lenta das duas. Tudo é recalculado de verdade ao salvar.</p>
   </div>
 </div>
 
-{% if editando %}
-<div class="panel" data-bloco="documentacao">
-  <div class="panel-head"><div><h3>Evidências</h3><div class="nome-sql">produto principal · relatório · critério de qualidade</div></div></div>
+<div class="panel" data-bloco="avaliacao">
+  <div class="panel-head"><div><h3>4. Resumo do preenchimento</h3></div></div>
   <div class="panel-body pad">
+    <!-- Ordem e agrupamento seguem a Identificação (bloco 1), confirmado com o João em 07/10/2026:
+         mesmos trios de campo, não mais uma lista vertical longa. -->
+    <div class="form-grid">
+      <div class="campo-trio">
+        <div class="field"><label>Região</label><div class="valor-fixo">{{ registro.regiao.codigo }}</div></div>
+        <div class="field"><label>Mês do relatório</label><div class="valor-fixo">{{ registro.periodo_avaliatorio }}</div></div>
+        <div class="field"><label>ID Atividade</label><div class="valor-fixo">{{ atividade_principal_atual.codigo|default:"—" }}</div></div>
+      </div>
+      <div class="campo-trio">
+        <div class="field"><label>Atividade principal</label><div class="valor-fixo">{{ atividade_principal_atual.descricao|default:"—" }}</div></div>
+        <div class="field"><label>Atividades secundárias</label><div class="valor-fixo">{% for a in secundarias_selecionadas %}{{ a.codigo }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</div></div>
+        <div class="field"><label>ID Meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.codigo }}</div></div>
+      </div>
+      <div class="field field-wide"><label>Descrição da meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.descricao }}</div></div>
+      <div class="campo-trio">
+        <div class="field"><label>Status da meta</label><div class="valor-fixo">{{ registro.get_situacao_execucao_display|default:"—" }}</div></div>
+        <div class="field"><label>Situação em relação ao prazo</label><div class="valor-fixo">{{ registro.get_situacao_prazo_display|default:"—" }}</div></div>
+        <div class="field"><label>Data de entrega (real)</label><div class="valor-fixo">{{ registro.dt_entrega|date:"d/m/Y"|default:"—" }}</div></div>
+      </div>
+      <div class="campo-trio">
+        <div class="field"><label>Nota do item (com pesquisa)</label><div class="valor-fixo"><strong>{{ notas.nota_item|default:"—" }}</strong></div></div>
+        <div class="field"><label>Nota do item (sem pesquisa)</label><div class="valor-fixo"><strong>{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></div></div>
+        <div class="field"></div>
+      </div>
+    </div>
+
+    <div class="form-section-title">Evidências anexadas</div>
     <table class="data">
-      <thead><tr><th>Tipo</th><th>Critério</th><th>Arquivo</th><th>Descrição</th><th></th></tr></thead>
+      <thead><tr><th>Tipo</th><th>Critério</th><th>Arquivo</th><th>Descrição</th></tr></thead>
       <tbody>
         {% for ev in evidencias %}
         <tr>
@@ -189,91 +353,143 @@
           <td>{{ ev.criterio_qualidade_meta.nome|default:"—" }}</td>
           <td><a href="{{ ev.arquivo.url }}">baixar</a></td>
           <td>{{ ev.descricao|default:"—" }}</td>
-          <td class="acoes">
-            <form method="post" onsubmit="return confirm('Remover esta evidência?')">
-              {% csrf_token %}
-              <input type="hidden" name="acao" value="remover_evidencia">
-              <input type="hidden" name="evidencia_id" value="{{ ev.id }}">
-              <button type="submit" class="btn btn-ghost btn-sm btn-danger">Remover</button>
-            </form>
-          </td>
         </tr>
-        {% empty %}<tr class="empty-row"><td colspan="5"><strong>Nenhuma evidência anexada.</strong></td></tr>{% endfor %}
+        {% empty %}<tr class="empty-row"><td colspan="4">Nenhuma evidência anexada ainda.</td></tr>{% endfor %}
       </tbody>
     </table>
 
-    {% if pode_editar %}
-    <div class="form-section-title">Anexar evidência</div>
-    <form method="post" enctype="multipart/form-data">
-      {% csrf_token %}
-      <input type="hidden" name="acao" value="evidencia">
-      <div class="form-grid">
-        <div class="field">
-          <label for="ev_tipo">Tipo de documento</label>
-          <select id="ev_tipo" name="tipo">
-            <option value="produto_principal">Produto principal</option>
-            <option value="criterio">Critério de qualidade</option>
-            <option value="relatorio">Relatório</option>
-            <option value="outro">Outro</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="ev_criterio">Critério (se for critério)</label>
-          <select id="ev_criterio" name="criterio">
-            <option value="">—</option>
-            {% for c in criterios %}<option value="{{ c.id }}">{{ c.nome }}</option>{% endfor %}
-          </select>
-        </div>
-        <div class="field field-wide">
-          <label for="ev_descricao">Descrição</label>
-          <input type="text" id="ev_descricao" name="descricao" maxlength="200">
-        </div>
-        <div class="field field-wide">
-          <label for="ev_arquivo">Arquivo</label>
-          <input type="file" id="ev_arquivo" name="arquivo" required>
-          <div class="field-hint">PDF, imagem, Word, Excel ou CSV, até 25 MB.</div>
-        </div>
-      </div>
-      <div class="form-actions"><button type="submit" class="btn btn-secondary">Anexar</button></div>
-    </form>
-    {% endif %}
-  </div>
-</div>
-
-<div class="panel" data-bloco="avaliacao">
-  <div class="panel-head"><div><h3>Prévia da nota</h3><div class="nome-sql">ver explicação/monitoramento.md</div></div></div>
-  <div class="panel-body pad">
-    <table class="data">
-      <tbody>
-        <tr><th>Nota de prazo</th><td>{{ notas.nota_prazo|default:"—" }}</td></tr>
-        <tr><th>Nota de qualidade</th><td>{{ notas.nota_qualidade|default:"—" }}</td></tr>
-        <tr><th>Nota de quantidade</th><td>{{ notas.nota_quantidade|default:"—" }}</td></tr>
-        <tr><th>Nota do item (com pesquisa, teto 8,5)</th><td><strong>{{ notas.nota_item|default:"—" }}</strong></td></tr>
-        <tr><th>Nota do item (sem pesquisa, teto 10)</th><td><strong>{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></td></tr>
-      </tbody>
-    </table>
-    <p class="field-hint">A nota é recalculada ao salvar. A de quantidade sai da faixa da região; a
-      de qualidade, da fração de critérios com evidência anexada.</p>
-  </div>
-</div>
-
-<div class="panel" data-bloco="avaliacao">
-  <div class="panel-head"><div><h3>Resumo do preenchimento</h3></div></div>
-  <div class="panel-body pad">
-    <table class="data">
-      <tbody>
-        <tr><th>Meta</th><td>{{ registro.meta_padrao_monitoramento.codigo }} — {{ registro.meta_padrao_monitoramento.descricao|truncatechars:70 }}</td></tr>
-        <tr><th>Região / Mês</th><td>{{ registro.regiao.codigo }} · {{ registro.periodo_avaliatorio }}</td></tr>
-        <tr><th>Entrega</th><td>nº {{ registro.n_entrega|default:"—" }}{% if registro.dt_prevista %} · prevista {{ registro.dt_prevista|date:"d/m/Y" }}{% endif %}</td></tr>
-        <tr><th>Status da meta</th><td>{{ registro.get_situacao_execucao_display|default:"—" }}</td></tr>
-        <tr><th>Situação em relação ao prazo</th><td>{{ registro.get_situacao_prazo_display|default:"—" }}</td></tr>
-        <tr><th>Data de entrega (real)</th><td>{{ registro.dt_entrega|date:"d/m/Y"|default:"—" }}</td></tr>
-        <tr><th>Quantidade aplicada</th><td>{{ registro.qtd_metas_aplicadas|default:"—" }}</td></tr>
-      </tbody>
-    </table>
     <p class="field-hint">Resumo do que foi registrado nesta meta/período (aparece quando a meta é concluída).</p>
+    <div class="aviso-provisorio">
+      As notas e informações acima são autodeclaradas pela ATI e estão sujeitas a revisão pela
+      CAMF — não representam validação final.
+    </div>
   </div>
 </div>
+
+<!-- Barra de botões SEM data-bloco, de propósito (achado do João, 07/10/2026): ela mora fora do
+     painel Resumo (que é escondido via JS quando a situação não é "Concluída") justamente para
+     continuar acessível quando a ATI corrige um "Concluída" marcado por engano — senão ela fica
+     sem botão de salvar pra gravar a correção. -->
+<div class="form-actions">
+  <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}">Voltar ao panorama</a>
+  <button type="submit" form="form-relatorio" class="btn btn-primary">Salvar</button>
+</div>
+
+{{ faixas_quantidade|json_script:"faixas-quantidade" }}
+{{ notas.nota_qualidade|json_script:"nota-qualidade-servidor" }}
+<script>
+  // Prévia ao vivo da Nota de Prazo e da Nota de Quantidade (07/10/2026, pedido do João): as duas
+  // só dependem de dado que já está na página (datas digitadas + a faixa da região, pequena) —
+  // sem ida ao servidor. A de Qualidade fica de fora de propósito: só conta arquivo REAL salvo no
+  // banco, então só atualiza depois de anexar (ou salvar). As notas do Item somam as três, por
+  // isso usam a Qualidade do último cálculo do servidor até a ATI anexar algo.
+  (function () {
+    var campoEntrega = document.getElementById('dt_entrega');
+    var campoQtd = document.getElementById('qtd_metas_aplicadas');
+    var elPrazo = document.getElementById('nota-prazo-valor');
+    var elPrazoFaixa = document.getElementById('nota-prazo-faixa');
+    var elQuant = document.getElementById('nota-quantidade-valor');
+    var elQuantFaixa = document.getElementById('nota-quantidade-faixa');
+    var elItem = document.getElementById('nota-item-valor');
+    var elItemSp = document.getElementById('nota-item-sp-valor');
+    if (!campoEntrega || !elPrazo) { return; }
+
+    var dtPrevista = {% if dt_prevista_iso %}"{{ dt_prevista_iso }}"{% else %}null{% endif %};
+    var trimestreFim = {% if trimestre_fim_prazo %}"{{ trimestre_fim_prazo }}"{% else %}null{% endif %};
+    var indicaQuantitativa = {{ indica_quantitativa|yesno:"true,false" }};
+    var faixasNode = document.getElementById('faixas-quantidade');
+    var faixas = faixasNode ? JSON.parse(faixasNode.textContent) : [];
+    // Nota de Qualidade do último cálculo do servidor — ponto de partida fixo até a ATI anexar
+    // algo (aí a página recarrega e traz o valor novo). Vem como string ("10.00") pelo
+    // DjangoJSONEncoder (Decimal não é número nativo de JSON) — por isso o parseFloat.
+    var qualNode = document.getElementById('nota-qualidade-servidor');
+    var qualRaw = qualNode ? JSON.parse(qualNode.textContent) : null;
+    var qualidadeServidor = qualRaw === null ? null : parseFloat(qualRaw);
+
+    function diasEntre(a, b) { return Math.round((a - b) / 86400000); }
+
+    // Rótulo de cada faixa da régua de prazo (camf/monitoramento_regras.nota_prazo) — mesma
+    // régua, só pra mostrar POR QUE caiu naquela nota, não só o número.
+    function notaPrazo(dtEntregaStr) {
+      if (!dtEntregaStr || !dtPrevista) { return {nota: null, rotulo: ''}; }
+      var atraso = diasEntre(new Date(dtEntregaStr), new Date(dtPrevista));
+      if (atraso <= 0) { return {nota: 10, rotulo: 'no prazo'}; }
+      if (atraso <= 10) { return {nota: 9, rotulo: 'até 10 dias de atraso'}; }
+      if (atraso <= 20) { return {nota: 8, rotulo: 'até 20 dias de atraso'}; }
+      if (atraso <= 30) { return {nota: 7, rotulo: 'até 30 dias de atraso'}; }
+      if (trimestreFim && new Date(dtEntregaStr) > new Date(trimestreFim)) {
+        return {nota: 0, rotulo: 'fora do período avaliatório'};
+      }
+      return {nota: 6, rotulo: 'mais de 30 dias de atraso, dentro do período avaliatório'};
+    }
+
+    function rotuloFaixa(f) {
+      var min = f.valor_min === null ? null : parseFloat(f.valor_min);
+      var max = f.valor_max === null ? null : parseFloat(f.valor_max);
+      if (min === null) { return 'até ' + max; }
+      if (max === null) { return min + ' ou mais'; }
+      return min + ' a ' + max;
+    }
+    function notaQuantidade(valorStr) {
+      if (valorStr === '' || valorStr === null || valorStr === undefined || !faixas.length) {
+        return {nota: null, rotulo: ''};
+      }
+      var v = parseFloat(String(valorStr).replace(',', '.'));   // aceita vírgula decimal também
+      if (isNaN(v)) { return {nota: null, rotulo: ''}; }
+      for (var i = 0; i < faixas.length; i++) {
+        var f = faixas[i];
+        var min = f.valor_min === null ? null : parseFloat(f.valor_min);
+        var max = f.valor_max === null ? null : parseFloat(f.valor_max);
+        if ((min === null || v >= min) && (max === null || v <= max)) {
+          return {nota: parseFloat(f.nota), rotulo: 'faixa ' + rotuloFaixa(f)};
+        }
+      }
+      return {nota: null, rotulo: 'fora de qualquer faixa cadastrada'};
+    }
+
+    // Mesmos pesos de camf/monitoramento_regras.pesos() — com pesquisa, teto 8,5; sem, teto 10.
+    function pesos(comPesquisa) {
+      if (comPesquisa) { return indicaQuantitativa ? [0.35, 0.35, 0.15] : [0.70, 0, 0.15]; }
+      return indicaQuantitativa ? [0.35, 0.35, 0.30] : [0.70, 0, 0.30];
+    }
+    function fmt(v) { return v === null || v === undefined ? '—' : v.toFixed(2); }
+    function pct(w) { return Math.round(w * 100) + '%'; }
+
+    // Destaque compacto da composição (ex. "9,00×35% + 10,00×35% + 10,00×15% = 8,65"), em vez
+    // da tabela cheia de antes — pedido do João em 07/10/2026, ficava grande demais com duas
+    // tabelas (com/sem pesquisa) de 4 linhas cada. Pula o termo cujo peso é 0 (ex. Quantidade
+    // em meta não quantitativa), pra não poluir a linha.
+    function preencherComposicao(elId, comPesquisa, prazo, quant, qual, teto) {
+      var w = pesos(comPesquisa);
+      var termos = [];
+      var soma = 0;
+      [[prazo, w[0]], [quant, w[1]], [qual, w[2]]].forEach(function (par) {
+        var nota = par[0], peso = par[1];
+        if (peso <= 0) { return; }
+        soma += (nota || 0) * peso;
+        termos.push(fmt(nota) + '×' + pct(peso));
+      });
+      soma = Math.min(soma, teto);
+      var el = document.getElementById(elId);
+      if (el) { el.textContent = termos.join(' + ') + ' = ' + fmt(soma); }
+      return fmt(soma);
+    }
+
+    function recalcular() {
+      var prazo = notaPrazo(campoEntrega.value);
+      var quant = campoQtd ? notaQuantidade(campoQtd.value) : {nota: null, rotulo: ''};
+      elPrazo.textContent = fmt(prazo.nota);
+      if (elPrazoFaixa) { elPrazoFaixa.textContent = prazo.rotulo; }
+      if (elQuant) { elQuant.textContent = fmt(quant.nota); }
+      if (elQuantFaixa) { elQuantFaixa.textContent = quant.rotulo; }
+      elItem.textContent = preencherComposicao('composicao-cp', true, prazo.nota, quant.nota, qualidadeServidor, 8.5);
+      elItemSp.textContent = preencherComposicao('composicao-sp', false, prazo.nota, quant.nota, qualidadeServidor, 10);
+    }
+    campoEntrega.addEventListener('input', recalcular);
+    if (campoQtd) { campoQtd.addEventListener('input', recalcular); }
+    recalcular();   // já preenche faixas e composição na carga da página, sem esperar digitação
+  })();
+</script>
 {% endif %}
 
 {{ metas_quantitativas|json_script:"metas-quantitativas" }}
@@ -290,6 +506,7 @@
     var prazo = document.getElementById('situacao_prazo');
     var selM = document.getElementById('meta_padrao_monitoramento');
     var metaFixa = document.getElementById('meta-atual');
+    var botaoSalvarNovo = document.getElementById('botao-salvar-novo');
     function metaAtual() {
       if (selM && selM.tagName === 'SELECT') { return parseInt(selM.value, 10); }
       if (metaFixa) { return parseInt(metaFixa.value, 10); }
@@ -303,12 +520,46 @@
       document.querySelectorAll('[data-bloco]').forEach(function (el) {
         el.style.display = visiveis.indexOf(el.getAttribute('data-bloco')) >= 0 ? '' : 'none';
       });
+      // Botão do "novo": só quando Concluída está selecionada é que salvar abre mais coisa
+      // (entrega, anexos, nota) — daí "Continuar" em vez de "Salvar" (pedido do João, 07/10/2026).
+      if (botaoSalvarNovo) {
+        botaoSalvarNovo.textContent = exec.value === 'concluida' ? 'Continuar' : 'Salvar';
+      }
     }
     exec.addEventListener('change', aplicar);
     prazo.addEventListener('change', aplicar);
     if (selM && selM.tagName === 'SELECT') { selM.addEventListener('change', aplicar); }
     aplicar();
+
+    // Mudar de "Concluída" pra outra situação apaga entrega/anexos/quantidade (pedido do João,
+    // 07/10/2026) — a ATI confirma antes, porque isso só deveria acontecer por erro de
+    // preenchimento (marcou Concluída errado) e não tem como desfazer depois.
+    var original = exec.getAttribute('data-original');
+    var form = document.getElementById('form-relatorio');
+    if (form && original === 'concluida') {
+      form.addEventListener('submit', function (e) {
+        if (exec.value !== 'concluida') {
+          var ok = confirm('Mudar de "Concluída" para outra situação vai apagar as evidências, ' +
+            'a data de entrega e a quantidade já preenchidas aqui — não tem como desfazer depois. ' +
+            'Confirmar?');
+          if (!ok) { e.preventDefault(); }
+        }
+      });
+    }
   })();
+</script>
+
+<script>
+  // "+ descrição" dos slots de anexo: o campo de descrição é opcional e fica escondido até o
+  // clique, pra manter a linha do slot curta (um clique por delegação, não um listener por slot —
+  // são até 8 slots por meta: produto principal, até 6 critérios, outros documentos).
+  document.addEventListener('click', function (e) {
+    if (!e.target.classList.contains('anexo-desc-toggle')) { return; }
+    var campo = e.target.nextElementSibling;
+    if (!campo) { return; }
+    campo.hidden = !campo.hidden;
+    if (!campo.hidden) { campo.focus(); }
+  });
 </script>
 
 <script>

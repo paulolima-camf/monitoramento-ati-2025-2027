@@ -387,6 +387,7 @@ class meta_padrao_monitoramento_criterio(models.Model):
     id = models.AutoField(primary_key=True)
     meta_padrao_monitoramento = models.ForeignKey(meta_padrao_monitoramento, models.CASCADE, verbose_name='Meta padrão')
     criterio_qualidade = models.ForeignKey(criterio_qualidade_meta, models.PROTECT, verbose_name='Critério de qualidade')
+    texto_apoio = models.TextField(blank=True, null=True, verbose_name='Texto de apoio', db_comment='O que é aceito como evidência deste critério PARA ESTA META — varia por meta, não só pelo critério (o catálogo tem só 6 critérios fixos reaproveitados). Mostrado no formulário junto do slot de upload; em branco até ser preenchido pelo time.')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):
@@ -507,6 +508,12 @@ class registro_entrega(models.Model):
     proximos_passos = models.TextField(blank=True, null=True, verbose_name='Próximos passos')
     necessita_acomp_camf = models.BooleanField(default=0, db_default=0, verbose_name='Necessita acompanhamento da CAMF')
     acomp_camf_descricao = models.TextField(blank=True, null=True, verbose_name='Acompanhamento CAMF (descrever)')
+    # --- Redesenho do relatório mensal, Fase 1 (07/10/2026): a trava deixa de ser "alerta de
+    # duplicidade" e passa a ser real. `enviado_em` é gravado só pela ação de ENVIAR no panorama
+    # (portal/relatorio.py), nunca pelo salvar-rascunho do formulário — o formulário em si não tem
+    # botão de envio. `preenchido_por` é capturado de `request.user` ao salvar, nunca editável na tela.
+    enviado_em = models.DateTimeField(blank=True, null=True, verbose_name='Enviado em', db_comment='Trava a edição pela ATI quando preenchido (exceto durante janela de complementação da CAMF). Vale para qualquer situacao_execucao.')
+    preenchido_por = models.ForeignKey(User, models.PROTECT, blank=True, null=True, verbose_name='Preenchido por')
     dt_registro_sistema = models.DateTimeField(blank=True, null=True, verbose_name='Data de registro (origem)')
     dt_atualizacao_monitoramento = models.DateTimeField(blank=True, null=True, verbose_name='Data de atualização (monitoramento)')
     dt_criacao = models.DateTimeField(auto_now_add=True)

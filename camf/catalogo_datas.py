@@ -82,6 +82,12 @@ def _rotulo_do_periodo(d, grupo):
     return f'{trimestre}º Trimestre de {ano}'
 
 
+def fim_do_trimestre(d, grupo):
+    """A data de fim do trimestre (grupo) que contém `d` — usado pela nota de prazo (período
+    avaliatório) e pela janela de complementação (nunca passa do fim do trimestre)."""
+    return intervalo_do_periodo(_rotulo_do_periodo(d, grupo), grupo)[1]
+
+
 # ------------------------------------------------------------------ metas por mês
 def _idx(ano, mes):
     """Índice absoluto de mês (1-based mes), para comparar janelas."""
