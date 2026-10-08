@@ -7,11 +7,13 @@ Dois assuntos, os dois de APLICAÇÃO (não de banco):
    formulário abrem em cada combinação de STATUS DA META × SITUAÇÃO EM RELAÇÃO AO PRAZO. O banco
    guarda todos os campos; é aqui que se decide o que a tela mostra e o que ela exige.
 
-2. `calcular_notas(registro)` — a fórmula documentada em `explicação/monitoramento.md`. Pesos e
-   tetos são conhecidos; a nota de quantidade sai das faixas de `meta_regra_quantidade`; a de
-   qualidade, da fração de critérios com evidência. A nota de PRAZO fica como entrada (o campo
-   `registro_entrega.nota_prazo`) — a régua exata de prazo e a pergunta J5 (÷2/÷3 dos Quadros 7/8)
-   ainda estão em aberto (ver perguntas.md), então não a inventamos aqui.
+2. `calcular_notas(registro)` — pesos e tetos vêm do Dicionário de Metas (aba "Critérios
+   Gerais", `ref_finalistico/Dicionário Metas R3,R4,R5...xlsx` e `...R1 e R2...xlsx`, conferidos
+   com o João em 07/10/2026 — fonte oficial, substitui a referência antiga a
+   `explicação/monitoramento.md`, que não está neste repositório). A nota de quantidade sai das
+   faixas de `meta_regra_quantidade`; a de qualidade, da faixa de critérios com evidência
+   (`nota_qualidade`, abaixo); a de prazo (`nota_prazo`, abaixo), da régua fixa de dias de
+   atraso entre `dt_entrega` e `dt_prevista`.
 """
 
 from decimal import Decimal, ROUND_HALF_UP
@@ -22,7 +24,11 @@ from decimal import Decimal, ROUND_HALF_UP
 def campos_visiveis(execucao, prazo):
     """Conjunto de blocos que abrem para (execucao, prazo). Blocos possíveis:
     justificativa, espaco, metodologia, desafios, estrategias, proximos_passos, acomp_camf,
-    data_entrega, criterios_qualidade, quantidade, documentacao.
+    data_entrega, criterios_qualidade, quantidade, documentacao, avaliacao.
+
+    `avaliacao` (prévia da nota + nota de prazo) e os campos de avaliação só abrem em "Concluída":
+    meta em andamento não é avaliada (regra do João, 01/10). `quantidade` abre em "Concluída" mas o
+    formulário ainda a esconde quando a meta não é quantitativa (JS, por `indica_quantitativa`).
 
     Fonte: reflexões.csv. Duas combinações não constam da planilha e foram inferidas de forma
     conservadora (abrem o mesmo que a variante "Atenção"/"Em atraso"): "Não iniciada + Em atraso"
@@ -37,7 +43,7 @@ def campos_visiveis(execucao, prazo):
         return v
     if execucao == 'concluida':
         v |= {'espaco', 'metodologia', 'desafios', 'estrategias',
-              'data_entrega', 'criterios_qualidade', 'quantidade', 'documentacao'}
+              'data_entrega', 'criterios_qualidade', 'quantidade', 'documentacao', 'avaliacao'}
         # "Dentro do prazo" fecha próximos passos e acompanhamento (reflexões.csv); qualquer outro
         # prazo (atraso/atenção) os abre.
         if prazo != 'dentro':
@@ -87,10 +93,46 @@ def nota_quantidade(meta_padrao, regiao, valor):
     return None
 
 
+def nota_prazo(registro):
+    """Régua fixa de dias de atraso entre `dt_entrega` (real) e `dt_prevista` (catálogo):
+    no prazo = 10; até 10 dias de atraso = 9; até 20 = 8; até 30 = 7; mais de 30 dias mas ainda
+    dentro do período avaliatório (trimestre de `dt_prevista`) = 6; fora do período = 0.
+
+    `None` quando falta `dt_entrega` ou `dt_prevista` — ex. metas "sob demanda", sem data fixa no
+    catálogo (tratamento específico ainda pendente, ver o plano da Fase 1)."""
+    from datetime import date as _date
+    from django.utils.dateparse import parse_date
+
+    def _as_date(v):
+        if v is None or isinstance(v, _date):
+            return v
+        return parse_date(v)
+
+    dt_entrega = _as_date(registro.dt_entrega)
+    dt_prevista = _as_date(registro.dt_prevista)
+    if dt_entrega is None or dt_prevista is None:
+        return None
+    atraso = (dt_entrega - dt_prevista).days
+    if atraso <= 0:
+        return Decimal('10')
+    if atraso <= 10:
+        return Decimal('9')
+    if atraso <= 20:
+        return Decimal('8')
+    if atraso <= 30:
+        return Decimal('7')
+    from camf.catalogo_datas import fim_do_trimestre
+    grupo = registro.meta_padrao_monitoramento.grupo_plano_trabalho
+    fim = fim_do_trimestre(dt_prevista, grupo)
+    return Decimal('6') if dt_entrega <= fim else Decimal('0')
+
+
 def nota_qualidade(registro):
-    """10 × (critérios atendidos ÷ critérios exigidos). "Atendido" = tem evidência do tipo
-    'criterio' apontando para aquele critério. Sem critério exigido, devolve None (não entra na
-    conta)."""
+    """Por faixa de critérios atendidos (fonte: Dicionário de Metas, aba "Critérios Gerais",
+    confirmado com o João em 07/10/2026 — substitui a fórmula contínua antiga, que estava
+    errada): 100% atendidos = 10; no mínimo 50% = 7; abaixo de 50% (mas acima de 0%) = 4;
+    nenhum atendido = 0. "Atendido" = tem evidência do tipo 'criterio' apontando para aquele
+    critério. Sem critério exigido, devolve None (não entra na conta)."""
     from camf.models import registro_entrega_evidencia
     total = registro.meta_padrao_monitoramento.criterios_qualidade.count()
     if total == 0:
@@ -99,19 +141,25 @@ def nota_qualidade(registro):
                  .filter(registro_entrega=registro, tipo='criterio',
                          criterio_qualidade_meta__isnull=False)
                  .values('criterio_qualidade_meta').distinct().count())
-    return _q(Decimal(min(atendidos, total)) / Decimal(total) * 10)
+    fracao = Decimal(min(atendidos, total)) / Decimal(total)
+    if fracao >= 1:
+        return Decimal('10')
+    if fracao >= Decimal('0.5'):
+        return Decimal('7')
+    if fracao > 0:
+        return Decimal('4')
+    return Decimal('0')
 
 
 def calcular_notas(registro, com_pesquisa=True):
-    """Devolve dict com nota_prazo (passada adiante), nota_qualidade, nota_quantidade, nota_item
-    (com pesquisa, teto 8,5) e nota_item_sem_pesquisa (teto 10). Não grava nada — quem chama decide
-    persistir. A nota de prazo é o campo `registro.nota_prazo`, tratado como entrada."""
+    """Devolve dict com nota_prazo, nota_qualidade, nota_quantidade, nota_item (com pesquisa, teto
+    8,5) e nota_item_sem_pesquisa (teto 10). Não grava nada — quem chama decide persistir."""
     meta = registro.meta_padrao_monitoramento
-    n_prazo = registro.nota_prazo if registro.nota_prazo is not None else Decimal('0')
+    n_prazo = nota_prazo(registro)
     n_qual = nota_qualidade(registro)
     n_quant = nota_quantidade(meta, registro.regiao, registro.qtd_metas_aplicadas)
 
-    prazo = Decimal(n_prazo)
+    prazo = Decimal(n_prazo) if n_prazo is not None else Decimal('0')
     qual = Decimal(n_qual) if n_qual is not None else Decimal('0')
     quant = Decimal(n_quant) if n_quant is not None else Decimal('0')
 
@@ -121,7 +169,7 @@ def calcular_notas(registro, com_pesquisa=True):
         return _q(min(soma, Decimal(teto)))
 
     return {
-        'nota_prazo': _q(prazo),
+        'nota_prazo': n_prazo,
         'nota_qualidade': n_qual,
         'nota_quantidade': n_quant,
         'nota_item': composto(True, '8.5'),

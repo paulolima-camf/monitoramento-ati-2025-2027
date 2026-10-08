@@ -10,47 +10,110 @@
 <div class="erro-box"><h4>{{ erros|length }} problema(s):</h4><ul>{% for e in erros %}<li>{{ e }}</li>{% endfor %}</ul></div>
 {% endif %}
 
+<form method="post" id="form-relatorio">
+  {% csrf_token %}
 <div class="panel">
+  <div class="panel-head"><div><h3>1. Identificação</h3></div></div>
   <div class="panel-body pad">
-    <form method="post">
-      {% csrf_token %}
       <div class="form-grid">
         {% if editando %}
-        <div class="field"><label>Meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.codigo }} — {{ registro.meta_padrao_monitoramento.descricao|truncatechars:80 }}</div></div>
         <div class="field"><label>Região</label><div class="valor-fixo">{{ registro.regiao.codigo }}</div></div>
+        <div class="field"><label>Mês do relatório</label><div class="valor-fixo">{{ registro.periodo_avaliatorio }}</div><input type="hidden" id="periodo_avaliatorio" name="periodo_avaliatorio" value="{{ dados.periodo_avaliatorio }}"></div>
+        <input type="hidden" id="meta-atual" value="{{ registro.meta_padrao_monitoramento_id }}">
         {% else %}
-        <div class="field">
-          <label for="regiao">Região</label>
-          <select id="regiao" name="regiao" required>
-            <option value="">— escolha —</option>
-            {% for r in regioes %}<option value="{{ r.id }}" {% if dados.regiao == r.id %}selected{% endif %}>{{ r.codigo }} — {{ r.nome }}</option>{% endfor %}
-          </select>
-        </div>
-        <div class="field">
-          <label for="meta_padrao_monitoramento">Meta</label>
-          <select id="meta_padrao_monitoramento" name="meta_padrao_monitoramento" required>
-            <option value="">— escolha —</option>
-            {% for m in metas_padrao %}<option value="{{ m.id }}" data-grupo="{{ m.grupo_plano_trabalho }}" {% if dados.meta_padrao_monitoramento == m.id %}selected{% endif %}>{{ m.codigo }} — {{ m.descricao|truncatechars:70 }}</option>{% endfor %}
-          </select>
-          <div class="field-hint">A meta precisa ser do grupo de plano de trabalho da região.</div>
-          <div class="field-hint" id="entrega-ref"></div>
+        <div class="campo-trio">
+          <div class="field">
+            <label for="plano-tipo">Plano de Trabalho</label>
+            <select id="plano-tipo">
+              {% for t in tipos_plano %}<option value="{{ t.value }}">{{ t.label }}</option>{% endfor %}
+            </select>
+            <div class="field-hint">Separa atividades e metas por plano (evita código repetido entre planos).</div>
+          </div>
+          <div class="field">
+            <label for="regiao">Região</label>
+            <select id="regiao" name="regiao" required>
+              <option value="">— escolha —</option>
+              {% for r in regioes %}<option value="{{ r.id }}" {% if dados.regiao == r.id %}selected{% endif %}>{{ r.codigo }} — {{ r.nome }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label for="periodo_avaliatorio">Mês do relatório</label>
+            <select id="periodo_avaliatorio" name="periodo_avaliatorio" required>
+              <option value="">— escolha —</option>
+              {% for m in meses %}<option value="{{ m.valor }}" {% if dados.periodo_avaliatorio == m.valor %}selected{% endif %}>{{ m.display }}</option>{% endfor %}
+            </select>
+            <div class="field-hint">Só as metas relevantes ao mês.</div>
+          </div>
         </div>
         {% endif %}
+
+        <div class="campo-trio">
+          <div class="field">
+            <label {% if not editando %}for="ativ-id-sel"{% endif %}>ID Atividade</label>
+            {% if editando %}
+            <div class="valor-fixo" id="ativ-id">{% if atividade_principal_atual %}{{ atividade_principal_atual.codigo }}{% else %}—{% endif %}</div>
+            {% else %}
+            <select id="ativ-id-sel"><option value="">— todas —</option></select>
+            <div class="field-hint">Escolher aqui filtra as metas ligadas a essa atividade.</div>
+            {% endif %}
+          </div>
+          <div class="field">
+            <label>Atividade principal</label>
+            <div class="valor-fixo" id="ativ-principal">{% if atividade_principal_atual %}{{ atividade_principal_atual.descricao }}{% else %}—{% endif %}</div>
+          </div>
+          <div class="field">
+            <label>Atividades secundárias</label>
+            <div class="multi-dd" id="sec-dd">
+              <button type="button" class="multi-dd-botao" id="sec-dd-botao" aria-expanded="false">Nenhuma selecionada</button>
+              <div class="multi-dd-painel" id="sec-dd-painel" hidden>
+                {% if editando %}{% for a in secundarias_opcoes %}
+                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id }}" {% if a.codigo in sel_codigos %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
+                {% empty %}<div class="vazio">Nenhuma atividade finalística no plano.</div>{% endfor %}{% endif %}
+              </div>
+            </div>
+            <div class="field-hint">Clique e marque outras atividades finalísticas do mesmo plano.</div>
+          </div>
+        </div>
+
+        {% if editando %}
+        <div class="field"><label>ID Meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.codigo }}</div></div>
+        <div class="field"><label>Descrição da meta</label><div class="valor-fixo" id="meta-desc">{{ registro.meta_padrao_monitoramento.descricao }}</div></div>
+        {% if entrega_info.rotulo or entrega_info.nota_redundancia or entrega_info.periodicidade %}
         <div class="field">
-          <label for="periodo_avaliatorio">Mês do relatório</label>
-          {% if editando %}
-          <input type="text" id="periodo_avaliatorio" name="periodo_avaliatorio" value="{{ dados.periodo_avaliatorio }}" required>
-          {% else %}
-          <select id="periodo_avaliatorio" name="periodo_avaliatorio" required>
+          <label>Informações da Entrega</label>
+          <div class="painel-entrega">
+            {% if entrega_info.rotulo %}<div class="valor-fixo">Processo decisório: {{ entrega_info.rotulo }}</div>{% endif %}
+            {% if entrega_info.nota_redundancia %}<div class="field-hint">{{ entrega_info.nota_redundancia }}</div>{% endif %}
+            {% if entrega_info.periodicidade == 'ultimo_mes_trimestre' %}<div class="field-hint">Só pode ser registrada no último mês do trimestre.</div>{% endif %}
+          </div>
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="field">
+          <label for="meta_padrao_monitoramento">ID Meta</label>
+          <select id="meta_padrao_monitoramento" name="meta_padrao_monitoramento" required>
             <option value="">— escolha —</option>
-            {% for m in meses %}<option value="{{ m.valor }}" {% if dados.periodo_avaliatorio == m.valor %}selected{% endif %}>{{ m.display }}</option>{% endfor %}
+            {% for m in metas_padrao %}<option value="{{ m.id }}" data-grupo="{{ m.grupo_plano_trabalho }}" {% if dados.meta_padrao_monitoramento == m.id %}selected{% endif %}>{{ m.codigo }}</option>{% endfor %}
           </select>
-          <div class="field-hint">Escolha o mês — a lista de metas mostra só as relevantes a ele.</div>
-          {% endif %}
+          <div class="field-hint" id="entrega-ref"></div>
+          <div id="entrega-extra"></div>
         </div>
         <div class="field">
+          <label>Descrição da meta</label>
+          <div class="valor-fixo" id="meta-desc">—</div>
+        </div>
+        {% endif %}
+      </div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div><h3>2. Execução e acompanhamento</h3></div></div>
+  <div class="panel-body pad">
+      <div class="form-grid">
+        <div class="field">
           <label for="situacao_execucao">Status da meta</label>
-          <select id="situacao_execucao" name="situacao_execucao">
+          <select id="situacao_execucao" name="situacao_execucao" {% if editando %}data-original="{{ registro.situacao_execucao|default:'' }}"{% endif %}>
             <option value="">— escolha —</option>
             {% for val, label in situacao_execucao_choices %}<option value="{{ val }}" {% if dados.situacao_execucao == val %}selected{% endif %}>{{ label }}</option>{% endfor %}
           </select>
@@ -61,12 +124,6 @@
             <option value="">— escolha —</option>
             {% for val, label in situacao_prazo_choices %}<option value="{{ val }}" {% if dados.situacao_prazo == val %}selected{% endif %}>{{ label }}</option>{% endfor %}
           </select>
-        </div>
-
-        <div class="field field-wide" data-bloco="data_entrega">
-          <label for="dt_entrega">Data de entrega</label>
-          <input type="date" id="dt_entrega" name="dt_entrega" value="{{ dados.dt_entrega }}">
-          <div class="field-hint">A data real da entrega (não a de hoje) — é contra ela que a nota de prazo é calculada.</div>
         </div>
 
         <div class="field field-wide" data-bloco="justificativa">
@@ -102,49 +159,208 @@
           <textarea id="proximos_passos" name="proximos_passos">{{ dados.proximos_passos }}</textarea>
         </div>
 
-        <div class="field field-wide" data-bloco="quantidade">
-          <label for="qtd_metas_aplicadas">Quantidade aplicada</label>
-          <input type="number" step="0.01" id="qtd_metas_aplicadas" name="qtd_metas_aplicadas" value="{{ dados.qtd_metas_aplicadas }}">
-          <div class="field-hint">Só para metas quantitativas — define a nota de quantidade pela faixa da região.</div>
-        </div>
-
         <div class="field field-wide" data-bloco="acomp_camf">
           <label class="chk"><input type="checkbox" name="necessita_acomp_camf" {% if dados.necessita_acomp_camf %}checked{% endif %}> Necessita acompanhamento da CAMF</label>
           <textarea id="acomp_camf_descricao" name="acomp_camf_descricao" placeholder="Descrever o acompanhamento necessário">{{ dados.acomp_camf_descricao }}</textarea>
         </div>
+      </div>
+  </div>
+</div>
+</form>
 
-        <div class="field field-wide">
-          <label>Atividades do plano vinculadas</label>
-          <div class="checkbox-lista">
-            {% for a in atividades %}
-            <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id }}" {% if a.id in sel_atividades %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:60 }}</label>
-            {% empty %}<div class="field-hint">Nenhuma atividade cadastrada para a sua instituição.</div>{% endfor %}
-          </div>
-        </div>
+<!-- Bloco 3 (Entrega e Evidências): só existe na tela de EDIÇÃO (editando=True). No "novo", o
+     registro ainda não tem id — evidência é FK pra registro_entrega, não tem onde anexar nada
+     antes do primeiro save. Por consistência (achado do João em 07/10/2026), Data de entrega e
+     Quantidade também ficam de fora do "novo": ou a seção toda aparece, ou nenhuma parte dela —
+     nada de mostrar só 2 de vários campos antes do registro existir. Dentro da edição, o painel
+     inteiro ainda só fica visível quando a meta está "Concluída" (data-bloco="documentacao",
+     regra da Irla) — isso sim é JS, sem reload, porque aqui o registro já existe. Os campos de
+     data de entrega e quantidade usam `form="form-relatorio"` porque, visualmente, ficam fora da
+     tag <form> (não dá pra aninhar <form> dentro de <form>, e os uploads de evidência abaixo
+     precisam do próprio <form multipart>). -->
+{% if editando %}
+<div class="panel" data-bloco="documentacao" id="bloco-entrega-evidencias">
+  <div class="panel-head"><div><h3>3. Entrega e evidências</h3><div class="nome-sql">produto principal · critérios de qualidade · quantidade</div></div></div>
+  <div class="panel-body pad">
 
-        {% if editando %}
-        <div class="field field-wide">
-          <label for="nota_prazo">Nota de prazo (0–10)</label>
-          <input type="number" step="0.01" min="0" max="10" id="nota_prazo" name="nota_prazo" value="{{ dados.nota_prazo }}">
-          <div class="field-hint">Entrada por ora — a régua automática de prazo depende de definição pendente (J5).</div>
+    <div class="field field-wide" data-bloco="data_entrega">
+      {% if registro.dt_prevista %}<div class="valor-fixo">Data prevista (cronograma): <strong>{{ registro.dt_prevista|date:"d/m/Y" }}</strong></div>{% endif %}
+      <label for="dt_entrega">Data de entrega (real)</label>
+      <input type="date" id="dt_entrega" name="dt_entrega" form="form-relatorio" value="{{ dados.dt_entrega }}">
+      <div class="field-hint">A data real da entrega — é contra a data prevista que a nota de prazo é calculada.</div>
+    </div>
+
+    <div class="anexo-slot" id="produto-principal">
+      <div class="anexo-slot-info">Produto principal
+        {% if registro.meta_padrao_monitoramento.produto_principal %}<div class="anexo-slot-apoio">Esperado: {{ registro.meta_padrao_monitoramento.produto_principal }}</div>{% endif %}
+      </div>
+      <div class="anexo-slot-arquivos">
+        {% for ev in evidencias_produto_principal %}
+        <span class="chip">
+          <a href="{{ ev.arquivo.url }}" title="{{ ev.descricao|default:'' }}">{{ ev.nome_arquivo }}</a>
+          {% if pode_editar %}
+          <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
+            {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
+            <button type="submit" aria-label="Remover">✕</button>
+          </form>
+          {% endif %}
+        </span>
+        {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
+      </div>
+      {% if pode_editar %}
+      <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
+        {% csrf_token %}
+        <input type="hidden" name="acao" value="evidencia">
+        <input type="hidden" name="tipo" value="produto_principal">
+        <input type="file" name="arquivo" required class="anexo-slot-arquivo">
+        <button type="button" class="anexo-desc-toggle">+ descrição</button>
+        <input type="text" name="descricao" maxlength="200" placeholder="Descrição (opcional)" class="anexo-desc-input" hidden>
+        <button type="submit" class="btn btn-secondary btn-sm">Anexar</button>
+      </form>
+      {% endif %}
+    </div>
+
+    <div data-bloco="criterios_qualidade">
+      {% for info in criterios_info %}
+      <div class="anexo-slot" id="criterio-{{ info.criterio_qualidade.id }}">
+        <div class="anexo-slot-info">{{ info.criterio_qualidade.nome }}
+          {% if info.texto_apoio %}
+          <div class="anexo-slot-apoio">{{ info.texto_apoio }}</div>
+          {% else %}
+          <div class="anexo-slot-apoio anexo-slot-apoio-pendente">Texto de apoio a definir</div>
+          {% endif %}
         </div>
+        <div class="anexo-slot-arquivos">
+          {% for ev in info.evidencias %}
+          <span class="chip">
+            <a href="{{ ev.arquivo.url }}" title="{{ ev.descricao|default:'' }}">{{ ev.nome_arquivo }}</a>
+            {% if pode_editar %}
+            <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
+              {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
+              <button type="submit" aria-label="Remover">✕</button>
+            </form>
+            {% endif %}
+          </span>
+          {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
+        </div>
+        {% if pode_editar %}
+        <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
+          {% csrf_token %}
+          <input type="hidden" name="acao" value="evidencia">
+          <input type="hidden" name="tipo" value="criterio">
+          <input type="hidden" name="criterio" value="{{ info.criterio_qualidade.id }}">
+          <input type="file" name="arquivo" required class="anexo-slot-arquivo">
+          <button type="button" class="anexo-desc-toggle">+ descrição</button>
+          <input type="text" name="descricao" maxlength="200" placeholder="Descrição (opcional)" class="anexo-desc-input" hidden>
+          <button type="submit" class="btn btn-secondary btn-sm">Anexar</button>
+        </form>
         {% endif %}
       </div>
+      {% empty %}<p class="field-hint">Esta meta não exige critério de qualidade.</p>{% endfor %}
+    </div>
 
-      <div class="form-actions">
-        <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}">Voltar</a>
-        <button type="submit" class="btn btn-primary">{% if editando %}Salvar e recalcular nota{% else %}Iniciar relatório{% endif %}</button>
+    <div class="anexo-slot">
+      <div class="anexo-slot-info">Outros documentos</div>
+      <div class="anexo-slot-arquivos">
+        {% for ev in evidencias_outras %}
+        <span class="chip">
+          <a href="{{ ev.arquivo.url }}" title="{{ ev.descricao|default:'' }}">{{ ev.get_tipo_display }}: {{ ev.nome_arquivo }}</a>
+          {% if pode_editar %}
+          <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
+            {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
+            <button type="submit" aria-label="Remover">✕</button>
+          </form>
+          {% endif %}
+        </span>
+        {% empty %}<span class="anexo-slot-vazio">nenhum documento extra</span>{% endfor %}
       </div>
-    </form>
+      {% if pode_editar %}
+      <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
+        {% csrf_token %}
+        <input type="hidden" name="acao" value="evidencia">
+        <select name="tipo" class="anexo-slot-tipo">
+          <option value="relatorio">Relatório</option>
+          <option value="outro">Outro</option>
+        </select>
+        <input type="file" name="arquivo" required class="anexo-slot-arquivo">
+        <button type="button" class="anexo-desc-toggle">+ descrição</button>
+        <input type="text" name="descricao" maxlength="200" placeholder="Descrição (opcional)" class="anexo-desc-input" hidden>
+        <button type="submit" class="btn btn-secondary btn-sm">Anexar</button>
+      </form>
+      {% endif %}
+    </div>
+
+    <div class="field field-wide" data-bloco="quantidade">
+      <div class="form-section-title">Quantidade</div>
+      <label for="qtd_metas_aplicadas">Quantidade aplicada</label>
+      <input type="text" inputmode="decimal" id="qtd_metas_aplicadas" name="qtd_metas_aplicadas" form="form-relatorio" value="{{ dados.qtd_metas_aplicadas }}">
+      <div class="field-hint">Só para metas quantitativas — define a nota de quantidade pela faixa da região. Use ponto ou vírgula para decimal.</div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% if not editando %}
+<div class="form-actions">
+  <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}">Voltar ao panorama</a>
+  <!-- "Continuar" só quando Concluída está selecionada (é quando tem mais coisa — entrega,
+       anexos, nota — pra continuar preenchendo); nas outras situações é só "Salvar" mesmo,
+       não tem bloco 3 nenhum esperando. Texto trocado ao vivo pelo script de visibilidade. -->
+  <button type="submit" form="form-relatorio" class="btn btn-primary" id="botao-salvar-novo">Salvar</button>
+</div>
+{% endif %}
+
+{% if editando %}
+<div class="panel" data-bloco="avaliacao">
+  <div class="panel-head"><div><h3>Notas (prévia)</h3><div class="nome-sql">ver explicação/monitoramento.md</div></div></div>
+  <div class="panel-body pad">
+    <table class="data">
+      <tbody>
+        <tr><th>Nota de prazo</th><td id="nota-prazo-valor">{{ notas.nota_prazo|default:"—" }}</td><td class="field-hint" id="nota-prazo-faixa"></td></tr>
+        <tr><th>Nota de qualidade</th><td id="nota-qualidade-valor">{{ notas.nota_qualidade|default:"—" }}</td><td class="field-hint">100% dos critérios = 10 · no mínimo 50% = 7 · abaixo de 50% = 4 · nenhum = 0</td></tr>
+        <tr><th>Nota de quantidade</th><td id="nota-quantidade-valor">{{ notas.nota_quantidade|default:"—" }}</td><td class="field-hint" id="nota-quantidade-faixa"></td></tr>
+        <tr><th>Nota do item (com pesquisa, teto 8,5)</th><td><strong id="nota-item-valor">{{ notas.nota_item|default:"—" }}</strong></td><td class="field-hint" id="composicao-cp"></td></tr>
+        <tr><th>Nota do item (sem pesquisa, teto 10)</th><td><strong id="nota-item-sp-valor">{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></td><td class="field-hint" id="composicao-sp"></td></tr>
+      </tbody>
+    </table>
+    <p class="field-hint">A de prazo e a de quantidade atualizam ao digitar (prévia, sem salvar);
+      a de qualidade só atualiza depois de anexar um arquivo — e as notas do item, que somam as
+      três, acompanham a mais lenta das duas. Tudo é recalculado de verdade ao salvar.</p>
   </div>
 </div>
 
-{% if editando %}
-<div class="panel" data-bloco="documentacao">
-  <div class="panel-head"><div><h3>Evidências</h3><div class="nome-sql">produto principal · relatório · critério de qualidade</div></div></div>
+<div class="panel" data-bloco="avaliacao">
+  <div class="panel-head"><div><h3>4. Resumo do preenchimento</h3></div></div>
   <div class="panel-body pad">
+    <!-- Ordem e agrupamento seguem a Identificação (bloco 1), confirmado com o João em 07/10/2026:
+         mesmos trios de campo, não mais uma lista vertical longa. -->
+    <div class="form-grid">
+      <div class="campo-trio">
+        <div class="field"><label>Região</label><div class="valor-fixo">{{ registro.regiao.codigo }}</div></div>
+        <div class="field"><label>Mês do relatório</label><div class="valor-fixo">{{ registro.periodo_avaliatorio }}</div></div>
+        <div class="field"><label>ID Atividade</label><div class="valor-fixo">{{ atividade_principal_atual.codigo|default:"—" }}</div></div>
+      </div>
+      <div class="campo-trio">
+        <div class="field"><label>Atividade principal</label><div class="valor-fixo">{{ atividade_principal_atual.descricao|default:"—" }}</div></div>
+        <div class="field"><label>Atividades secundárias</label><div class="valor-fixo">{% for a in secundarias_selecionadas %}{{ a.codigo }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</div></div>
+        <div class="field"><label>ID Meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.codigo }}</div></div>
+      </div>
+      <div class="field field-wide"><label>Descrição da meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.descricao }}</div></div>
+      <div class="campo-trio">
+        <div class="field"><label>Status da meta</label><div class="valor-fixo">{{ registro.get_situacao_execucao_display|default:"—" }}</div></div>
+        <div class="field"><label>Situação em relação ao prazo</label><div class="valor-fixo">{{ registro.get_situacao_prazo_display|default:"—" }}</div></div>
+        <div class="field"><label>Data de entrega (real)</label><div class="valor-fixo">{{ registro.dt_entrega|date:"d/m/Y"|default:"—" }}</div></div>
+      </div>
+      <div class="campo-trio">
+        <div class="field"><label>Nota do item (com pesquisa)</label><div class="valor-fixo"><strong>{{ notas.nota_item|default:"—" }}</strong></div></div>
+        <div class="field"><label>Nota do item (sem pesquisa)</label><div class="valor-fixo"><strong>{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></div></div>
+        <div class="field"></div>
+      </div>
+    </div>
+
+    <div class="form-section-title">Evidências anexadas</div>
     <table class="data">
-      <thead><tr><th>Tipo</th><th>Critério</th><th>Arquivo</th><th>Descrição</th><th></th></tr></thead>
+      <thead><tr><th>Tipo</th><th>Critério</th><th>Arquivo</th><th>Descrição</th></tr></thead>
       <tbody>
         {% for ev in evidencias %}
         <tr>
@@ -152,141 +368,403 @@
           <td>{{ ev.criterio_qualidade_meta.nome|default:"—" }}</td>
           <td><a href="{{ ev.arquivo.url }}">baixar</a></td>
           <td>{{ ev.descricao|default:"—" }}</td>
-          <td class="acoes">
-            <form method="post" onsubmit="return confirm('Remover esta evidência?')">
-              {% csrf_token %}
-              <input type="hidden" name="acao" value="remover_evidencia">
-              <input type="hidden" name="evidencia_id" value="{{ ev.id }}">
-              <button type="submit" class="btn btn-ghost btn-sm btn-danger">Remover</button>
-            </form>
-          </td>
         </tr>
-        {% empty %}<tr class="empty-row"><td colspan="5"><strong>Nenhuma evidência anexada.</strong></td></tr>{% endfor %}
+        {% empty %}<tr class="empty-row"><td colspan="4">Nenhuma evidência anexada ainda.</td></tr>{% endfor %}
       </tbody>
     </table>
 
-    {% if pode_editar %}
-    <div class="form-section-title">Anexar evidência</div>
-    <form method="post" enctype="multipart/form-data">
-      {% csrf_token %}
-      <input type="hidden" name="acao" value="evidencia">
-      <div class="form-grid">
-        <div class="field">
-          <label for="ev_tipo">Tipo de documento</label>
-          <select id="ev_tipo" name="tipo">
-            <option value="produto_principal">Produto principal</option>
-            <option value="criterio">Critério de qualidade</option>
-            <option value="relatorio">Relatório</option>
-            <option value="outro">Outro</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="ev_criterio">Critério (se for critério)</label>
-          <select id="ev_criterio" name="criterio">
-            <option value="">—</option>
-            {% for c in criterios %}<option value="{{ c.id }}">{{ c.nome }}</option>{% endfor %}
-          </select>
-        </div>
-        <div class="field field-wide">
-          <label for="ev_descricao">Descrição</label>
-          <input type="text" id="ev_descricao" name="descricao" maxlength="200">
-        </div>
-        <div class="field field-wide">
-          <label for="ev_arquivo">Arquivo</label>
-          <input type="file" id="ev_arquivo" name="arquivo" required>
-          <div class="field-hint">PDF, imagem, Word, Excel ou CSV, até 25 MB.</div>
-        </div>
-      </div>
-      <div class="form-actions"><button type="submit" class="btn btn-secondary">Anexar</button></div>
-    </form>
-    {% endif %}
+    <p class="field-hint">Resumo do que foi registrado nesta meta/período (aparece quando a meta é concluída).</p>
+    <div class="aviso-provisorio">
+      As notas e informações acima são autodeclaradas pela ATI e estão sujeitas a revisão pela
+      CAMF — não representam validação final.
+    </div>
   </div>
 </div>
 
-<div class="panel">
-  <div class="panel-head"><div><h3>Prévia da nota</h3><div class="nome-sql">ver explicação/monitoramento.md</div></div></div>
-  <div class="panel-body pad">
-    <table class="data">
-      <tbody>
-        <tr><th>Nota de prazo</th><td>{{ notas.nota_prazo|default:"—" }}</td></tr>
-        <tr><th>Nota de qualidade</th><td>{{ notas.nota_qualidade|default:"—" }}</td></tr>
-        <tr><th>Nota de quantidade</th><td>{{ notas.nota_quantidade|default:"—" }}</td></tr>
-        <tr><th>Nota do item (com pesquisa, teto 8,5)</th><td><strong>{{ notas.nota_item|default:"—" }}</strong></td></tr>
-        <tr><th>Nota do item (sem pesquisa, teto 10)</th><td><strong>{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></td></tr>
-      </tbody>
-    </table>
-    <p class="field-hint">A nota é recalculada ao salvar. A de quantidade sai da faixa da região; a
-      de qualidade, da fração de critérios com evidência anexada.</p>
-  </div>
+<!-- Barra de botões SEM data-bloco, de propósito (achado do João, 07/10/2026): ela mora fora do
+     painel Resumo (que é escondido via JS quando a situação não é "Concluída") justamente para
+     continuar acessível quando a ATI corrige um "Concluída" marcado por engano — senão ela fica
+     sem botão de salvar pra gravar a correção. -->
+<div class="form-actions">
+  <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}">Voltar ao panorama</a>
+  <button type="submit" form="form-relatorio" class="btn btn-primary">Salvar</button>
 </div>
+
+{{ faixas_quantidade|json_script:"faixas-quantidade" }}
+{{ notas.nota_qualidade|json_script:"nota-qualidade-servidor" }}
+<script>
+  // Prévia ao vivo da Nota de Prazo e da Nota de Quantidade (07/10/2026, pedido do João): as duas
+  // só dependem de dado que já está na página (datas digitadas + a faixa da região, pequena) —
+  // sem ida ao servidor. A de Qualidade fica de fora de propósito: só conta arquivo REAL salvo no
+  // banco, então só atualiza depois de anexar (ou salvar). As notas do Item somam as três, por
+  // isso usam a Qualidade do último cálculo do servidor até a ATI anexar algo.
+  (function () {
+    var campoEntrega = document.getElementById('dt_entrega');
+    var campoQtd = document.getElementById('qtd_metas_aplicadas');
+    var elPrazo = document.getElementById('nota-prazo-valor');
+    var elPrazoFaixa = document.getElementById('nota-prazo-faixa');
+    var elQuant = document.getElementById('nota-quantidade-valor');
+    var elQuantFaixa = document.getElementById('nota-quantidade-faixa');
+    var elItem = document.getElementById('nota-item-valor');
+    var elItemSp = document.getElementById('nota-item-sp-valor');
+    if (!campoEntrega || !elPrazo) { return; }
+
+    var dtPrevista = {% if dt_prevista_iso %}"{{ dt_prevista_iso }}"{% else %}null{% endif %};
+    var trimestreFim = {% if trimestre_fim_prazo %}"{{ trimestre_fim_prazo }}"{% else %}null{% endif %};
+    var indicaQuantitativa = {{ indica_quantitativa|yesno:"true,false" }};
+    var faixasNode = document.getElementById('faixas-quantidade');
+    var faixas = faixasNode ? JSON.parse(faixasNode.textContent) : [];
+    // Nota de Qualidade do último cálculo do servidor — ponto de partida fixo até a ATI anexar
+    // algo (aí a página recarrega e traz o valor novo). Vem como string ("10.00") pelo
+    // DjangoJSONEncoder (Decimal não é número nativo de JSON) — por isso o parseFloat.
+    var qualNode = document.getElementById('nota-qualidade-servidor');
+    var qualRaw = qualNode ? JSON.parse(qualNode.textContent) : null;
+    var qualidadeServidor = qualRaw === null ? null : parseFloat(qualRaw);
+
+    function diasEntre(a, b) { return Math.round((a - b) / 86400000); }
+
+    // Rótulo de cada faixa da régua de prazo (camf/monitoramento_regras.nota_prazo) — mesma
+    // régua, só pra mostrar POR QUE caiu naquela nota, não só o número.
+    function notaPrazo(dtEntregaStr) {
+      if (!dtEntregaStr || !dtPrevista) { return {nota: null, rotulo: ''}; }
+      var atraso = diasEntre(new Date(dtEntregaStr), new Date(dtPrevista));
+      if (atraso <= 0) { return {nota: 10, rotulo: 'no prazo'}; }
+      if (atraso <= 10) { return {nota: 9, rotulo: 'até 10 dias de atraso'}; }
+      if (atraso <= 20) { return {nota: 8, rotulo: 'até 20 dias de atraso'}; }
+      if (atraso <= 30) { return {nota: 7, rotulo: 'até 30 dias de atraso'}; }
+      if (trimestreFim && new Date(dtEntregaStr) > new Date(trimestreFim)) {
+        return {nota: 0, rotulo: 'fora do período avaliatório'};
+      }
+      return {nota: 6, rotulo: 'mais de 30 dias de atraso, dentro do período avaliatório'};
+    }
+
+    function rotuloFaixa(f) {
+      var min = f.valor_min === null ? null : parseFloat(f.valor_min);
+      var max = f.valor_max === null ? null : parseFloat(f.valor_max);
+      if (min === null) { return 'até ' + max; }
+      if (max === null) { return min + ' ou mais'; }
+      return min + ' a ' + max;
+    }
+    function notaQuantidade(valorStr) {
+      if (valorStr === '' || valorStr === null || valorStr === undefined || !faixas.length) {
+        return {nota: null, rotulo: ''};
+      }
+      var v = parseFloat(String(valorStr).replace(',', '.'));   // aceita vírgula decimal também
+      if (isNaN(v)) { return {nota: null, rotulo: ''}; }
+      for (var i = 0; i < faixas.length; i++) {
+        var f = faixas[i];
+        var min = f.valor_min === null ? null : parseFloat(f.valor_min);
+        var max = f.valor_max === null ? null : parseFloat(f.valor_max);
+        if ((min === null || v >= min) && (max === null || v <= max)) {
+          return {nota: parseFloat(f.nota), rotulo: 'faixa ' + rotuloFaixa(f)};
+        }
+      }
+      return {nota: null, rotulo: 'fora de qualquer faixa cadastrada'};
+    }
+
+    // Mesmos pesos de camf/monitoramento_regras.pesos() — com pesquisa, teto 8,5; sem, teto 10.
+    function pesos(comPesquisa) {
+      if (comPesquisa) { return indicaQuantitativa ? [0.35, 0.35, 0.15] : [0.70, 0, 0.15]; }
+      return indicaQuantitativa ? [0.35, 0.35, 0.30] : [0.70, 0, 0.30];
+    }
+    function fmt(v) { return v === null || v === undefined ? '—' : v.toFixed(2); }
+    function pct(w) { return Math.round(w * 100) + '%'; }
+
+    // Destaque compacto da composição (ex. "9,00×35% + 10,00×35% + 10,00×15% = 8,65"), em vez
+    // da tabela cheia de antes — pedido do João em 07/10/2026, ficava grande demais com duas
+    // tabelas (com/sem pesquisa) de 4 linhas cada. Pula o termo cujo peso é 0 (ex. Quantidade
+    // em meta não quantitativa), pra não poluir a linha.
+    function preencherComposicao(elId, comPesquisa, prazo, quant, qual, teto) {
+      var w = pesos(comPesquisa);
+      var termos = [];
+      var soma = 0;
+      [[prazo, w[0]], [quant, w[1]], [qual, w[2]]].forEach(function (par) {
+        var nota = par[0], peso = par[1];
+        if (peso <= 0) { return; }
+        soma += (nota || 0) * peso;
+        termos.push(fmt(nota) + '×' + pct(peso));
+      });
+      soma = Math.min(soma, teto);
+      var el = document.getElementById(elId);
+      if (el) { el.textContent = termos.join(' + ') + ' = ' + fmt(soma); }
+      return fmt(soma);
+    }
+
+    function recalcular() {
+      var prazo = notaPrazo(campoEntrega.value);
+      var quant = campoQtd ? notaQuantidade(campoQtd.value) : {nota: null, rotulo: ''};
+      elPrazo.textContent = fmt(prazo.nota);
+      if (elPrazoFaixa) { elPrazoFaixa.textContent = prazo.rotulo; }
+      if (elQuant) { elQuant.textContent = fmt(quant.nota); }
+      if (elQuantFaixa) { elQuantFaixa.textContent = quant.rotulo; }
+      elItem.textContent = preencherComposicao('composicao-cp', true, prazo.nota, quant.nota, qualidadeServidor, 8.5);
+      elItemSp.textContent = preencherComposicao('composicao-sp', false, prazo.nota, quant.nota, qualidadeServidor, 10);
+    }
+    campoEntrega.addEventListener('input', recalcular);
+    if (campoQtd) { campoQtd.addEventListener('input', recalcular); }
+    recalcular();   // já preenche faixas e composição na carga da página, sem esperar digitação
+  })();
+</script>
 {% endif %}
 
+{{ metas_quantitativas|json_script:"metas-quantitativas" }}
 <script>
   // Mostra/esconde os blocos do formulário conforme STATUS DA META × PRAZO (regra da Irla). Sem
   // ida ao servidor: o mapa vem embutido. Blocos sem regra ativa ficam escondidos; o que o usuário
   // já digitou continua no campo (só oculto), e o servidor guarda tudo de qualquer forma.
+  // Exceção: "quantidade" só abre se a meta for quantitativa (indica_quantitativa).
   (function () {
     var mapa = JSON.parse(document.getElementById('mapa-visibilidade').textContent);
+    var qNode = document.getElementById('metas-quantitativas');
+    var quantitativas = qNode ? JSON.parse(qNode.textContent) : [];
     var exec = document.getElementById('situacao_execucao');
     var prazo = document.getElementById('situacao_prazo');
+    var selM = document.getElementById('meta_padrao_monitoramento');
+    var metaFixa = document.getElementById('meta-atual');
+    var botaoSalvarNovo = document.getElementById('botao-salvar-novo');
+    function metaAtual() {
+      if (selM && selM.tagName === 'SELECT') { return parseInt(selM.value, 10); }
+      if (metaFixa) { return parseInt(metaFixa.value, 10); }
+      return NaN;
+    }
     function aplicar() {
-      var visiveis = mapa[(exec.value || '') + '|' + (prazo.value || '')] || [];
+      var visiveis = (mapa[(exec.value || '') + '|' + (prazo.value || '')] || []).slice();
+      if (quantitativas.indexOf(metaAtual()) < 0) {
+        visiveis = visiveis.filter(function (b) { return b !== 'quantidade'; });
+      }
       document.querySelectorAll('[data-bloco]').forEach(function (el) {
         el.style.display = visiveis.indexOf(el.getAttribute('data-bloco')) >= 0 ? '' : 'none';
       });
+      // Botão do "novo": só quando Concluída está selecionada é que salvar abre mais coisa
+      // (entrega, anexos, nota) — daí "Continuar" em vez de "Salvar" (pedido do João, 07/10/2026).
+      if (botaoSalvarNovo) {
+        botaoSalvarNovo.textContent = exec.value === 'concluida' ? 'Continuar' : 'Salvar';
+      }
     }
     exec.addEventListener('change', aplicar);
     prazo.addEventListener('change', aplicar);
+    if (selM && selM.tagName === 'SELECT') { selM.addEventListener('change', aplicar); }
     aplicar();
+
+    // Mudar de "Concluída" pra outra situação apaga entrega/anexos/quantidade (pedido do João,
+    // 07/10/2026) — a ATI confirma antes, porque isso só deveria acontecer por erro de
+    // preenchimento (marcou Concluída errado) e não tem como desfazer depois.
+    var original = exec.getAttribute('data-original');
+    var form = document.getElementById('form-relatorio');
+    if (form && original === 'concluida') {
+      form.addEventListener('submit', function (e) {
+        if (exec.value !== 'concluida') {
+          var ok = confirm('Mudar de "Concluída" para outra situação vai apagar as evidências, ' +
+            'a data de entrega e a quantidade já preenchidas aqui — não tem como desfazer depois. ' +
+            'Confirmar?');
+          if (!ok) { e.preventDefault(); }
+        }
+      });
+    }
+  })();
+</script>
+
+<script>
+  // "+ descrição" dos slots de anexo: o campo de descrição é opcional e fica escondido até o
+  // clique, pra manter a linha do slot curta (um clique por delegação, não um listener por slot —
+  // são até 8 slots por meta: produto principal, até 6 critérios, outros documentos).
+  document.addEventListener('click', function (e) {
+    if (!e.target.classList.contains('anexo-desc-toggle')) { return; }
+    var campo = e.target.nextElementSibling;
+    if (!campo) { return; }
+    campo.hidden = !campo.hidden;
+    if (!campo.hidden) { campo.focus(); }
+  });
+</script>
+
+<script>
+  // Caixinha-dropdown das secundárias: abre/fecha o painel de checkboxes e resume quantas estão
+  // marcadas no botão. Vale no 'novo' e no 'editar'. O coordenador do 'novo' chama window.__secResumo
+  // depois de montar os checkboxes.
+  (function () {
+    var dd = document.getElementById('sec-dd');
+    if (!dd) { return; }
+    var botao = document.getElementById('sec-dd-botao');
+    var painel = document.getElementById('sec-dd-painel');
+    function resumo() {
+      var marcados = painel.querySelectorAll('input:checked');
+      botao.textContent = marcados.length ? (marcados.length + ' selecionada(s)') : 'Nenhuma selecionada';
+    }
+    botao.addEventListener('click', function () {
+      var escondido = painel.hasAttribute('hidden');
+      if (escondido) { painel.removeAttribute('hidden'); } else { painel.setAttribute('hidden', ''); }
+      botao.setAttribute('aria-expanded', escondido ? 'true' : 'false');
+    });
+    painel.addEventListener('change', resumo);
+    document.addEventListener('click', function (e) {
+      if (!dd.contains(e.target)) { painel.setAttribute('hidden', ''); botao.setAttribute('aria-expanded', 'false'); }
+    });
+    window.__secResumo = resumo;
+    resumo();
   })();
 </script>
 
 {% if not editando %}
 {{ catalogo_mes|json_script:"catalogo-mes" }}
+{{ sem_data_por_mes|json_script:"sem-data-por-mes" }}
+{{ metas_extra_info|json_script:"metas-extra-info" }}
+{{ atividades_principais|json_script:"ativ-principais" }}
+{{ secundarias_map|json_script:"secundarias-map" }}
+{{ metas_info|json_script:"metas-info" }}
 <script>
-  // Filtra a lista de metas pelo mês escolhido e mostra a entrega de referência do cronograma.
+  // Coordena os seletores do 'novo'. Região e Mês definem quais metas valem (o mês filtra pelo
+  // cronograma). ID Atividade e ID Meta são dois caminhos para o MESMO par meta↔atividade principal:
+  //  · escolher a atividade filtra só as metas ligadas a ela (uma atividade pode servir várias);
+  //  · escolher a meta mostra a atividade principal (texto) e monta as secundárias (finalísticas do
+  //    mesmo plano, sem a principal).
+  // Campos travados: atividade principal e descrição da meta. selM dispara 'change' quando muda por
+  // código, para o script de visibilidade (acima) reagir; `preencher` nunca re-dispara (evita laço).
   (function () {
-    var no = document.getElementById('catalogo-mes');
+    var catalogo = JSON.parse(document.getElementById('catalogo-mes').textContent);
+    var semDataPorMes = JSON.parse(document.getElementById('sem-data-por-mes').textContent);
+    var metasExtra = JSON.parse(document.getElementById('metas-extra-info').textContent);
+    var principais = JSON.parse(document.getElementById('ativ-principais').textContent);
+    var secMap = JSON.parse(document.getElementById('secundarias-map').textContent);
+    var metasInfo = JSON.parse(document.getElementById('metas-info').textContent);
+    var selR = document.getElementById('regiao');
     var selP = document.getElementById('periodo_avaliatorio');
     var selM = document.getElementById('meta_padrao_monitoramento');
-    if (!no || !selP || !selM || selM.tagName !== 'SELECT') { return; }
-    var catalogo = JSON.parse(no.textContent);
+    var selA = document.getElementById('ativ-id-sel');
+    var campoPr = document.getElementById('ativ-principal');
+    var campoMeta = document.getElementById('meta-desc');
+    var painel = document.getElementById('sec-dd-painel');
     var ref = document.getElementById('entrega-ref');
-    var todas = Array.from(selM.options).map(function (o) { return { value: o.value, text: o.text }; });
+    var extra = document.getElementById('entrega-extra');
+    var selT = document.getElementById('plano-tipo');
+    if (!selM) { return; }
 
-    function fmt(e) {
-      var d = e.data ? e.data.split('-').reverse().join('/') : null;
-      return 'entrega nº ' + e.n + (d ? ' — prevista para ' + d : ' — sem data fixa');
-    }
-    function mostrarEntrega() {
-      var entregas = ((catalogo[selP.value] || {})[selM.value]) || [];
-      if (!ref) { return; }
-      if (!entregas.length) { ref.textContent = ''; return; }
-      ref.textContent = entregas.length === 1
-        ? 'Esta é a ' + fmt(entregas[0])
-        : 'Entregas no período: ' + entregas.map(fmt).join('; ');
-    }
-    function aplicarFiltro() {
-      var permitidos = Object.keys(catalogo[selP.value] || {});
-      var atual = selM.value;
-      selM.innerHTML = '';
-      var vazia = document.createElement('option'); vazia.value = ''; vazia.text = '— escolha —';
-      selM.appendChild(vazia);
-      todas.forEach(function (o) {
-        if (o.value === '') { return; }
-        if (!selP.value || permitidos.indexOf(o.value) >= 0) {
-          var opt = document.createElement('option'); opt.value = o.value; opt.text = o.text;
-          selM.appendChild(opt);
-        }
-      });
-      if (atual && Array.from(selM.options).some(function (o) { return o.value === atual; })) {
-        selM.value = atual;
+    function regiao() { return selR ? selR.value : ''; }
+    function mes() { return selP ? selP.value : ''; }
+    function tipoDe(cod) { return (cod || '').toUpperCase().indexOf('PI') === 0 ? 'participacao_informada' : 'anexo_i1'; }
+    function tipoSel() { return selT ? selT.value : ''; }
+    function principalDe(metaId) { var p = principais[metaId]; return p ? (p[regiao()] || null) : null; }
+
+    function metasDoMes() {
+      var ids = Object.keys(metasInfo);
+      var c = catalogo[mes()];
+      var semData = semDataPorMes[mes()] || [];   // metas 100% sem data liberadas nesse mês (Fase 1b)
+      if (mes() && c) {
+        ids = ids.filter(function (id) {
+          return c.hasOwnProperty(id) || semData.indexOf(Number(id)) !== -1;
+        });
       }
-      mostrarEntrega();
+      var t = tipoSel();            // só as metas do plano escolhido (Anexo × PI)
+      if (t) { ids = ids.filter(function (id) { return tipoDe(metasInfo[id].codigo) === t; }); }
+      return ids;
     }
-    selP.addEventListener('change', aplicarFiltro);
-    selM.addEventListener('change', mostrarEntrega);
-    aplicarFiltro();
+    function cmp(a, b) { return metasInfo[a].codigo.localeCompare(metasInfo[b].codigo, undefined, { numeric: true }); }
+    // Com o plano fixado, o código já identifica a atividade (não há mais o código repetido entre planos).
+    function chave(p) { return p.codigo; }
+
+    function montarAtividades() {
+      if (!selA) { return; }
+      var atual = selA.value, grupos = {};
+      metasDoMes().forEach(function (id) { var p = principalDe(id); if (p) { grupos[chave(p)] = p; } });
+      selA.innerHTML = '<option value="">— todas —</option>';
+      Object.keys(grupos).sort(function (a, b) {
+        return grupos[a].codigo.localeCompare(grupos[b].codigo, undefined, { numeric: true });
+      }).forEach(function (k) {
+        var o = document.createElement('option'); o.value = k; o.text = grupos[k].codigo; selA.appendChild(o);
+      });
+      selA.value = grupos[atual] ? atual : '';
+    }
+
+    function montarMetas() {
+      var atual = selM.value, filtro = selA ? selA.value : '';
+      selM.innerHTML = '<option value="">— escolha —</option>';
+      metasDoMes().sort(cmp).forEach(function (id) {
+        if (filtro) { var p = principalDe(id); if (!p || chave(p) !== filtro) { return; } }
+        var o = document.createElement('option'); o.value = id; o.text = metasInfo[id].codigo; selM.appendChild(o);
+      });
+      if (atual && Array.from(selM.options).some(function (o) { return o.value === atual; })) { selM.value = atual; }
+      else if (selM.options.length === 2) { selM.selectedIndex = 1; }   // só uma meta: já seleciona
+      else { selM.value = ''; }
+      selM.dispatchEvent(new Event('change'));   // -> preencher + script de visibilidade
+    }
+
+    function preencher() {
+      var meta = selM.value, info = meta ? metasInfo[meta] : null, p = meta ? principalDe(meta) : null;
+      if (campoMeta) { campoMeta.textContent = info ? info.descricao : '—'; }
+      if (campoPr) { campoPr.textContent = p ? p.descricao : '—'; }
+      if (selA && p && !selA.value) { selA.value = chave(p); }   // reflete a atividade da meta (sem filtrar)
+      if (painel) {
+        var marcados = {};
+        painel.querySelectorAll('input:checked').forEach(function (i) { marcados[i.value] = true; });
+        var lista = info ? (secMap[regiao() + '|' + tipoDe(info.codigo)] || []) : [];
+        var codP = p ? p.codigo : null;
+        painel.innerHTML = '';
+        lista.forEach(function (a) {
+          if (a.codigo === codP) { return; }
+          var lab = document.createElement('label'); lab.className = 'chk';
+          var inp = document.createElement('input');
+          inp.type = 'checkbox'; inp.name = 'atividades'; inp.value = a.id;
+          if (marcados[String(a.id)]) { inp.checked = true; }
+          lab.appendChild(inp);
+          lab.appendChild(document.createTextNode(' ' + a.codigo + ' — ' + a.descricao));
+          painel.appendChild(lab);
+        });
+        if (!painel.children.length) {
+          var v = document.createElement('div'); v.className = 'vazio';
+          v.textContent = 'Nenhuma atividade finalística no plano.'; painel.appendChild(v);
+        }
+        if (window.__secResumo) { window.__secResumo(); }
+      }
+      if (ref) {
+        var ents = ((catalogo[mes()] || {})[meta]) || [];
+        ref.textContent = !ents.length ? '' : (ents.length === 1
+          ? ('Esta é a entrega nº ' + ents[0].n + (ents[0].data ? ' — prevista para ' + ents[0].data.split('-').reverse().join('/') : ' — sem data fixa'))
+          : ('Entregas no período: ' + ents.length));
+      }
+      if (extra) {
+        extra.innerHTML = ''; extra.className = '';
+        var info = meta ? metasExtra[meta] : null;
+        if (info) {
+          extra.className = 'painel-entrega';
+          var titulo = document.createElement('div');
+          titulo.innerHTML = '<strong>Informações da Entrega</strong>';
+          titulo.style.marginBottom = '6px';
+          extra.appendChild(titulo);
+          if (info.rotulos && info.rotulos.length) {
+            var lab = document.createElement('label');
+            lab.textContent = 'Qual processo decisório está sendo relatado?';
+            var sel = document.createElement('select');
+            sel.name = 'entrega_rotulo'; sel.required = true;
+            var optVazia = document.createElement('option'); optVazia.value = ''; optVazia.text = '— escolha —';
+            sel.appendChild(optVazia);
+            info.rotulos.forEach(function (r) {
+              var o = document.createElement('option'); o.value = r.n; o.text = r.rotulo; sel.appendChild(o);
+            });
+            var campo = document.createElement('div'); campo.className = 'field';
+            campo.appendChild(lab); campo.appendChild(sel);
+            extra.appendChild(campo);
+          }
+          if (info.nota_redundancia) {
+            var nota = document.createElement('div'); nota.className = 'field-hint';
+            nota.textContent = info.nota_redundancia; extra.appendChild(nota);
+          }
+          if (info.periodicidade === 'ultimo_mes_trimestre') {
+            var aviso = document.createElement('div'); aviso.className = 'field-hint';
+            aviso.textContent = 'Só pode ser registrada no último mês do trimestre.';
+            extra.appendChild(aviso);
+          }
+        }
+      }
+    }
+
+    function reconstruir() { montarAtividades(); montarMetas(); }
+    if (selR) { selR.addEventListener('change', reconstruir); }
+    if (selP) { selP.addEventListener('change', reconstruir); }
+    if (selT) { selT.addEventListener('change', reconstruir); }
+    if (selA) { selA.addEventListener('change', montarMetas); }
+    selM.addEventListener('change', preencher);
+    // Meta pré-selecionada (vinda do panorama): alinha o Plano de Trabalho a ela antes de montar.
+    if (selT && selM.value && metasInfo[selM.value]) { selT.value = tipoDe(metasInfo[selM.value].codigo); }
+    reconstruir();
   })();
 </script>
 {% endif %}

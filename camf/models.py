@@ -359,6 +359,11 @@ TIPO_VALOR_QUANTIDADE_CHOICES = [
     ('percentual', 'Percentual'),
 ]
 
+PERIODICIDADE_SEM_DATA_CHOICES = [
+    ('livre', 'Livre — qualquer mês'),
+    ('ultimo_mes_trimestre', 'Só no último mês do trimestre'),
+]
+
 class meta_padrao_monitoramento(models.Model):
     """Catálogo de metas do monitoramento — **não confundir com `ati_orc.meta`** (que é local ao
     plano de cada ATI). Aqui a chave é `(grupo_plano_trabalho, codigo)`: o mesmo código de meta
@@ -374,6 +379,8 @@ class meta_padrao_monitoramento(models.Model):
     indica_quantitativa = models.BooleanField(default=0, db_default=0, verbose_name='Tem critério de quantidade')
     tipo_valor_quantidade = models.CharField(max_length=10, blank=True, null=True, choices=TIPO_VALOR_QUANTIDADE_CHOICES, verbose_name='Tipo do valor de quantidade')
     criterios_qualidade = models.ManyToManyField(criterio_qualidade_meta, through='meta_padrao_monitoramento_criterio', verbose_name='Critérios de qualidade')
+    periodicidade_sem_data = models.CharField(max_length=20, default='livre', db_default='livre', choices=PERIODICIDADE_SEM_DATA_CHOICES, verbose_name='Periodicidade (metas sem data fixa)', db_comment='Só relevante para metas 100% sem data (catalogo_datas.metas_sem_data). "livre" = a ATI registra em qualquer mês (padrão); "ultimo_mes_trimestre" = só liberada pra registro no último mês de cada trimestre (ex.: meta 16).')
+    nota_redundancia = models.TextField(blank=True, null=True, verbose_name='Nota de redundância/relação com outra meta', db_comment='Texto fixo mostrado no painel "Informações da Entrega" quando esta meta se relaciona com outra (ex.: mesma evidência, material de apoio de outra). Em branco na maioria das metas.')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):
@@ -387,6 +394,7 @@ class meta_padrao_monitoramento_criterio(models.Model):
     id = models.AutoField(primary_key=True)
     meta_padrao_monitoramento = models.ForeignKey(meta_padrao_monitoramento, models.CASCADE, verbose_name='Meta padrão')
     criterio_qualidade = models.ForeignKey(criterio_qualidade_meta, models.PROTECT, verbose_name='Critério de qualidade')
+    texto_apoio = models.TextField(blank=True, null=True, verbose_name='Texto de apoio', db_comment='O que é aceito como evidência deste critério PARA ESTA META — varia por meta, não só pelo critério (o catálogo tem só 6 critérios fixos reaproveitados). Mostrado no formulário junto do slot de upload; em branco até ser preenchido pelo time.')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):
@@ -431,6 +439,7 @@ class meta_prazo(models.Model):
     meta_padrao_monitoramento = models.ForeignKey(meta_padrao_monitoramento, models.PROTECT, verbose_name='Meta padrão')
     n_entrega = models.IntegerField(verbose_name='Número da entrega')
     data_prevista = models.DateField(blank=True, null=True, verbose_name='Data prevista', db_comment='Nula = prazo relativo (sem data fixa); a entrega existe mas não entra no filtro por período.')
+    rotulo = models.CharField(max_length=120, blank=True, null=True, verbose_name='Rótulo da entrega', db_comment='Nome do processo/etapa que esta entrega representa (ex.: "(1) Priorização de danos"), só preenchido quando a meta tem várias entregas sem data que NÃO são intercambiáveis — a ATI escolhe pelo rótulo, não só pelo mês. Em branco na maioria das entregas.')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):
@@ -507,6 +516,12 @@ class registro_entrega(models.Model):
     proximos_passos = models.TextField(blank=True, null=True, verbose_name='Próximos passos')
     necessita_acomp_camf = models.BooleanField(default=0, db_default=0, verbose_name='Necessita acompanhamento da CAMF')
     acomp_camf_descricao = models.TextField(blank=True, null=True, verbose_name='Acompanhamento CAMF (descrever)')
+    # --- Redesenho do relatório mensal, Fase 1 (07/10/2026): a trava deixa de ser "alerta de
+    # duplicidade" e passa a ser real. `enviado_em` é gravado só pela ação de ENVIAR no panorama
+    # (portal/relatorio.py), nunca pelo salvar-rascunho do formulário — o formulário em si não tem
+    # botão de envio. `preenchido_por` é capturado de `request.user` ao salvar, nunca editável na tela.
+    enviado_em = models.DateTimeField(blank=True, null=True, verbose_name='Enviado em', db_comment='Trava a edição pela ATI quando preenchido (exceto durante janela de complementação da CAMF). Vale para qualquer situacao_execucao.')
+    preenchido_por = models.ForeignKey(User, models.PROTECT, blank=True, null=True, verbose_name='Preenchido por')
     dt_registro_sistema = models.DateTimeField(blank=True, null=True, verbose_name='Data de registro (origem)')
     dt_atualizacao_monitoramento = models.DateTimeField(blank=True, null=True, verbose_name='Data de atualização (monitoramento)')
     dt_criacao = models.DateTimeField(auto_now_add=True)
@@ -588,10 +603,15 @@ class registro_entrega_evidencia(models.Model):
 
 class registro_entrega_atividade(models.Model):
     """Atividades do plano de trabalho vinculadas a uma entrega (item 10 do plano). M:N — uma
-    entrega de meta cobre uma ou mais atividades."""
+    entrega de meta cobre uma ou mais atividades.
+
+    `principal` marca a atividade principal da meta (uma por entrega), derivada do orçamento em
+    `camf/catalogo_atividades.py` e gravada ao salvar; as demais são secundárias, escolhidas no
+    formulário. O banco não impõe "uma principal por entrega" — é a aplicação que garante."""
     id = models.AutoField(primary_key=True)
     registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
     atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade')
+    principal = models.BooleanField(default=0, db_default=0, verbose_name='Atividade principal da meta')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):
