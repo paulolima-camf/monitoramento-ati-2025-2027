@@ -69,6 +69,39 @@ def _id_inst(insts):
     return primeira.id if primeira is not None and insts.count() == 1 else None
 
 
+# ---------------------------------------------------------------------------------------------
+# Trava de edição/exclusão das tabelas FINANCEIRAS (ati_orc + ati_acomp) pela própria ATI.
+#
+# Decisão do Paulo (09/10/2026): a ATI continua VENDO e ENVIANDO (Novo/planilha/grade), mas NÃO
+# pode mais EDITAR nem EXCLUIR registro financeiro pelo portal — para alterar ou remover, solicita
+# à CAMF por e-mail, que avalia com o time. Reversível por design: basta voltar a flag para True.
+#
+# Escopo: todo o CRUD genérico do portal (registro `TABELAS` = grupos orc/acomp/rh). NÃO afeta o
+# finalístico (espaço participativo e relatório mensal têm telas próprias, fora de `TABELAS`) nem
+# a CAMF, que mantém editar/excluir. Esconder o botão não basta — os endpoints de editar/excluir
+# também recusam a ATI no servidor (senão bastaria digitar a URL).
+ATI_PODE_EDITAR_FINANCEIRO = False
+# E-mail mostrado à ATI na mensagem de bloqueio. Deixe '' para a mensagem sair sem endereço.
+EMAIL_CONTATO_CAMF = ''
+
+
+def _e_da_camf(user):
+    return user.is_superuser or user.groups.filter(name='CAMF').exists()
+
+
+def pode_editar_financeiro(user):
+    """True = este usuário pode editar/excluir as tabelas financeiras pelo portal. A CAMF sempre
+    pode; a ATI só quando a trava está liberada (`ATI_PODE_EDITAR_FINANCEIRO`)."""
+    return ATI_PODE_EDITAR_FINANCEIRO or _e_da_camf(user)
+
+
+def _msg_edicao_bloqueada():
+    alvo = f' ({EMAIL_CONTATO_CAMF})' if EMAIL_CONTATO_CAMF else ''
+    return ('Editar e excluir dados financeiros pelo portal está desabilitado para as ATIs. '
+            f'Para alterar ou remover um registro, solicite à CAMF por e-mail{alvo} — o time avalia '
+            'e faz a alteração.')
+
+
 def _contexto_tabela(user, insts, tabela, extra=None):
     """Contexto comum das telas de uma tabela: o menu lateral marca o grupo certo e a barra de
     abas só mostra as tabelas do mesmo grupo (as 7 de orçamento OU as 6 de RH/financeiro) — com
@@ -78,6 +111,8 @@ def _contexto_tabela(user, insts, tabela, extra=None):
         'tabela': tabela,
         'tabelas_menu': tabelas_do_grupo(tabela.grupo),
         'pagina_ativa': PAGINA_DO_GRUPO.get(tabela.grupo, 'rh'),
+        # Controla se os botões Editar/Excluir aparecem na listagem (trava de 09/10/2026).
+        'pode_editar': pode_editar_financeiro(user),
     }
     contexto.update(extra or {})
     return contexto
@@ -431,6 +466,11 @@ def _grade_meses(request, tabela, insts):
 def crud_form_view(request, tabela_slug, pk=None):
     tabela = get_tabela_ou_404(tabela_slug)
     insts = instituicoes_do_usuario(request.user)
+    # Editar registro existente está desabilitado para a ATI (trava de 09/10/2026). Criar (pk=None)
+    # segue liberado — a trava é só sobre alterar/excluir o que já existe.
+    if pk is not None and not pode_editar_financeiro(request.user):
+        messages.error(request, _msg_edicao_bloqueada())
+        return redirect(tabela.rota_lista, tabela_slug=tabela_slug)
     instancia = None
     if pk is not None:
         instancia = get_object_or_404(tabela.queryset_da_instituicao(insts), pk=pk)
@@ -462,6 +502,10 @@ def crud_form_view(request, tabela_slug, pk=None):
 def crud_delete_view(request, tabela_slug, pk):
     tabela = get_tabela_ou_404(tabela_slug)
     insts = instituicoes_do_usuario(request.user)
+    # Excluir está desabilitado para a ATI (trava de 09/10/2026) — só a CAMF remove.
+    if not pode_editar_financeiro(request.user):
+        messages.error(request, _msg_edicao_bloqueada())
+        return redirect(tabela.rota_lista, tabela_slug=tabela_slug)
     instancia = get_object_or_404(tabela.queryset_da_instituicao(insts), pk=pk)
     if request.method == 'POST':
         instancia.delete()

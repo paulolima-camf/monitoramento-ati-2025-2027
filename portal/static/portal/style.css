@@ -535,6 +535,7 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
 
 /* Coluna de ações no fim da linha. */
 .acoes { text-align: right; white-space: nowrap; }
+.acoes-bloqueado { color: var(--muted); cursor: default; }
 
 /* Fileira de botões — no cabeçalho de painel, nos atalhos, nos formulários. */
 .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }

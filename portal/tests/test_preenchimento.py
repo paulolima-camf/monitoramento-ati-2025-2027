@@ -78,7 +78,10 @@ class IdSempreNoBloco(CenarioPortal):
         self.assertEqual(nova.pk, BLOCO_GUAICUY * 1000000 + 3)
 
     def test_editar_pelo_formulario_nao_troca_o_id(self):
-        c = self.entrar(self.user_nacab)
+        # Desde 09/10/2026 editar tabela financeira é só da CAMF (a ATI é bloqueada — ver
+        # test_bloqueio_edicao). O invariante aqui — editar não troca o id — continua valendo
+        # para quem pode editar, então o teste roda com a conta da CAMF.
+        c = self.entrar(self.user_camf)
         r = c.post(reverse('portal:crud_editar', args=['meta', self.meta_nacab.pk]), {
             'plano': self.plano_nacab.pk, 'codigo_local': '1', 'descricao': 'Meta 1 revista',
             'observacao': ''})

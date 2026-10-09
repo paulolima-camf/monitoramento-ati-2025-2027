@@ -1,5 +1,35 @@
 # Demandas — painel
 
+## 🔒 09/10/2026 — ATI não edita/exclui tabela financeira pelo portal (reversível) — ✅ FEITO
+
+**Decisão do Paulo**: com a conta da ATI, **desabilitar** (não remover — pode voltar no futuro) os
+botões **Editar** e **Excluir** em todas as tabelas financeiras de `ati_orc` e `ati_acomp` (o CRUD
+genérico do portal, grupos orc/acomp/rh). A ATI continua **vendo** e **enviando** (Novo/planilha/
+grade); para alterar ou excluir um registro, manda e-mail à CAMF, que avalia com o time.
+**Finalístico fica como está** (espaço participativo e relatório mensal têm telas próprias, fora do
+CRUD genérico — não foram tocados). **CAMF não é afetada** (continua editando/excluindo).
+
+**Como foi feito** (reversível por uma flag):
+- `portal/views.py` — constante `ATI_PODE_EDITAR_FINANCEIRO = False` (voltar para `True` religa
+  tudo). `pode_editar_financeiro(user)`: CAMF sempre pode; ATI só com a flag ligada.
+- Esconder o botão **não basta** — os endpoints `crud_form_view` (quando é edição, `pk` != None) e
+  `crud_delete_view` também recusam a ATI no servidor e redirecionam com mensagem. Criar (`pk`
+  None) segue liberado — a trava é só sobre alterar/excluir o que já existe.
+- `_lista_tabela.html` — botões só aparecem com `pode_editar`; senão, um "—" e um aviso explicando
+  que é por e-mail à CAMF. `EMAIL_CONTATO_CAMF` (em `views.py`, vazio por ora) pode receber o
+  endereço a exibir na mensagem.
+
+**Testado**: `portal/tests/test_bloqueio_edicao.py` (5 testes: ATI não vê botão, editar/excluir por
+URL direta bloqueados, criar ainda liberado, CAMF livre). Suíte completa **187/187**,
+`verificar_telas` 147 telas ok. Um teste de `test_preenchimento` que editava como ATI passou a usar
+a conta da CAMF (o invariante que ele testa continua valendo para quem pode editar).
+
+> Escopo seguido à risca: só **Editar/Excluir**. Novo, envio de planilha/script e grade **não**
+> foram travados (não foi pedido). Se quiser travar também esses caminhos de alteração, é um ajuste
+> à parte — avisar.
+
+---
+
 ## ▶️ RETOMAR AQUI — 09/10/2026 — o que shippou na leva de 08/10 e o que resta
 
 **Feito e testado no banco local (182 testes, `verificar_telas` ok), tudo nesta leva:**
