@@ -32,13 +32,6 @@
         Novo</a>
     </div>
   </div>
-  {% if not pode_editar %}
-  <div class="aviso-provisorio">
-    Para <strong>editar</strong> ou <strong>excluir</strong> um registro financeiro, solicite à CAMF
-    por e-mail — o time avalia e faz a alteração. O envio de novos dados (Novo e planilha) segue
-    disponível.
-  </div>
-  {% endif %}
   <div class="table-wrap">
     <table class="data">
       <thead>
@@ -56,7 +49,7 @@
             <a class="btn btn-ghost btn-sm" href="{% url 'portal:crud_editar' tabela.slug linha.obj.pk %}">Editar</a>
             <a class="btn btn-ghost btn-sm btn-danger" href="{% url 'portal:crud_excluir' tabela.slug linha.obj.pk %}">Excluir</a>
             {% else %}
-            <span class="acoes-bloqueado" title="Para editar ou excluir, solicite à CAMF por e-mail.">—</span>
+            <span class="acoes-bloqueado">—</span>
             {% endif %}
           </td>
         </tr>

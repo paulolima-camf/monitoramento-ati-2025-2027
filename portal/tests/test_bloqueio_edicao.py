@@ -33,7 +33,6 @@ class BloqueioEdicaoFinanceiro(CenarioPortal):
         self.assertEqual(r.status_code, 200)
         self.assertNotContains(r, self.url_editar)
         self.assertNotContains(r, self.url_excluir)
-        self.assertContains(r, 'solicite à CAMF')
 
     def test_ati_editar_por_url_direta_e_bloqueado(self):
         r = self.entrar(self.user_nacab).get(self.url_editar, follow=True)
