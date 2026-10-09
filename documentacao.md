@@ -44,7 +44,7 @@ outra ATI, nem por querystring/URL manipulada.
 | `ati_camf` | Catálogo/base — "lookup", não "movimento". Entidades mestre e listas fixas | `instituicao`, `plano`, `regiao`, `rubrica_padrao`, `cargo_padrao`, `cbo`, `situacao_atividade`, `classificacao_atividade` |
 | `ati_orc` | **O planejado** pela ATI | `meta`, `atividade`, `orcamento_rubrica`, `orcamento_atividade`, `funcionario`, `funcionario_custo`, `rateio_planejado`, `planejamento_atividade` |
 | `ati_acomp` | **O executado** pela ATI | `fornecedor`, `funcionario_cargo`, `funcionario_pagamento`, `timesheet`, `lancamento`, `conta_bancaria`, `espaco_participativo` (+ 4 tabelas de apoio), `participante` |
-| `camf` | O que a **própria CAMF** registra ao acompanhar (não é dado que a ATI envia) | `evento`, `avaliacao_desempenho_ati`, `meta_padrao_monitoramento`, `criterio_qualidade_meta`, `registro_entrega` (+ evidência/vínculos), `comunidade`, `grupo_social` |
+| `camf` | O que a **própria CAMF** registra ao acompanhar (não é dado que a ATI envia) | `evento`, `avaliacao_desempenho_ati`, `meta_padrao_monitoramento`, `criterio_qualidade_meta`, `registro_entrega` (+ evidência/vínculos/`registro_entrega_historico`), `comunidade`, `grupo_social` |
 | `portal` | Telas para a ATI preencher os próprios dados. **Sem models** — só views/forms/templates | — |
 
 Regra de ouro de organização: tabela nova entra no app por **tema** (planejado/executado/CAMF),
@@ -127,21 +127,41 @@ colunas, ajuda e exemplo nunca divergem do que o portal realmente aceita, **desd
 `portal/tabelas.py` esteja atualizado com o model** (foi encontrado e corrigido um caso real de
 divergência em `funcionario` em 06/10/2026 — ver `demandas.md`).
 
-## 7. As duas frentes finalísticas novas (Fase 4, em construção)
+## 7. As duas frentes finalísticas novas (Fase 4)
 
-### 7.1 Espaço participativo — ✅ feita (30/09/2026)
+### 7.1 Espaço participativo — ✅ feita; fluxo de vínculo retrabalhado em 08/10/2026
 
-Tabelas desde 13/08: `ati_acomp.espaco_participativo` (atividade principal, categoria, modalidade,
-região, início/fim com hora, município, nº participantes/profissionais, pauta, encaminhamentos,
-demandas, origem da demanda) + 4 tabelas de apoio (`_comunidade`, `_atividade` secundária,
-`_profissional`, `participante`/`_participante`).
+Tabelas desde 13/08: `ati_acomp.espaco_participativo` + 4 tabelas de apoio (`_comunidade`,
+`_atividade` secundária, `_profissional`, `participante`/`_participante`).
 
-Telas da ATI em `portal/espaco.py`: lista, upload de planilha CSV/Excel (forma principal,
-tudo-ou-nada) e formulário manual (reserva). A normalização de texto→linhas (comunidade, função,
-participante vêm como string separada por `;` na planilha real) está centralizada em
-`portal/espaco_servico.py`, compartilhada entre a view e o comando `importar_espaco_participativo`.
+**Mudança grande em 08/10/2026 (decisão do Paulo — a planilha nova do João é a referência correta):**
+a ATI deixou de precisar informar plano de trabalho e atividade no envio. O upload **sempre aceita**,
+e o espaço nasce **pendente de vínculo**. O que mudou no schema:
 
-### 7.2 Relatório mensal — 🚧 em construção (Frente B do plano de 30/09)
+- `espaco_participativo.atividade` virou **opcional** (`null=True`) — reverte a decisão P12 de
+  14/08. `None` = pendente de vínculo.
+- `encaminhamentos` + `demandas` (dois campos) viraram **um só**: `encaminhamento_demandas`.
+- Três campos de **texto bruto** novos — `plano_bruto`, `atividade_bruta`,
+  `atividades_secundarias_bruto` — guardam o que a ATI escreveu enquanto o vínculo não é resolvido;
+  ficam `None` assim que resolve.
+- `região` passou a ser a **única informação obrigatória** para saber de qual ATI é o espaço (antes
+  vinha indireta, da atividade). É checada contra `instituicao_regiao` vigente da conta.
+
+Telas da ATI em `portal/espaco.py`: lista (mostra "Pendente de vínculo" quando `atividade=None`),
+upload de planilha CSV/Excel (forma principal, tudo-ou-nada) e formulário manual (reserva). A
+normalização de texto→linhas (comunidade, função, participante vêm como string separada por `;`
+**ou `,`** na planilha real) está centralizada em `portal/espaco_servico.py`, compartilhada entre a
+view e o comando `importar_espaco_participativo`. Datas aceitam ISO 8601 **com fuso** (offset ou
+`Z`, convertido para `America/Sao_Paulo`); total de profissionais é derivado da soma do detalhe por
+função quando a coluna agregada não vem.
+
+**Vínculo (CAMF)** — `portal/revisao_espaco.py`, tela só-`is_staff` em `/portal/revisao-espaco/`:
+lista os pendentes e deixa a CAMF clicar **"Vincular automaticamente"** (heurística em
+`espaco_servico.vincular_automaticamente()` — instituição pela região, plano por instituição+região
+e tipo adivinhado do texto, atividade pelo código antes do `" - "`) ou vincular à mão. Nunca roda
+sozinho no upload — só quando alguém da CAMF clica.
+
+### 7.2 Relatório mensal — ✅ Fases 1 e 2 feitas (08/10/2026)
 
 A ATI registra, por **meta/mês**, a situação da execução. Os campos que abrem dependem de
 **status × prazo** (regra da Irla — matriz em `reflexões.csv`, aplicada em
@@ -154,19 +174,38 @@ A ATI registra, por **meta/mês**, a situação da execução. Os campos que abr
 | Em andamento | qualquer | espaço participativo vinculado, metodologia, desafios, estratégias, próximos passos |
 | Concluída | qualquer | tudo acima + data de entrega + critérios de qualidade + documentação |
 
-Schema em `camf/models.py`: `registro_entrega` (alargado com os 9 campos finalísticos) +
-`registro_entrega_evidencia` (arquivo/link por critério de qualidade) +
+Schema em `camf/models.py`: `registro_entrega` (alargado com os campos finalísticos) +
+`registro_entrega_evidencia` (arquivo por critério de qualidade) +
 `registro_entrega_atividade`/`registro_entrega_espaco` (M:N — os vínculos que o time finalístico
-chama de "IDs de agenda"). Cálculo de nota: pesos 35/35/15 (com pesquisa, teto 8,5) ou 35/35/30
-(sem, teto 10), nota de quantidade por faixa populada em `meta_regra_quantidade`.
+chama de "IDs de agenda") + `registro_entrega_historico` (trilha de auditoria, ver abaixo). Cálculo
+de nota: pesos 35/35/15 (com pesquisa, teto 8,5) ou 35/35/30 (sem, teto 10), nota de quantidade por
+faixa populada em `meta_regra_quantidade`.
 
-> ⚠️ **Decisão em revisão (06-07/10/2026, ainda não implementada)**: a evidência estava indo para
-> `FileField` no disco da VM (`registro_entrega_evidencia.arquivo`). O Poeri decidiu mudar para
-> **link do Google Drive**, validado contra uma lista de domínios permitidos, por causa do
-> volume/custo real de armazenamento (documentos de prestação de contas e certificados de
-> formação pesam vários MB cada, às vezes 25-40 MB em lote — medido em `documentos-equipe/`).
-> **Detalhe completo, com o link de exemplo e as perguntas de design em aberto, no `demandas.md`,
-> seção "06/10/2026", item 1.** Não mexa nesse campo sem ler aquela seção primeiro.
+**Evidência fica no disco** (`registro_entrega_evidencia.arquivo`, `FileField`): o link do Drive
+chegou a ser decidido em 06/10 mas foi **revertido na mesma tarde** depois da estimativa de custo
+(~US$0/mês neste ciclo). Limite de **40 MB** por arquivo; aceita seleção **múltipla** e **`.zip`**
+(expande em uma evidência por arquivo interno, com proteção contra zip-slip/zip-bomb) — tudo em
+`portal/relatorio.py:_adicionar_evidencia` + `portal/seguranca.py`.
+
+**Envio e trava** — o botão "Enviar relatório" (`acao=enviar`) grava `registro_entrega.enviado_em`
+e trava a edição pela ATI. Antes de 08/10 esse campo existia mas nenhuma tela o escrevia.
+
+**Módulo de Revisão (CAMF)** — `portal/revisao.py`, tela só-`is_staff` em `/portal/revisao/`: lista
+os relatórios enviados, abre o detalhe com as evidências visualizadas **inline** (imagem via `<img>`,
+PDF via `<iframe>` — a URL já passa por `portal/arquivos.py` autenticado), e registra o veredito
+(`status` = validado/incompleto/rejeitado + `comentario`). Marcar **"incompleto" zera `enviado_em`**
+e reabre a edição para a ATI automaticamente.
+
+**Trilha de auditoria (Fase 2)** — `registro_entrega_historico` (tabela nova, 08/10): uma linha por
+evento `criado`/`enviado`/`revisado`, com usuário, timestamp e (na revisão) status antes/depois +
+comentário. Imutável por convenção (só `INSERT`). Exibida como "Linha do tempo" na tela de revisão.
+
+### 7.3 Conferência — ampliada para o supervisor da ATI (08/10/2026)
+
+`portal/views.py:conferencia_view` ganhou, além da conferência financeira (rubrica × atividade ×
+contratado), uma seção **"Produção da equipe"**: cartões e tabelas do que foi construído
+recentemente no relatório mensal (com "por quem", via `preenchido_por`) e no espaço participativo
+(só "o quê" e "quando" — sem campo de usuário na tabela, decisão do Paulo). Zero schema novo.
 
 ## 8. Regras de ouro — leia antes de propor qualquer schema
 
@@ -226,6 +265,13 @@ corrompe dado em silêncio (`portal/tests/__init__.py` documenta o porquê de ca
 
 Leia o `demandas.md` (mesma pasta) e procure a seção mais recente marcada **"▶️ RETOMAR AQUI"** —
 é sempre datada e é onde ficam as decisões já tomadas que ainda não viraram código, e as perguntas
-em aberto. Em 07/10/2026 há pelo menos 3 decisões decididas-mas-não-implementadas que dependem de
-schema sensível (`fornecedor` e a evidência do relatório mensal) — **confirme com o Paulo antes de
-migrar**, mesmo que pareçam simples.
+em aberto.
+
+Estado em **09/10/2026** (depois da grande leva de 08/10): relatório mensal com envio/trava/revisão/
+trilha de auditoria, espaço participativo com envio sem vínculo + tela de vínculo da CAMF,
+conferência ampliada, evidência a 40 MB com zip/seleção múltipla — **tudo feito e testado no banco
+local** (182 testes). O que segue **decidido-mas-não-implementado** e depende de schema sensível:
+dois campos novos em `fornecedor` (nome + código internacional, item de 07/10) e o tratamento de
+edição concorrente do relatório mensal — **confirme com o Paulo antes de migrar**, mesmo que
+pareçam simples. O 4º ponto da planilha de espaço participativo (coluna `ID_espaço_participativo`
+como chave de deduplicação) também aguarda aval para virar `id_externo` + `unique_together`.

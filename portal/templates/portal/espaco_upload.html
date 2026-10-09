@@ -9,7 +9,8 @@
     <h2>Enviar espaços participativos</h2>
     <p>Uma linha por espaço. Comunidade, equipe e participantes vêm agregados numa célula — o
       sistema separa em linhas ao gravar. Se qualquer linha tiver erro, <strong>nada é gravado</strong>:
-      corrija e reenvie.</p>
+      corrija e reenvie. <strong>Plano de Trabalho e Atividade são opcionais</strong> — pode enviar
+      sem, que a CAMF vincula depois, na tela de Revisão.</p>
   </div>
 </div>
 
@@ -38,9 +39,10 @@
     </form>
 
     <div class="form-section-title">Colunas esperadas</div>
-    <p class="field-hint">O <code>codigo_atividade</code> é o código do plano de trabalho (ex.: MA04);
-      as comunidades e a equipe vão como <code>Nome: quantidade;Outro: quantidade</code>; os
-      participantes, por ID separado por ponto-e-vírgula.</p>
+    <p class="field-hint"><code>regiao</code> é obrigatória (ex.: R3); <code>plano_bruto</code> e
+      <code>atividade_bruta</code> são texto livre e opcionais — a CAMF vincula depois, na
+      Revisão; as comunidades e a equipe vão como <code>Nome: quantidade;Outro: quantidade</code>;
+      os participantes, por ID separado por vírgula ou ponto-e-vírgula.</p>
     <pre class="code-box">{{ colunas|join:", " }}</pre>
 
     <div class="form-section-title">Exemplo de planilha</div>

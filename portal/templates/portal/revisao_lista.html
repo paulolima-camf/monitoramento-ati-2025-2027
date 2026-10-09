@@ -1,0 +1,72 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Revisão do relatório mensal{% endblock %}
+{% block titulo_pagina %}Revisão do relatório mensal{% endblock %}
+{% block subtitulo_pagina %}<div class="topbar-sub">Relatórios enviados pelas ATIs · aguardando ou já revisados</div>{% endblock %}
+
+{% block conteudo %}
+<div class="stat-grid">
+  <div class="stat-card">
+    <div class="stat-label">Enviados (filtro atual)</div>
+    <div class="stat-value">{{ total }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Aguardando revisão</div>
+    <div class="stat-value {% if pendentes %}preench-ruim{% endif %}">{{ pendentes }}</div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div><h3>Filtros</h3></div></div>
+  <div class="panel-body pad">
+    <form method="get" class="form-grid">
+      <div class="field">
+        <label for="f-ati">ATI</label>
+        <select id="f-ati" name="ati" onchange="this.form.submit()">
+          <option value="">Todas</option>
+          {% for a in atis %}<option value="{{ a.nome }}" {% if ati_sel == a.nome %}selected{% endif %}>{{ a.nome }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-periodo">Mês</label>
+        <select id="f-periodo" name="periodo" onchange="this.form.submit()">
+          <option value="">Todos</option>
+          {% for p in periodos %}<option value="{{ p }}" {% if periodo_sel == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-status">Status</label>
+        <select id="f-status" name="status" onchange="this.form.submit()">
+          <option value="">Todos</option>
+          {% for v, l in status_choices %}<option value="{{ v }}" {% if status_sel == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+        </select>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div><h3>{{ total }} relatório(s)</h3></div></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>ATI</th><th>Região</th><th>Meta</th><th>Mês</th><th>Enviado em</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for l in linhas %}
+        <tr>
+          <td><a href="{% url 'portal:revisao_detalhe' l.reg.pk %}">{{ l.inst.nome|default:"—" }}</a></td>
+          <td>{{ l.reg.regiao.codigo }}</td>
+          <td>{{ l.reg.meta_padrao_monitoramento.codigo }} — {{ l.reg.meta_padrao_monitoramento.descricao|truncatechars:40 }}</td>
+          <td>{{ l.reg.periodo_avaliatorio }}</td>
+          <td>{{ l.reg.enviado_em|date:"d/m/Y H:i" }}</td>
+          <td>
+            {% if l.reg.status == 'validado' %}<span class="pill pill-good">Validado</span>
+            {% elif l.reg.status == 'incompleto' %}<span class="pill pill-warn">Incompleto</span>
+            {% elif l.reg.status == 'rejeitado' %}<span class="pill pill-bad">Rejeitado</span>
+            {% else %}<span class="pill pill-muted">Pendente</span>{% endif %}
+          </td>
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="6">Nenhum relatório enviado ainda com este filtro.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

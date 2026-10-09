@@ -5,11 +5,11 @@ A entrada principal é o **upload de CSV/planilha**; o **formulário manual** é
 lógica por vez). As duas passam pela MESMA regra — `portal/espaco_servico.py` —, a mesma que o
 comando `importar_espaco_participativo` da CAMF usa.
 
-Região travada pela conta: a ATI só enxerga as próprias atividades, e a região do espaço sai da
-atividade escolhida (não é digitada). Registrar é permitido só a quem tem UMA instituição — a conta
-de ATI. A CAMF (`is_staff`, vê as cinco) pode consultar a lista, mas registra pelo comando ou por
-uma conta de ATI, para o dado não nascer atribuído à instituição errada (mesma lição de
-`_salvar_grade`).
+Região travada pela conta (desde 08/10/2026, a região é digitada/escolhida diretamente — não sai
+mais da atividade, que agora é opcional no envio; ver `espaco_servico.py`). Registrar é permitido
+só a quem tem UMA instituição — a conta de ATI. A CAMF (`is_staff`, vê as cinco) pode consultar a
+lista, mas registra pelo comando ou por uma conta de ATI, para o dado não nascer atribuído à
+instituição errada (mesma lição de `_salvar_grade`).
 """
 
 from django.contrib import messages
@@ -17,17 +17,15 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
 
-from ati_camf.models import categoria_espaco_participativo
-from ati_orc.models import atividade
+from ati_camf.models import categoria_espaco_participativo, regiao as m_regiao
 
 from . import espaco_servico as servico
 from . import seguranca
 from .views import (_decodificar, _formato_do_envio, escopo_do_usuario,
                     instituicoes_do_usuario)
 
-# Nomes de campo do formulário/planilha que a view repassa ao serviço. Iguais aos do CSV (COLUNAS)
-# mais os dois opcionais que só a tela oferece.
-CAMPOS = servico.COLUNAS + ['atividades_secundarias', 'observacao']
+# Nomes de campo do formulário/planilha que a view repassa ao serviço — são as chaves de COLUNAS.
+CAMPOS = servico.COLUNAS
 
 
 def _inst_unica(insts):
@@ -45,12 +43,19 @@ def _contexto_base(request, insts, extra=None):
     return contexto
 
 
+def _regioes_da_conta(inst):
+    return m_regiao.objects.filter(instituicao_regiao__instituicao=inst,
+                                   instituicao_regiao__dt_fim__isnull=True).distinct().order_by('codigo')
+
+
 @login_required(login_url='portal:login')
 def espaco_lista_view(request):
     insts = instituicoes_do_usuario(request.user)
+    regioes = m_regiao.objects.filter(instituicao_regiao__instituicao__in=insts,
+                                      instituicao_regiao__dt_fim__isnull=True).distinct()
     espacos = (
         servico.espaco_participativo.objects
-        .filter(atividade__plano__instituicao__in=insts)
+        .filter(regiao__in=regioes)
         .select_related('atividade', 'categoria_espaco_participativo', 'regiao')
         [:500]
     )
@@ -61,10 +66,10 @@ def espaco_lista_view(request):
 
 
 def _opcoes_form(inst):
-    """Atividades da ATI (para o seletor) e o catálogo de categorias, mais as listas fixas da UI."""
+    """Região e categoria pro formulário manual, mais as listas fixas da UI. Atividade/plano não
+    têm mais seletor — viraram texto livre desde 08/10/2026 (ver espaco_servico.py)."""
     return {
-        'atividades': (atividade.objects.filter(plano__instituicao=inst)
-                       .select_related('plano').order_by('plano__nome', 'codigo')),
+        'regioes': _regioes_da_conta(inst),
         'categorias': categoria_espaco_participativo.objects.all(),
         'modalidades': servico.espaco_participativo._meta.get_field('modalidade').choices,
         'funcoes_sugeridas': servico.FUNCOES_SUGERIDAS,
@@ -84,8 +89,7 @@ def espaco_novo_view(request):
     erros, dados = [], {}
     if request.method == 'POST':
         dados = {c: request.POST.get(c) for c in CAMPOS}
-        indice, ambiguos = servico.indice_atividades(inst)
-        registro, erros = servico.preparar(dados, inst, indice, ambiguos)
+        registro, erros = servico.preparar(dados, inst)
         if not erros:
             servico.criar(inst, registro)
             messages.success(request, 'Espaço participativo registrado.')
@@ -128,10 +132,9 @@ def espaco_upload_view(request):
                     linhas, erros = seguranca.extrair_linhas_csv(texto)
 
             if not erros:
-                indice, ambiguos = servico.indice_atividades(inst)
                 registros = []
                 for n, linha in enumerate(linhas, start=1):
-                    registro, erros_linha = servico.preparar(linha, inst, indice, ambiguos)
+                    registro, erros_linha = servico.preparar(linha, inst)
                     if erros_linha:
                         erros.extend(f'Linha {n}: {e}' for e in erros_linha)
                     else:

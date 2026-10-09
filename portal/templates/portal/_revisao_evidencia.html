@@ -1,0 +1,11 @@
+{% load portal_extras %}
+<details class="revisao-evidencia">
+  <summary>{{ ev.nome_arquivo }}{% if ev.descricao %} — {{ ev.descricao }}{% endif %}</summary>
+  {% if ev.nome_arquivo|e_imagem %}
+    <img src="{{ ev.arquivo.url }}" alt="{{ ev.nome_arquivo }}" class="revisao-evidencia-img">
+  {% elif ev.nome_arquivo|e_pdf %}
+    <iframe src="{{ ev.arquivo.url }}" class="revisao-evidencia-pdf"></iframe>
+  {% else %}
+    <p class="field-hint">Pré-visualização não disponível para este tipo de arquivo — <a href="{{ ev.arquivo.url }}">abrir/baixar</a>.</p>
+  {% endif %}
+</details>

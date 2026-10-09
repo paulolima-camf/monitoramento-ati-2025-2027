@@ -9,8 +9,10 @@ from django.db.models import Sum
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 
-from ati_camf.models import instituicao, plano, usuario_instituicao
+from ati_acomp.models import espaco_participativo
+from ati_camf.models import instituicao, instituicao_regiao, plano, usuario_instituicao
 from ati_orc.models import atividade, meta, orcamento_atividade, orcamento_rubrica
+from camf.models import registro_entrega
 
 from . import exemplos, seguranca
 from . import grade as grade_mod
@@ -174,12 +176,20 @@ def atividades_view(request):
 
 @login_required(login_url='portal:login')
 def conferencia_view(request):
-    """Tela de conferência: as somas do orçamento contra o valor contratado, e os dois eixos
-    (`orcamento_rubrica` × `orcamento_atividade`) um contra o outro.
+    """Tela de conferência: as somas do orçamento contra o valor contratado, os dois eixos
+    (`orcamento_rubrica` × `orcamento_atividade`) um contra o outro, e — desde 08/10/2026, pedido
+    do Paulo — o que a equipe da ATI está construindo no relatório mensal e no espaço
+    participativo, pro supervisor acompanhar sem abrir tela por tela.
 
-    Os dois eixos descrevem o MESMO dinheiro (ver `system_design.md`) — não se somam, se
-    conferem. Por isso a coluna de diferença entre eles existe: se der diferente de zero, alguma
-    das duas faces do orçamento está incompleta."""
+    Os dois eixos do orçamento descrevem o MESMO dinheiro (ver `system_design.md`) — não se somam,
+    se conferem. Por isso a coluna de diferença entre eles existe: se der diferente de zero, alguma
+    das duas faces do orçamento está incompleta.
+
+    As duas seções novas (relatório mensal, espaço participativo) usam só campos que já existiam —
+    `dt_criacao`/`dt_atualizacao` (todo model do projeto já tem) e `preenchido_por` do relatório
+    mensal. **Nenhuma tabela mudou**: decisão do Paulo em 08/10/2026 de não acrescentar coluna de
+    usuário em `espaco_participativo` (ela está no dump de produção) nem nas tabelas de orçamento
+    (contrato das 4 ATIs) — "quem" fica de fora, "o quê" e "quando" já respondem a pergunta."""
     insts = instituicoes_do_usuario(request.user)
     planos_qs = plano.objects.filter(instituicao__in=insts).order_by('nome')
 
@@ -226,6 +236,35 @@ def conferencia_view(request):
     for l in linhas_mes:
         l['pct'] = int(l['rubrica'] / teto * 100) if teto > 0 else 0
 
+    # ---- Produção da equipe: relatório mensal + espaço participativo (08/10/2026) ----
+    # Região é o elo até a instituição — mesma regra de `portal/arquivos.py:_inst_da_evidencia` e
+    # `relatorio.py:_regioes_da_conta`. `dt_fim__isnull=True` pega só o vínculo vigente.
+    regioes_ids = list(instituicao_regiao.objects.filter(
+        instituicao__in=insts, dt_fim__isnull=True).values_list('regiao_id', flat=True))
+
+    from datetime import date as _date
+    mes_atual = f'{_date.today().year}-{_date.today().month:02d}'
+
+    relatorios_mes = registro_entrega.objects.filter(regiao_id__in=regioes_ids)
+    relatorios_recentes = (relatorios_mes.select_related('meta_padrao_monitoramento', 'regiao',
+                                                          'preenchido_por')
+                           .order_by('-dt_atualizacao')[:20])
+    relatorio_stats = {
+        'total_mes': relatorios_mes.filter(periodo_avaliatorio=mes_atual).count(),
+        'enviados_mes': relatorios_mes.filter(periodo_avaliatorio=mes_atual,
+                                              enviado_em__isnull=False).count(),
+        'incompletos': relatorios_mes.filter(status='incompleto').count(),
+    }
+
+    espacos_recentes = (espaco_participativo.objects.filter(atividade__plano__instituicao__in=insts)
+                        .select_related('atividade', 'categoria_espaco_participativo', 'regiao')
+                        .order_by('-dt_atualizacao')[:20])
+    espaco_stats = {
+        'total_mes': espaco_participativo.objects.filter(
+            atividade__plano__instituicao__in=insts, dt_criacao__year=_date.today().year,
+            dt_criacao__month=_date.today().month).count(),
+    }
+
     contexto = {
         'instituicao_atual': escopo_do_usuario(request.user, insts),
         'linhas': linhas,
@@ -233,6 +272,11 @@ def conferencia_view(request):
         'total_geral_rubrica': sum((l['total_rubrica'] for l in linhas), Decimal('0')),
         'total_geral_atividade': sum((l['total_atividade'] for l in linhas), Decimal('0')),
         'pagina_ativa': 'conferencia',
+        'mes_atual': mes_atual,
+        'relatorios_recentes': relatorios_recentes,
+        'relatorio_stats': relatorio_stats,
+        'espacos_recentes': espacos_recentes,
+        'espaco_stats': espaco_stats,
     }
     return render(request, 'portal/conferencia.html', contexto)
 

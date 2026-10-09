@@ -7,6 +7,14 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('ati_camf', '0005_preencher_plano_regiao'),
+        # Sem isto, o grafo de migrations tem liberdade pra ordenar esta exclusão ANTES de alguma
+        # migration de `ati_acomp` que ainda mexe em `conta_bancaria_documento`/
+        # `conta_bancaria_extrato` (que referenciavam este model até serem removidas na 0004) — e
+        # qualquer `AlterField` nelas antes disso recria a tabela inteira (SQLite) e quebra, porque
+        # o alvo já não existe mais no estado histórico. Achado em 08/10/2026: uma migration nova
+        # em `ati_acomp` mudou o resultado do ordenamento topológico e expôs a fragilidade; nunca
+        # tinha sido um problema real porque a ordem "por sorte" sempre vinha certa antes.
+        ('ati_acomp', '0004_remove_conta_bancaria_extrato_conta_bancaria_and_more'),
     ]
 
     operations = [

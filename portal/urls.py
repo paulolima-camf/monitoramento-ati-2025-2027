@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import espaco, preenchimento, relatorio, views
+from . import espaco, preenchimento, relatorio, revisao, revisao_espaco, views
 
 app_name = 'portal'
 urlpatterns = [
@@ -41,6 +41,14 @@ urlpatterns = [
          name='preenchimento_tabela'),
     path('preenchimento/<str:sigla>/<slug:tabela_slug>/exportar/<str:formato>/',
          preenchimento.preenchimento_exportar_view, name='preenchimento_exportar'),
+
+    # Módulo de Revisão (CAMF), Fase 1 — ver portal/revisao.py.
+    path('revisao/', revisao.revisao_lista_view, name='revisao'),
+    path('revisao/<int:pk>/', revisao.revisao_detalhe_view, name='revisao_detalhe'),
+
+    # Revisão de vínculo do espaço participativo (CAMF) — ver portal/revisao_espaco.py.
+    path('revisao-espaco/', revisao_espaco.revisao_espaco_lista_view, name='revisao_espaco'),
+    path('revisao-espaco/<int:pk>/', revisao_espaco.revisao_espaco_detalhe_view, name='revisao_espaco_detalhe'),
 
     path('t/<slug:tabela_slug>/grade/', views.grade_view, name='grade'),
     path('t/<slug:tabela_slug>/novo/', views.crud_form_view, name='crud_novo'),

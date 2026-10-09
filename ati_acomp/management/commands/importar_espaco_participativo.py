@@ -68,38 +68,15 @@ class Command(BaseCommand):
         idx = {h: i for i, h in enumerate(rows[0])}
         linhas = [{h: r[i] for h, i in idx.items()} for r in rows[1:]]
 
-        # ---------------------------------------------------------- o gate do vínculo (P12)
-        # O índice (código -> atividade) e o conjunto de códigos ambíguos vêm do serviço — a mesma
-        # regra que o portal usa. Ambíguo = mesmo código em mais de um plano da ATI; vincular a ele
-        # seria chutar o vínculo, e um vínculo errado é pior que ausente (P12).
-        indice, ambiguos = servico.indice_atividades(inst)
-
-        col_codigo = 'codigo_atividade' in idx
-        usados = {servico._norm(l.get('codigo_atividade')) for l in linhas} if col_codigo else set()
-        ambiguos_usados = usados & ambiguos
-        if ambiguos_usados:
-            raise CommandError(
-                f'{len(ambiguos_usados)} codigo(s) usado(s) na planilha existe(m) em mais de um '
-                f'plano de {_ascii(inst.nome)}: {_ascii(sorted(ambiguos_usados)[:5])}. Nao da para '
-                f'saber a qual atividade cada espaco pertence. Peca uma coluna de plano na planilha, '
-                f'ou codigos distintos por plano.')
-
-        com_codigo = sum(1 for l in linhas if servico._norm(l.get('codigo_atividade')) in indice)
-
+        # ---------------------------------------------------------- vínculo (08/10/2026)
+        # Deixou de ser um gate obrigatório (decisão P12, 14/08) — a planilha nova do João não traz
+        # mais código de atividade confiável, só texto livre. `atividade` nasce pendente (None) e
+        # é vinculada depois, na tela de Revisão da CAMF (automático ou manual). Este comando só
+        # relata quantas linhas provavelmente vão precisar de vínculo manual, não bloqueia nada.
+        com_atividade = sum(1 for l in linhas if servico._norm(l.get('atividade_bruta')))
         self.stdout.write(f'Linhas na planilha: {len(linhas)}')
-        self.stdout.write(f'Atividades de {_ascii(inst.nome)} no banco: {len(indice)}')
-        self.stdout.write(f'Linhas com codigo_atividade valido: {com_codigo}')
-
-        if com_codigo < len(linhas):
-            faltam = len(linhas) - com_codigo
-            msg = (f'{faltam} de {len(linhas)} linhas NAO tem codigo_atividade que case com uma '
-                   f'atividade de {_ascii(inst.nome)}. A atividade e obrigatoria no espaco '
-                   f'participativo (decisao P12) e nao pode ser chutada.')
-            if not opts['dry_run']:
-                raise CommandError(
-                    msg + ' Peca a planilha no formato novo, com o codigo real da atividade. '
-                    'Rode com --dry-run pra inspecionar sem gravar.')
-            self.stdout.write(self.style.WARNING('AVISO: ' + msg))
+        self.stdout.write(f'Linhas com texto de atividade preenchido: {com_atividade} '
+                          f'(as demais nascem pendentes de vínculo)')
 
         self._relatorio(linhas)
 
@@ -107,13 +84,23 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING('\n--dry-run: nada foi gravado.'))
             return
 
-        registros = []
-        for l in linhas:
-            registro, _erros = servico.preparar(l, inst, indice, ambiguos)
+        registros, erros_total = [], []
+        for n, l in enumerate(linhas, start=1):
+            registro, erros = servico.preparar(l, inst)
             if registro is not None:
                 registros.append(registro)
+            else:
+                erros_total.append((n, erros))
+        if erros_total:
+            for n, erros in erros_total[:10]:
+                self.stdout.write(self.style.WARNING(f'  Linha {n}: {"; ".join(erros)}'))
+            raise CommandError(f'{len(erros_total)} linha(s) com erro — nada foi gravado '
+                               f'(tudo ou nada). Corrija a planilha e rode de novo.')
         servico.criar_muitos(inst, registros)
-        self.stdout.write(self.style.SUCCESS(f'\n{len(registros)} espacos participativos importados.'))
+        pendentes = sum(1 for r in registros if r.atividade_bruta or r.plano_bruto)
+        self.stdout.write(self.style.SUCCESS(
+            f'\n{len(registros)} espacos participativos importados '
+            f'({pendentes} pendentes de vinculo — revisar em /portal/revisao-espaco/).'))
 
     # ------------------------------------------------------------------ relatório
     def _relatorio(self, linhas):

@@ -18,15 +18,24 @@
     <form method="post" novalidate>
       {% csrf_token %}
       <div class="form-grid">
-        <div class="field field-wide">
-          <label for="codigo_atividade">Atividade do plano</label>
-          <select id="codigo_atividade" name="codigo_atividade" required>
-            <option value="">— escolha a atividade —</option>
-            {% for a in atividades %}
-            <option value="{{ a.codigo }}" {% if dados.codigo_atividade == a.codigo %}selected{% endif %}>{{ a.codigo }} — {{ a.descricao|truncatechars:70 }} ({{ a.plano.nome }})</option>
+        <div class="field">
+          <label for="regiao">Região</label>
+          <select id="regiao" name="regiao" required>
+            <option value="">— escolha —</option>
+            {% for r in regioes %}
+            <option value="{{ r.codigo }}" {% if dados.regiao == r.codigo %}selected{% endif %}>{{ r.codigo }} — {{ r.nome }}</option>
             {% endfor %}
           </select>
-          <div class="field-hint">A região do espaço vem desta atividade.</div>
+        </div>
+        <div class="field">
+          <label for="plano_bruto">Plano de Trabalho</label>
+          <input type="text" id="plano_bruto" name="plano_bruto" value="{{ dados.plano_bruto|default:'' }}" placeholder="Ex.: Anexo I.1, Participação Informada">
+          <div class="field-hint">Texto livre — a CAMF vincula ao plano certo depois, na Revisão.</div>
+        </div>
+        <div class="field field-wide">
+          <label for="atividade_bruta">Atividade principal</label>
+          <input type="text" id="atividade_bruta" name="atividade_bruta" value="{{ dados.atividade_bruta|default:'' }}" placeholder="Ex.: MA04 - Assessoria às comissões">
+          <div class="field-hint">Texto livre (código e/ou descrição) — opcional. A CAMF vincula à atividade certa na Revisão, automático ou à mão.</div>
         </div>
 
         <div class="field">
@@ -85,13 +94,9 @@
           <textarea id="pautas" name="pautas" required>{{ dados.pautas|default:'' }}</textarea>
         </div>
         <div class="field field-wide">
-          <label for="encaminhamentos">Encaminhamentos</label>
-          <textarea id="encaminhamentos" name="encaminhamentos">{{ dados.encaminhamentos|default:'' }}</textarea>
-          <div class="field-hint">O que ficou decidido na reunião (diferente das demandas).</div>
-        </div>
-        <div class="field field-wide">
-          <label for="demandas">Demandas levantadas</label>
-          <textarea id="demandas" name="demandas">{{ dados.demandas|default:'' }}</textarea>
+          <label for="encaminhamento_demandas">Encaminhamento e Demandas</label>
+          <textarea id="encaminhamento_demandas" name="encaminhamento_demandas">{{ dados.encaminhamento_demandas|default:'' }}</textarea>
+          <div class="field-hint">O que ficou decidido na reunião e as demandas levantadas.</div>
         </div>
 
         <div class="field field-wide">

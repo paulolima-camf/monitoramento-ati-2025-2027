@@ -122,4 +122,81 @@
   </div>
 </div>
 </div>
+
+<div class="page-head">
+  <div>
+    <h2>Produção da equipe</h2>
+    <p>O que foi construído recentemente no <strong>relatório mensal</strong> e no
+      <strong>espaço participativo</strong> — pra acompanhar sem abrir tela por tela. Mostra
+      <em>o quê</em> e <em>quando</em>; o relatório mensal também mostra <em>quem</em> (já existe
+      no envio); o espaço participativo não guarda usuário.</p>
+  </div>
+</div>
+
+<div class="stat-grid">
+  <div class="stat-card">
+    <div class="stat-label">Relatórios deste mês ({{ mes_atual }})</div>
+    <div class="stat-value">{{ relatorio_stats.enviados_mes }} de {{ relatorio_stats.total_mes }}</div>
+    <div class="stat-delta">enviados</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Marcados incompleto pela CAMF</div>
+    <div class="stat-value {% if relatorio_stats.incompletos %}preench-ruim{% endif %}">{{ relatorio_stats.incompletos }}</div>
+    <div class="stat-delta">precisam de complementação</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Espaços participativos cadastrados este mês</div>
+    <div class="stat-value">{{ espaco_stats.total_mes }}</div>
+  </div>
+</div>
+
+<div class="panel-grid">
+<div class="panel">
+  <div class="panel-head"><h3>Relatório mensal — atividade recente</h3></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Região</th><th>Meta</th><th>Mês</th><th>Status</th><th>Enviado em</th><th>Por quem</th><th>Atualizado em</th></tr></thead>
+      <tbody>
+        {% for r in relatorios_recentes %}
+        <tr>
+          <td>{{ r.regiao.codigo }}</td>
+          <td>{{ r.meta_padrao_monitoramento.codigo }}</td>
+          <td>{{ r.periodo_avaliatorio }}</td>
+          <td>
+            {% if r.status == 'validado' %}<span class="pill pill-good">Validado</span>
+            {% elif r.status == 'incompleto' %}<span class="pill pill-warn">Incompleto</span>
+            {% elif r.status == 'rejeitado' %}<span class="pill pill-bad">Rejeitado</span>
+            {% elif r.enviado_em %}<span class="pill pill-accent">Enviado</span>
+            {% else %}<span class="pill pill-muted">Rascunho</span>{% endif %}
+          </td>
+          <td>{{ r.enviado_em|date:"d/m/Y H:i"|default:"—" }}</td>
+          <td>{{ r.preenchido_por.get_username|default:"—" }}</td>
+          <td>{{ r.dt_atualizacao|date:"d/m/Y H:i" }}</td>
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="7">Nenhum relatório mensal ainda para a sua instituição.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><h3>Espaço participativo — atividade recente</h3></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Atividade</th><th>Região</th><th>Categoria</th><th>Criado em</th><th>Atualizado em</th></tr></thead>
+      <tbody>
+        {% for e in espacos_recentes %}
+        <tr>
+          <td>{{ e.atividade.codigo|default:"—" }}</td>
+          <td>{{ e.regiao.codigo }}</td>
+          <td>{{ e.categoria_espaco_participativo.nome }}</td>
+          <td>{{ e.dt_criacao|date:"d/m/Y H:i" }}</td>
+          <td>{{ e.dt_atualizacao|date:"d/m/Y H:i" }}</td>
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="5">Nenhum espaço participativo ainda para a sua instituição.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+</div>
 {% endblock %}

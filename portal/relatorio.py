@@ -18,6 +18,7 @@ from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 
 from ati_camf.blocos import BLOCOS
 from ati_camf.models import TIPO_PLANO_CHOICES, instituicao_regiao, plano, regiao
@@ -29,7 +30,7 @@ from camf import monitoramento_regras as regras
 from camf.models import (criterio_qualidade_meta, meta_padrao_monitoramento,
                          meta_padrao_monitoramento_criterio, meta_prazo, meta_regra_quantidade,
                          registro_entrega, registro_entrega_atividade, registro_entrega_espaco,
-                         registro_entrega_evidencia)
+                         registro_entrega_evidencia, registro_entrega_historico)
 
 from .views import escopo_do_usuario, instituicoes_do_usuario
 
@@ -248,6 +249,8 @@ def relatorio_novo_view(request):
                 for campo, valor in notas.items():
                     setattr(r, campo, valor)
                 r.save()
+                registro_entrega_historico.objects.create(
+                    registro_entrega=r, tipo_evento='criado', usuario=request.user)
                 _sincronizar_vinculos(r, inst, dados)
             if r.situacao_execucao == 'concluida':
                 messages.success(request, 'Relatório iniciado. Agora anexe as evidências e confira a nota.')
@@ -348,6 +351,22 @@ def relatorio_editar_view(request, pk):
             registro_entrega_evidencia.objects.filter(
                 registro_entrega=registro, id=request.POST.get('evidencia_id')).delete()
             messages.success(request, 'Evidência removida.')
+            return redirect('portal:relatorio_editar', pk=pk)
+        elif acao == 'enviar':
+            # Liga a trava que o campo já previa (`enviado_em`, commit do João 01ab6ee) mas que
+            # nenhuma tela de fato acionava até 08/10/2026 — ver demandas.md, achado do módulo de
+            # revisão. Bloqueia envio incompleto pela mesma régua do aviso de rascunho.
+            faltando = _campos_faltando(registro)
+            if faltando:
+                messages.error(request, 'Não dá para enviar — ainda falta: ' + ', '.join(faltando) + '.')
+                return redirect('portal:relatorio_editar', pk=pk)
+            with transaction.atomic():
+                registro.enviado_em = timezone.now()
+                registro.preenchido_por = request.user
+                registro.save()
+                registro_entrega_historico.objects.create(
+                    registro_entrega=registro, tipo_evento='enviado', usuario=request.user)
+            messages.success(request, 'Relatório enviado — a edição fica travada até a CAMF revisar.')
             return redirect('portal:relatorio_editar', pk=pk)
         else:
             situacao_antiga = registro.situacao_execucao
@@ -568,24 +587,67 @@ def _sincronizar_vinculos(registro, inst, dados):
 
 
 def _adicionar_evidencia(request, registro):
-    arquivo = request.FILES.get('arquivo')
-    if arquivo is None:
-        return ['Escolha um arquivo.']
+    """Anexa um ou mais arquivos de uma vez (seleção múltipla no mesmo slot — produto principal,
+    critério ou outros documentos). Um .zip na seleção é aberto em memória e cada arquivo de
+    dentro vira uma evidência própria, herdando o tipo/critério do slot onde foi solto (decisão do
+    Paulo, 08/10/2026 — ver demandas.md). Tudo ou nada: se qualquer arquivo final (solto ou de
+    dentro de um zip) falhar a validação, nenhum é gravado."""
+    arquivos = request.FILES.getlist('arquivo')
+    if not arquivos:
+        return ['Escolha pelo menos um arquivo.']
     tipo = request.POST.get('tipo') or 'produto_principal'
     criterio = None
     if tipo == 'criterio':
         criterio = criterio_qualidade_meta.objects.filter(id=request.POST.get('criterio')).first()
         if criterio is None:
             return ['Escolha o critério de qualidade desta evidência.']
+
     from django.core.exceptions import ValidationError
-    from camf.models import validar_arquivo_evidencia
-    try:
-        validar_arquivo_evidencia(arquivo)
-    except ValidationError as e:
-        return list(e.messages)
-    registro_entrega_evidencia.objects.create(
-        registro_entrega=registro, tipo=tipo, criterio_qualidade_meta=criterio,
-        arquivo=arquivo, descricao=(request.POST.get('descricao') or '').strip()[:200] or None)
+    from django.core.files.base import ContentFile
+    from camf.models import TAMANHO_MAX_EVIDENCIA, validar_arquivo_evidencia
+    from . import seguranca
+
+    erros = []
+    finais = []  # [(nome, arquivo_pronto_pra_salvar)]
+    for arquivo in arquivos:
+        if (arquivo.name or '').lower().endswith('.zip'):
+            extraidos, erros_zip = seguranca.extrair_arquivos_zip(arquivo.read(), TAMANHO_MAX_EVIDENCIA)
+            if erros_zip:
+                erros.extend(f'{arquivo.name}: {e}' for e in erros_zip)
+                continue
+            for nome, conteudo in extraidos:
+                finais.append((nome, ContentFile(conteudo, name=nome)))
+        else:
+            finais.append((arquivo.name, arquivo))
+
+    if erros:
+        return erros
+
+    # Teto por submissão, igual para arquivo solto e vindo de zip (08/10/2026): sem isto, a
+    # seleção múltipla direta não tinha limite de quantidade/total — só o de 40 MB por arquivo —
+    # e dava pra selecionar centenas de arquivos de uma vez sem trava nenhuma. Mesmos números do
+    # zip (`seguranca.LIMITE_ARQUIVOS_ZIP`/`LIMITE_TOTAL_DESCOMPACTADO_ZIP`), pra o teto de espaço
+    # em disco por envio ser previsível não importa o caminho (direto ou zip).
+    if len(finais) > seguranca.LIMITE_ARQUIVOS_ZIP:
+        return [f'{len(finais)} arquivos nesta seleção — o limite é {seguranca.LIMITE_ARQUIVOS_ZIP} por envio.']
+    total = sum(p.size for _, p in finais)
+    if total > seguranca.LIMITE_TOTAL_DESCOMPACTADO_ZIP:
+        return ['O total desta seleção passa de 200 MB — envie em lotes menores.']
+
+    for nome, pronto in finais:
+        try:
+            validar_arquivo_evidencia(pronto)
+        except ValidationError as e:
+            erros.extend(f'{nome}: {m}' for m in e.messages)
+    if erros:
+        return erros
+
+    descricao = (request.POST.get('descricao') or '').strip()[:200] or None
+    with transaction.atomic():
+        for nome, pronto in finais:
+            registro_entrega_evidencia.objects.create(
+                registro_entrega=registro, tipo=tipo, criterio_qualidade_meta=criterio,
+                arquivo=pronto, descricao=descricao)
     return []
 
 

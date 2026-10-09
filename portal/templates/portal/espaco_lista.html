@@ -9,8 +9,8 @@
     <h2>Espaços participativos</h2>
     <p>Cada reunião de conselho, comissão, instância ou visita técnica. A forma mais rápida é
       <strong>enviar a planilha</strong> com todos de uma vez; o registro manual serve para lançar
-      um espaço avulso. Cada espaço se vincula a uma atividade do seu plano de trabalho — é dela
-      que sai a região.</p>
+      um espaço avulso. Plano de trabalho e atividade são opcionais no envio — a CAMF vincula
+      depois, na Revisão; até lá o espaço aparece como <em>pendente de vínculo</em>.</p>
   </div>
 </div>
 
@@ -41,7 +41,8 @@
         <tr>
           <td>{{ e.dt_inicio|date:"d/m/Y H:i" }}</td>
           <td>{{ e.categoria_espaco_participativo.nome }}</td>
-          <td>{{ e.atividade.codigo }} — {{ e.atividade.descricao|truncatechars:60 }}</td>
+          <td>{% if e.atividade %}{{ e.atividade.codigo }} — {{ e.atividade.descricao|truncatechars:60 }}
+            {% else %}<span class="pill pill-warn">Pendente de vínculo</span>{% endif %}</td>
           <td>{{ e.regiao.codigo }}</td>
           <td>{{ e.num_participantes }}</td>
         </tr>

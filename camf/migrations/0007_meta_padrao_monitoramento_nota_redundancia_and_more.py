@@ -18,7 +18,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='meta_padrao_monitoramento',
             name='periodicidade_sem_data',
-            field=models.CharField(choices=[('livre', 'Livre — qualquer mês'), ('ultimo_mes_trimestre', 'Só no último mês do trimestre')], db_comment='Só relevante para metas 100% sem data (catalogo_datas.metas_sem_data). "livre" = a ATI registra em qualquer mês (padrão); "ultimo_mes_trimestre" = só liberada pra registro no último mês de cada trimestre (ex.: meta 16).', db_default='livre', default='livre', max_length=20, verbose_name='Periodicidade (metas sem data fixa)'),
+            field=models.CharField(choices=[('livre', 'Livre — qualquer mês'), ('ultimo_mes_trimestre', 'Só no último mês do trimestre')], db_comment='Só relevante para metas totalmente sem data (catalogo_datas.metas_sem_data). "livre" = a ATI registra em qualquer mês (padrão); "ultimo_mes_trimestre" = só liberada pra registro no último mês de cada trimestre (ex.: meta 16).', db_default='livre', default='livre', max_length=20, verbose_name='Periodicidade (metas sem data fixa)'),
         ),
         migrations.AddField(
             model_name='meta_prazo',

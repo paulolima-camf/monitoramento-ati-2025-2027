@@ -379,7 +379,7 @@ class meta_padrao_monitoramento(models.Model):
     indica_quantitativa = models.BooleanField(default=0, db_default=0, verbose_name='Tem critério de quantidade')
     tipo_valor_quantidade = models.CharField(max_length=10, blank=True, null=True, choices=TIPO_VALOR_QUANTIDADE_CHOICES, verbose_name='Tipo do valor de quantidade')
     criterios_qualidade = models.ManyToManyField(criterio_qualidade_meta, through='meta_padrao_monitoramento_criterio', verbose_name='Critérios de qualidade')
-    periodicidade_sem_data = models.CharField(max_length=20, default='livre', db_default='livre', choices=PERIODICIDADE_SEM_DATA_CHOICES, verbose_name='Periodicidade (metas sem data fixa)', db_comment='Só relevante para metas 100% sem data (catalogo_datas.metas_sem_data). "livre" = a ATI registra em qualquer mês (padrão); "ultimo_mes_trimestre" = só liberada pra registro no último mês de cada trimestre (ex.: meta 16).')
+    periodicidade_sem_data = models.CharField(max_length=20, default='livre', db_default='livre', choices=PERIODICIDADE_SEM_DATA_CHOICES, verbose_name='Periodicidade (metas sem data fixa)', db_comment='Só relevante para metas totalmente sem data (catalogo_datas.metas_sem_data). "livre" = a ATI registra em qualquer mês (padrão); "ultimo_mes_trimestre" = só liberada pra registro no último mês de cada trimestre (ex.: meta 16).')
     nota_redundancia = models.TextField(blank=True, null=True, verbose_name='Nota de redundância/relação com outra meta', db_comment='Texto fixo mostrado no painel "Informações da Entrega" quando esta meta se relaciona com outra (ex.: mesma evidência, material de apoio de outra). Em branco na maioria das metas.')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
@@ -552,9 +552,10 @@ TIPO_EVIDENCIA_CHOICES = [
 ]
 
 # Limites do upload (item 12/13 do plano): recusa arquivo grande ou de formato inesperado ANTES de
-# gravar. 25 MB cobre PDF/planilha de prestação de contas com folga; a lista de extensões é a que
-# a ATI de fato manda (documento, planilha, imagem escaneada).
-TAMANHO_MAX_EVIDENCIA = 25 * 1024 * 1024
+# gravar. 40 MB (decisão do Paulo, 08/10/2026 — subiu de 25 MB) cobre PDF/planilha de prestação de
+# contas com folga; a lista de extensões é a que a ATI de fato manda (documento, planilha, imagem
+# escaneada).
+TAMANHO_MAX_EVIDENCIA = 40 * 1024 * 1024
 EXTENSOES_EVIDENCIA = {'pdf', 'jpg', 'jpeg', 'png', 'doc', 'docx', 'xls', 'xlsx',
                        'csv', 'odt', 'ods', 'txt'}
 
@@ -565,7 +566,7 @@ def validar_arquivo_evidencia(arquivo):
     if ext not in EXTENSOES_EVIDENCIA:
         raise ValidationError(f'Extensão .{ext} não aceita. Use PDF, imagem, Word, Excel ou CSV.')
     if arquivo.size and arquivo.size > TAMANHO_MAX_EVIDENCIA:
-        raise ValidationError('Arquivo acima de 25 MB. Comprima ou divida antes de enviar.')
+        raise ValidationError('Arquivo acima de 40 MB. Comprima ou divida antes de enviar.')
 
 
 def registro_entrega_evidencia_path(instance, filename):
@@ -636,3 +637,35 @@ class registro_entrega_espaco(models.Model):
         managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Entrega × Espaço participativo', 'Monitoramento - Entregas × Espaços participativos'
         unique_together = (('registro_entrega', 'espaco_participativo'),)
         ordering = ['registro_entrega', 'espaco_participativo']
+
+
+TIPO_EVENTO_HISTORICO_CHOICES = [
+    ('criado', 'Criado'),
+    ('enviado', 'Enviado à CAMF'),
+    ('revisado', 'Revisado pela CAMF'),
+]
+
+
+class registro_entrega_historico(models.Model):
+    """Trilha de auditoria do relatório mensal — Fase 2 do Módulo de Revisão (08/10/2026, decisão
+    do Paulo: opção B, uma tabela só para todos os eventos, e só os 3 marcos que importam —
+    'editado' (cada salvar de rascunho) fica de fora por ora, de propósito, para não gerar uma
+    linha a cada clique em "Salvar".
+
+    IMUTÁVEL POR CONVENÇÃO: a aplicação só faz INSERT aqui, nunca UPDATE nem DELETE — não há
+    trigger de banco impondo isso (seria mais peso do que o problema pede), é disciplina de código.
+    `status_anterior`/`status_novo`/`comentario` só fazem sentido quando `tipo_evento='revisado'`;
+    nos outros dois eventos ficam nulos, de propósito — o veredito é o único que muda `status`."""
+    id = models.AutoField(primary_key=True)
+    registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
+    tipo_evento = models.CharField(max_length=20, choices=TIPO_EVENTO_HISTORICO_CHOICES, verbose_name='Evento')
+    usuario = models.ForeignKey(User, models.PROTECT, verbose_name='Usuário')
+    status_anterior = models.CharField(max_length=20, blank=True, null=True, choices=STATUS_REGISTRO_ENTREGA_CHOICES, verbose_name='Status anterior')
+    status_novo = models.CharField(max_length=20, blank=True, null=True, choices=STATUS_REGISTRO_ENTREGA_CHOICES, verbose_name='Status novo')
+    comentario = models.TextField(blank=True, null=True, verbose_name='Comentário')
+    dt_evento = models.DateTimeField(auto_now_add=True, verbose_name='Quando')
+    def __str__(self):
+        return f'{self.registro_entrega_id} - {self.get_tipo_evento_display()} - {self.dt_evento}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Histórico da entrega', 'Monitoramento - Histórico das entregas'
+        ordering = ['registro_entrega', 'dt_evento']

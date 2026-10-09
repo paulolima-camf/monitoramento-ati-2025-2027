@@ -1,5 +1,559 @@
 # Demandas — painel
 
+## ▶️ RETOMAR AQUI — 09/10/2026 — o que shippou na leva de 08/10 e o que resta
+
+**Feito e testado no banco local (182 testes, `verificar_telas` ok), tudo nesta leva:**
+- **Relatório mensal** — botão "Enviar" (liga a trava `enviado_em`), **Módulo de Revisão da CAMF**
+  (`/portal/revisao/`: lista, veredito status/comentário, evidência inline img/PDF, "incompleto"
+  reabre), e **trilha de auditoria** `registro_entrega_historico` (criado/enviado/revisado).
+- **Espaço participativo** — envio **sem plano/atividade** (viram texto bruto), tela de **vínculo
+  da CAMF** (`/portal/revisao-espaco/`: automático por heurística ou manual). Schema aprovado:
+  `atividade` opcional, `encaminhamento_demandas` funde 2 campos, 3 campos `*_bruto`.
+- **Evidência** — limite **40 MB**, **seleção múltipla** e **upload de `.zip`** (expande, com
+  proteção zip-slip/zip-bomb).
+- **Conferência** — seção "Produção da equipe" (relatório mensal + espaço participativo).
+- Planilha de espaço participativo alinhada ao modelo do João (vírgula em IDs, fuso nas datas,
+  total de profissionais derivado).
+
+**Contas de teste local** (banco local só): `demo.ibgp`/`demo.camf`, senha `Demo@2026Teste!`.
+
+**Decidido, NÃO implementado (aguarda schema/confirmação):**
+- `fornecedor`: 2 campos novos (nome + código internacional) — tabela de contrato das ATIs.
+- Edição concorrente do relatório mensal (otimista × pessimista — falta escolher).
+- Espaço participativo: coluna `ID_espaço_participativo` virar `id_externo` + `unique_together`
+  (deduplicação) — muda schema de tabela no dump.
+
+**⚠️ Não verificado em produção:** se o nginx/gunicorn da VM aceita 40 MB de upload
+(`client_max_body_size`). O limite de 40 MB no Django não adianta se o servidor cortar antes.
+
+---
+
+## 🔗 08/10/2026 — Espaço participativo sem plano/atividade no envio + vínculo na Revisão — ✅ FEITO, schema aprovado
+
+**Decisão do Paulo**: a planilha do João é a referência correta, e o fluxo muda — a ATI deixa de
+precisar informar plano de trabalho e atividade no envio (viram texto livre, opcionais); o upload
+sempre aceita e o espaço nasce **pendente de vínculo**; uma tela de Revisão nova deixa a CAMF
+clicar **"Vincular automaticamente"** (heurística por texto) e, quando não resolve, vincular à mão.
+"Outras atividades" (secundárias) passam pelo mesmo mecanismo.
+
+### Schema (`ati_acomp.espaco_participativo`) — aprovado explicitamente, migration `0006`
+
+| Campo | Mudança |
+|---|---|
+| `atividade` | Deixou de ser `NOT NULL` — reverte a decisão P12 de 14/08. `None` = pendente de vínculo. |
+| `encaminhamentos` + `demandas` | **Apagados** (decisão do Paulo) |
+| `encaminhamento_demandas` | **Novo** — substitui os dois de cima, texto único |
+| `plano_bruto`, `atividade_bruta`, `atividades_secundarias_bruto` | **Novos** — texto cru da planilha, só preenchidos enquanto pendente; ficam `None` assim que o vínculo resolve |
+
+### Importador (`portal/espaco_servico.py`) — reestruturado
+
+- `COLUNAS` mudou: `regiao` é **nova e obrigatória** (antes a região vinha indireta, da atividade —
+  agora é a ÚNICA forma de saber de quem é o espaço, e é checada contra `instituicao_regiao` da
+  conta que está enviando). `plano_bruto`/`atividade_bruta`/`atividades_secundarias` não são mais
+  validados no envio — só capturados como texto.
+- `preparar(dados, inst)` — **assinatura mudou** (não recebe mais `indice`/`ambiguos`; chamadas
+  atualizadas em `portal/espaco.py` e no comando `importar_espaco_participativo`).
+- **`vincular_automaticamente(esp)` (novo)** — só roda quando chamado explicitamente (nunca sozinho
+  no upload, decisão do Paulo). Heurística: a instituição sai da região (`instituicao_regiao`
+  vigente); o plano candidato sai de instituição+região (geralmente 1 ou 2); se houver 2, adivinha
+  o tipo pelo texto de `plano_bruto` ("particip" → Participação Informada, "anexo" → Anexo I.1);
+  a atividade sai do código antes do `" - "` em `atividade_bruta`, buscado dentro do plano
+  resolvido. Mesmo mecanismo pras secundárias (`atividades_secundarias_bruto`, separadas por `;`
+  ou `,`). Nunca lança exceção — o que não resolve fica como estava, com mensagem explicando por quê.
+
+### Tela nova — Revisão de vínculo (`portal/revisao_espaco.py`, só `is_staff`)
+
+- `/portal/revisao-espaco/` — lista espaços com `atividade=None`, filtrável por ATI.
+- `/portal/revisao-espaco/<id>/` — mostra o texto bruto, botão **"Vincular automaticamente"**
+  (`acao=auto`), e formulário manual (`acao=manual`, select de atividade + multi-select de
+  secundárias, limitado às atividades da instituição dona do espaço).
+- Item novo na sidebar, dentro do bloco `is_staff`, ao lado de "Revisão do relatório mensal".
+
+### Achado e correção à parte: bug de ordenação de migration (pré-existente, não causado por isto)
+
+A migration nova (`ati_acomp.0006`) mudou o resultado do ordenamento topológico do grafo de
+migrations e expôs uma fragilidade antiga: `ati_camf.0006_delete_tipo_documento_conta_bancaria`
+não tinha dependência explícita garantindo que rodasse DEPOIS de `ati_acomp.0004` (que ainda
+referencia aquele model via `conta_bancaria_documento`/`conta_bancaria_extrato`, removidos nessa
+mesma migration). Sem a garantia, o SQLite de teste (que reconstrói o banco do zero) podia aplicar
+a exclusão antes da criação, e qualquer `AlterField` subsequente quebrava ao tentar recriar a
+tabela. **Corrigido** acrescentando a dependência que faltava — não muda nada no MySQL local/
+produção (são só metadados de ordem, a migration já estava aplicada nos dois).
+
+**Verificado**: `manage.py test --settings=ati.settings_test` — **182/182** (39 testes em
+`test_espaco.py`, reescrito quase por inteiro, + 6 novos em `test_revisao_espaco.py`).
+`verificar_telas` — 147 telas ok. `makemigrations --check` — sem pendência.
+
+**Testado end-to-end no banco local (MySQL) de verdade**, não só SQLite: criei um espaço da IBGP
+sem plano/atividade pelo portal → apareceu na lista de pendentes da Revisão → abri o detalhe →
+cliquei "Vincular automaticamente" sem texto nenhum (ficou pendente, sem erro) → criei outro COM
+texto (`"6 - Convite para Conselheiros"`) → vinculação automática resolveu certinho contra a
+atividade real da IBGP e limpou o texto bruto.
+
+### O que ficou de fora de propósito
+
+- Geração do `.xlsx`/`.csv` de exemplo não foi redesenhada pra imitar visualmente a planilha nova
+  do João (cabeçalhos continuam `snake_case` técnico, como sempre foi neste projeto) — só o
+  **conteúdo**/fluxo foi alinhado. Se quiser os cabeçalhos literais em português, é outra tarefa.
+- O comando `importar_espaco_participativo` (CAMF, nunca rodou contra dado real) foi adaptado pra
+  não quebrar, mas não ganhou nenhuma tela/UX nova — segue uso por linha de comando.
+- Revisão em lote (vincular vários de uma vez) não entrou — um por vez, mesma régua do relatório
+  mensal.
+
+---
+
+## 🗂️ 08/10/2026 — "Novo Modelo Planilha Espaços Participativos": 3 das 4 divergências corrigidas — ✅ FEITO
+
+**Decisão do Paulo**: a planilha nova do João é a referência correta — o sistema é quem estava
+errado nos 3 pontos abaixo (achados na conferência anterior, mesmo dia). Corrigido em
+`portal/espaco_servico.py`, sem schema novo, retrocompatível (quem ainda manda no formato antigo
+continua funcionando).
+
+| # | O que mudou | Como |
+|---|---|---|
+| 1 | **Total de profissionais sem coluna própria** | `preparar()`: se `total_profissionais` não vier na linha, soma o detalhe de `Equipe (por função)` em vez de gravar 0. Se vier, o valor informado continua prevalecendo (não força recálculo de quem já manda do jeito antigo). |
+| 2 | **"ID Participantes" por vírgula** | `_ids()` agora separa por `;` OU `,` (`re.split(r'[;,]', ...)`) — aceita os dois formatos. Comunidades e Equipe continuam só `;` (a planilha nova também usa `;` nesses dois, não mudou). |
+| 3 | **Datas com fuso horário** | `parse_dt()` ganhou um fallback com `datetime.fromisoformat` para ISO 8601 com offset (`-03:00`) ou sufixo `Z` (UTC). Como o projeto usa `USE_TZ=False` (horário local ingênuo em todo o resto do banco), um valor com fuso é convertido para `America/Sao_Paulo` e devolvido sem tzinfo — testei que `12:00Z` vira `09:00` local, não grava a hora UTC crua. |
+
+**Testado**: 6 testes novos em `portal/tests/test_espaco.py` (vírgula, ponto-e-vírgula ainda
+funciona, total derivado, total informado prevalece, fuso por offset, fuso `Z`, sem fuso continua
+ok). Suíte completa: **167/167**. `verificar_telas` — 147 telas ok. `makemigrations --check` — sem
+mudança de schema, como esperado (os 3 pontos eram só normalização de dado).
+
+### ⚠️ O 4º ponto (deduplicação) fica de fora — é schema, preciso da sua confirmação direta
+
+A planilha nova tem uma coluna ("ID_ATI_Local" / "ID único do espaço participativo") que não
+corresponde a nada no banco — `espaco_participativo` não tem `id_externo` nem `unique_together`
+alguma, diferente de `participante` e das tabelas-filhas. Hoje, subir a mesma planilha duas vezes
+cria espaço duplicado, sem aviso. Resolver isso de verdade significa acrescentar uma coluna na
+tabela-pai (ela está no dump de produção) — por isso não toquei nela ainda, mesmo com "a planilha é
+a correta, o banco está errado" já dito: a regra que você mesmo fixou em 17/09 é que aprovação de
+um ponto geral não vale como aval pra mexer em schema — pergunto direto, separado:
+
+**Posso acrescentar `id_externo` (texto, opcional) + `unique_together` em `espaco_participativo`,
+pra usar como chave de deduplicação igual já existe em `participante`?**
+
+---
+
+## 📊 08/10/2026 — Tela de Conferência: seção "Produção da equipe" (relatório mensal + espaço participativo) — ✅ FEITA, testada pelo Paulo no navegador
+
+**Pedido do Paulo**: a Conferência (hoje só financeira — rubrica × atividade × contratado) passa a
+servir também o supervisor da ATI, mostrando o que a equipe está construindo no relatório mensal e
+no espaço participativo, sem precisar abrir tela por tela.
+
+**Decisões tomadas na conversa**: orçamento continua sem rastreio por pessoa (tabela do contrato
+das 4 ATIs — regra de ouro nº 6, não se mexe). Espaço participativo também sem rastreio por pessoa
+— não por regra de contrato, mas porque o Paulo apontou que `dt_criacao`/`dt_atualizacao` (que já
+existiam no model) já respondem "o quê" e "quando" sem precisar de coluna de usuário nova. Relatório
+mensal mostra "por quem" de graça, porque `preenchido_por` já existia (ver seção de trilha de
+auditoria abaixo) — mas é só "quem salvou por último", não histórico completo.
+
+**Zero schema novo** — só a `conferencia_view` (`portal/views.py`) e o template
+(`portal/templates/portal/conferencia.html`) ganharam:
+- 3 cartões de estatística: relatórios enviados no mês corrente, quantos marcados "incompleto"
+  pela CAMF, espaços participativos cadastrados no mês.
+- Tabela "Relatório mensal — atividade recente": região, meta, mês, status, enviado em, por quem,
+  atualizado em (20 mais recentes).
+- Tabela "Espaço participativo — atividade recente": atividade, região, categoria, criado em,
+  atualizado em (20 mais recentes, sem coluna de usuário).
+
+**Verificado**: `manage.py test --settings=ati.settings_test` — 158/158 (sem teste dedicado novo
+ainda — a tela foi conferida direto no navegador local pelo Paulo, que confirmou "tá ok").
+`makemigrations --check` — nenhuma mudança de schema.
+
+⚠️ **Pendência que ficou**: não escrevi teste automatizado específico pra essa seção (só rodei a
+suíte geral, que não cobre as duas tabelas novas). Vale fechar depois, não é bloqueio.
+
+---
+
+## 🕒 08/10/2026 — Trilha de auditoria do relatório mensal (Fase 2) — ✅ FEITA, schema novo aprovado
+
+**Decisão do Paulo**: opção B (uma tabela só, não duas) — loga só `criado`/`enviado`/`revisado`;
+"editado" (cada salvar de rascunho) fica de fora de propósito, pra não gerar uma linha por clique.
+Tabela nova **aprovada explicitamente** antes da migration (regra de ouro nº 6 do `CLAUDE.md`).
+
+**Tabela**: `camf.registro_entrega_historico` (`camf/models.py`, migration
+`0009_registro_entrega_historico`) — `registro_entrega` (FK), `tipo_evento` (choices: criado/
+enviado/revisado), `usuario` (FK User), `status_anterior`/`status_novo`/`comentario` (só
+preenchidos quando `revisado`), `dt_evento` (auto_now_add). **Imutável por convenção de código**
+(só `INSERT`, nunca `UPDATE`/`DELETE` — não tem trigger de banco impondo isso, de propósito, pra
+não pesar mais do que o problema pede).
+
+**3 pontos de escrita, cada um dentro da transação que já existia**:
+- `portal/relatorio.py:relatorio_novo_view` → `criado`
+- `portal/relatorio.py:relatorio_editar_view` (`acao=='enviar'`) → `enviado`
+- `portal/revisao.py:revisao_detalhe_view` (POST) → `revisado`, com status antes/depois + comentário
+
+**Exibida** na tela de revisão (`revisao_detalhe.html`), painel "Linha do tempo", acima do
+formulário de veredito — a CAMF vê quem criou, quando enviou, e todo histórico de revisões antes
+de dar um novo veredito.
+
+**Verificado**: `manage.py test --settings=ati.settings_test` — 160/160 (6 testes novos:
+`test_criar_relatorio_grava_historico`, atualização de `test_enviar_trava_edicao`, e 4 em
+`test_revisao.py`). `verificar_telas` — 147 telas ok. **Fluxo completo testado end-to-end no banco
+local** via Django test client (não só unitário): criar → enviar → revisar, as 3 linhas gravadas
+com o usuário certo, conferido também a renderização da linha do tempo na tela real.
+
+**Não testado num navegador real** — só test client. Abrir no `runserver` local antes de produção.
+
+---
+
+## 🔎 08/10/2026 — Módulo de Revisão (CAMF) do relatório mensal — FASE 1 ✅ FEITA
+
+**Implementado** (depois do plano abaixo ser aprovado pelo Paulo, mesmo dia): os 3 arquivos novos
++ os 2 ajustados, exatamente como planejado, zero schema novo.
+
+| O quê | Onde |
+|---|---|
+| Botão "Enviar relatório" (achado que faltava — ver seção "Achado" abaixo) | `portal/relatorio.py:relatorio_editar_view` (`acao == 'enviar'`), `relatorio_form.html` |
+| Lista de revisão | `portal/revisao.py:revisao_lista_view` + `portal/templates/portal/revisao_lista.html` |
+| Detalhe + veredito (status/comentário) | `portal/revisao.py:revisao_detalhe_view` + `revisao_detalhe.html` |
+| Pré-visualização inline de evidência (imagem/PDF) | `portal/templates/portal/_revisao_evidencia.html` + filtros `e_imagem`/`e_pdf` em `portal/templatetags/portal_extras.py` |
+| URLs | `portal/urls.py` — `revisao/` e `revisao/<int:pk>/` |
+| Nav | `_base_app.html`, dentro do bloco `is_staff` já existente |
+| Testes | `portal/tests/test_revisao.py` (novo, 7 testes) + `EnvioRelatorio` em `test_relatorio.py` (2 testes) |
+
+**Verificado**: `manage.py test --settings=ati.settings_test` — 158/158. `verificar_telas` — 147
+telas, nada vazando. **Testado o fluxo completo end-to-end no banco local** (Django test client,
+não só unitário): ATI envia → CAMF vê na lista → CAMF abre o detalhe e vê a evidência → CAMF marca
+"incompleto" com comentário → `enviado_em` zera sozinho → ATI reabre o relatório e vê o retorno da
+CAMF na tela. Ficou um registro de teste no banco local nesse estado (meta 7, NACAB-R3) — serve de
+demonstração ao abrir `/portal/revisao/` e `/portal/relatorio/<id>/` no navegador.
+
+**Não verificado num navegador real** — só pelo test client. Abrir no `runserver` local antes de
+considerar pronto para produção (mesma régua do `verificar-telas-antes-de-deploy`).
+
+**O que ficou de fora de propósito** (Fase 2, schema novo, não codificada): trilha de auditoria
+imutável (quem revisou o quê, toda vez — hoje só guarda o ÚLTIMO veredito) e revisão em lote. Ver
+plano completo abaixo, mantido como registro.
+
+---
+
+## 🔎 08/10/2026 — Plano: Módulo de Revisão (CAMF) do relatório mensal — PLANEJADO, NÃO IMPLEMENTADO
+
+**Pedido do Paulo**: "como time da CAMF eu quero acessar o sistema na tela de revisão e acessar os
+relatórios mensais e visualizar os arquivos que eles enviaram". Isto fecha a pendência que já estava
+registrada desde 06/10 ("B · Módulo de revisão — visualizar a foto/PDF dentro do sistema", seção
+mais abaixo neste arquivo) — aquele registro dizia *"Hoje não existe nenhuma tela de revisão... só
+pro grupo CAMF"*. Este é o plano completo, pra executar sem parar pra decidir no meio.
+
+### O que já existe e o plano reaproveita (not reconstruir nada)
+
+| Peça | Onde | O que já faz |
+|---|---|---|
+| `registro_entrega.status` | `camf/models.py:505` | Já existe, 6 valores (`pendente/validado/incompleto/rejeitado/cancelado/excluido_fonte`), **nunca é setado por tela nenhuma hoje** — fica sempre no default `pendente` |
+| `registro_entrega.comentario` | `camf/models.py:506` | Campo de texto livre já existe, também nunca usado por tela nenhuma |
+| Controle de acesso a arquivo | `portal/arquivos.py:servir_arquivo` | **Já libera qualquer `is_staff`/grupo CAMF pra baixar evidência de QUALQUER ATI** (linha 111: `e_da_camf = request.user.is_superuser or request.user.groups.filter(name='CAMF').exists()`) — **zero mudança necessária aqui**, a CAMF já pode acessar o arquivo de qualquer ATI pela URL, só falta a tela que lista e linka |
+| Padrão de tela só-CAMF | `portal/preenchimento.py` | `_exigir_staff()` (404 pra quem não é `is_staff`, não 403 — a tela nem existe pra ATI), módulo próprio, templates em `portal/templates/portal/` |
+| Dados organizados por slot de evidência | `portal/relatorio.py:395-406` (dentro de `relatorio_editar_view`) | Já monta `criterios_info` (cada critério com suas evidências), `evidencias_produto_principal`, `evidencias_outras` — é exatamente a estrutura que a tela de revisão precisa, só que hoje só roda pro dono do relatório |
+| Nav da sidebar | `portal/templates/portal/_base_app.html:53-56` | Bloco `{% if request.user.is_staff %}` já existe (usado por "Preenchimento das ATIs") — só acrescentar um `<a>` dentro dele |
+
+### ⚠️ Achado que trava o conceito de "enviado" — precisa entrar no escopo
+
+O commit do João (`01ab6ee`, "trava por envio") criou o campo `registro_entrega.enviado_em` e a
+checagem `pode_editar = inst is not None and registro.enviado_em is None`
+(`portal/relatorio.py:335`) — mas **nada em todo o código escreve em `enviado_em`**. Conferi com
+`grep` no projeto inteiro: zero ocorrência de atribuição. Ou seja, hoje `pode_editar` é sempre
+`True` na prática — a trava existe no banco e na leitura, mas o botão/ação que a aciona nunca foi
+construído. Resultado prático: **não existe hoje uma fronteira real entre "rascunho" e "enviado"**.
+
+Isso importa pro módulo de revisão porque revisar um rascunho que a ATI ainda está editando não faz
+sentido — a CAMF validaria algo que pode mudar embaixo dela no minuto seguinte. Por isso a Fase 1
+abaixo inclui ligar o botão "Enviar" que falta, não só a tela de revisão.
+
+### Fase 0 — decisões a confirmar com o Paulo antes de codar (nenhuma travou ainda)
+
+1. **Quais dos 6 valores de `status` a CAMF escolhe na revisão?** Minha leitura: `validado`,
+   `incompleto`, `rejeitado` são os três que fazem sentido como veredito humano; `pendente` é o
+   estado inicial (não se escolhe, é o que já vem); `cancelado`/`excluido_fonte` parecem estados de
+   ciclo de vida do dado (a linha inteira saiu de cena), não vereditos de revisão — confirmar.
+2. **`incompleto` reabre a edição pra ATI automaticamente?** Proposta (zero schema novo): ao marcar
+   `incompleto`, o backend zera `registro.enviado_em` — como `pode_editar` já checa só isso, a ATI
+   volta a poder editar sem precisar de nenhum campo novo nem de "janela de complementação" (item 17
+   do plano de 28/09, que pode ficar pra depois). `validado`/`rejeitado` mantêm a trava.
+3. **O comentário da revisão é um campo só (sobrescreve) ou um histórico (acumula)?** O model só tem
+   `comentario`, texto único — a Fase 1 usa ele assim mesmo (sobrescreve a cada revisão). Se precisar
+   de histórico completo (quem disse o quê, quando, toda vez que mudou), isso é a Fase 2 (trilha de
+   auditoria, schema novo — ver abaixo).
+4. **A revisão é por relatório individual, ou dá pra revisar vários de uma vez (seleção em lote)?**
+   Proposta: Fase 1 só individual (mais simples, menor risco de erro em massa); lote fica pra
+   avaliar depois que a Fase 1 estiver em uso real.
+
+### Fase 1 — MVP, ZERO schema novo (só views/templates/urls, reaproveitando campos que já existem)
+
+**1. Ligar o "Enviar"** (pré-requisito, ver achado acima):
+- `portal/relatorio.py:relatorio_editar_view` — novo `acao == 'enviar'`: seta
+  `registro.enviado_em = timezone.now()`, salva. Só aparece pra quem já preencheu o mínimo (reusar
+  `_campos_faltando`, já existe em `relatorio.py`, pra bloquear envio incompleto).
+- `relatorio_form.html` — botão "Enviar relatório" (distinto de "Salvar"), com confirmação (mesmo
+  padrão JS de confirm() que já existe pra sair de "Concluída").
+- `relatorio_lista_view`/`relatorio_lista.html` — mostrar visualmente o que já foi enviado
+  (`enviado_em` preenchido) vs rascunho, no painorama que a ATI já vê.
+
+**2. `portal/revisao.py` (novo módulo, mesmo padrão de `preenchimento.py`)**:
+- `_exigir_staff(request)` — reaproveitar literalmente o helper de `preenchimento.py` (mover pra um
+  lugar comum, tipo `portal/_acesso.py`, ou duplicar a função de 3 linhas — decisão de estilo, não
+  trava nada).
+- `revisao_lista_view` — lista todos os `registro_entrega` com `enviado_em` preenchido (os
+  rascunhos ficam de fora), com filtros por: ATI/região, período avaliatório, `status` (revisado ×
+  pendente), meta. Ordenar pelos mais recentes primeiro (`enviado_em desc`). Cartão/linha mostrando
+  região, meta, ATI, data de envio, status atual.
+- `revisao_detalhe_view` — reaproveita a MESMA montagem de dados de `relatorio_editar_view` (notas,
+  `criterios_info`, `evidencias_produto_principal`, `evidencias_outras`, campos de texto da ATI) mas
+  **sempre somente leitura** pros campos da ATI — a única parte editável da tela é o formulário de
+  revisão (status + comentário). Sem reabrir pra edição os campos da ATI nessa tela.
+
+**3. Visualização inline do arquivo** (item B do registro de 06/10, abaixo — a exigência "baixar não
+é problema, só precisa dar pra visualizar pelo sistema" já estava decidida):
+- Imagem: `<img src="{{ ev.arquivo.url }}">` — URL já passa por `servir_arquivo`, que já autentica.
+- PDF: `<iframe src="{{ ev.arquivo.url }}">` — abre o visualizador nativo do navegador.
+- Nenhum código novo de servidor pra isso — é só template, a URL já funciona.
+
+**4. Formulário de revisão** (POST na própria `revisao_detalhe_view`):
+- `status` (select, as 3 opções da decisão 1 da Fase 0) + `comentario` (textarea).
+- Se `status == 'incompleto'`: zera `enviado_em` (decisão 2 da Fase 0) e manda mensagem avisando
+  que a ATI volta a poder editar.
+- `registro.save()` dentro de `transaction.atomic()`, mesmo padrão do resto do app.
+
+**5. URLs** (`portal/urls.py`, mesmo bloco de `preenchimento/`):
+```python
+path('revisao/', revisao.revisao_lista_view, name='revisao'),
+path('revisao/<int:pk>/', revisao.revisao_detalhe_view, name='revisao_detalhe'),
+```
+
+**6. Nav**: um `<a>` novo dentro do `{% if request.user.is_staff %}` de `_base_app.html`, ao lado de
+"Preenchimento das ATIs".
+
+**7. Testes** (`portal/tests/test_revisao.py`, novo arquivo, mesmo padrão de `test_relatorio.py`):
+ATI não acessa (404), CAMF acessa e vê evidência de qualquer ATI, mudar status pra `incompleto`
+reabre edição pra ATI (`enviado_em` volta a `None`), mudar pra `validado` mantém travado.
+
+### Fase 2 — trilha de auditoria (schema novo — PRECISA do seu aval antes de migrar)
+
+Item 18 do plano de 28/09 ("Revisão técnica + trilha de auditoria... histórico imutável") pedia
+registro de TODA mudança de status/comentário, não só o último. Isso exige tabela nova:
+
+```python
+class registro_entrega_revisao(models.Model):
+    registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE)
+    status_anterior = models.CharField(max_length=20, choices=STATUS_REGISTRO_ENTREGA_CHOICES)
+    status_novo = models.CharField(max_length=20, choices=STATUS_REGISTRO_ENTREGA_CHOICES)
+    comentario = models.TextField(blank=True, null=True)
+    revisado_por = models.ForeignKey(User, models.PROTECT)
+    dt_revisao = models.DateTimeField(auto_now_add=True)
+```
+Imutável por construção (sem `UPDATE`/`DELETE` na aplicação — só `INSERT`). `registro_entrega` NÃO
+é uma das tabelas do contrato das 4 ATIs (`lancamento`/`timesheet`/`atividade`/`meta`/`orcamento_*`/
+`fornecedor`/`funcionario`), então o risco de regerar pacote é zero — mas é tabela nova mesmo assim,
+então **pergunta direta antes de migrar**: *"posso criar a tabela `registro_entrega_revisao`?"*.
+Fica pra depois da Fase 1 estar rodando de verdade — não é bloqueio pra começar.
+
+### Fase 3 — melhorias opcionais (avaliar depois de uso real)
+
+- Revisão em lote (decisão 4 da Fase 0, se vier a fazer falta).
+- Notificação pra ATI quando o status muda (hoje não há e-mail configurado — mesma pendência já
+  registrada em "Esqueci minha senha" mais abaixo neste arquivo).
+- Dashboard de pendências de revisão na tela inicial da CAMF.
+
+**Status: plano fechado, nada codificado ainda.** Posso começar pela Fase 1 — ela não tem nenhuma
+decisão de schema em aberto, só a Fase 0 (escolha de 3 valores de status, zerar `enviado_em` em
+`incompleto`) que são confirmações rápidas, não propostas de tabela.
+
+---
+
+## 📎 08/10/2026 — Seleção múltipla de arquivo no anexo de evidência do relatório mensal — ✅ FEITO
+
+**Pedido do Paulo**: no upload de evidência do relatório mensal, poder selecionar vários arquivos
+de uma vez no mesmo diálogo do sistema operacional (como no exemplo que ele mandou, screenshot do
+"Abrir arquivo" do Windows) e subir todos juntos, em vez de repetir o anexo um por um.
+
+**O que mudou** (depois do merge da branch do João — ver seção seguinte — que redesenhou o upload
+de evidência em 3 "slots": produto principal, critério de qualidade, outros documentos):
+- `portal/templates/portal/relatorio_form.html` — os 3 campos `<input type="file" name="arquivo">`
+  (produto principal, critério, outros documentos) ganharam o atributo `multiple`. O navegador
+  já abre o diálogo em modo de seleção múltipla sozinho, sem JS novo.
+- `portal/relatorio.py:_adicionar_evidencia` — trocou `request.FILES.get('arquivo')` (um arquivo)
+  por `request.FILES.getlist('arquivo')` (vários). **Tudo ou nada**: valida TODOS os arquivos da
+  seleção (extensão + tamanho, mesma `validar_arquivo_evidencia`) antes de gravar qualquer um; se
+  um falhar, nenhum é anexado, e o erro nomeia qual arquivo problemático (mesmo padrão do upload
+  em lote de espaço participativo). Gravação em `transaction.atomic()`. `tipo`/`criterio`/
+  `descricao` do formulário se aplicam a todos os arquivos daquele envio (são do slot, não por
+  arquivo — a ATI não escolhe tipo/critério diferente por arquivo numa mesma seleção).
+
+**Verificado**: `manage.py test --settings=ati.settings_test` — 144/144. **Não testado num
+navegador real** — não há ferramenta de screenshot neste ambiente; abrir `/portal/relatorio/` local
+e tentar selecionar vários arquivos de fato antes do deploy (mesma régua do
+`verificar-telas-antes-de-deploy`).
+
+---
+
+## 🗂️ 08/10/2026 — Conferência: "Novo Modelo Planilha Espaços Participativos" × sistema — 3 divergências + 1 gap de deduplicação
+
+**Pergunta do Paulo**: a planilha nova que as ATIs vão preencher
+(`documentos-equipe/Novo Modelo Planilha Espaços Participativos.xlsx`, aba "Atributos Mínimos", 20
+colunas) está igual ao que o sistema espera hoje (`ati_acomp.espaco_participativo` + o importador em
+`portal/espaco_servico.py`, usado tanto pelo upload da ATI quanto pelo comando
+`importar_espaco_participativo` da CAMF)? **Investigação, nada corrigido ainda.**
+
+A maior parte bate: categoria, modalidade, município, origem da demanda, comunidades
+(`Nome: 12;Outra: 6`), número de participantes, pauta, equipe por função
+(`Facilitador: 2;Relatoria: 1`), encaminhamento, demandas levantadas. "Plano de Trabalho", "Nome da
+atividade" e "Região" são informativos/deriváveis pela atividade vinculada — não atrapalham se
+vierem a mais na planilha (o importador ignora coluna que não reconhece pelo nome).
+
+### 1 · "Número de profissionais da ATI" sumiu da planilha — campo NOT NULL ficaria zerado
+
+O model exige `num_profissionais_ati` (`ati_acomp/models.py:335`, sem `blank`/`null`) e o importador
+hoje lê de uma coluna própria, `total_profissionais` (`COLUNAS` em `espaco_servico.py:73-76`). A
+planilha nova só tem "Equipe (por função)" — o detalhe por cargo — sem o total agregado. **Se a
+planilha nova for adotada sem eu mexer no código, toda linha importada grava 0 nesse campo**
+(`_inteiro()` em `preparar()` usa o padrão 0 quando a chave não existe no dict da linha — não há
+soma automática do detalhe hoje).
+
+**Decisão pendente**: a planilha volta a ter a coluna do total, ou o importador passa a somar
+`Equipe (por função)` sozinho (mudança em `preparar()`, `espaco_servico.py`)?
+
+### 2 · "ID Participantes" — separador diferente do que o código lê
+
+A planilha nova diz explicitamente "separados por vírgula (`,`)". A função `_ids()`
+(`espaco_servico.py:125-126`) separa por **ponto e vírgula** (`;`) — mesmo padrão de Comunidades e
+Equipe, que na planilha nova continuam usando `;` mesmo. Se a ATI mandar `15378,15359,14184` como a
+planilha pede, hoje o sistema entende como **um ID só**: a string inteira vira um
+`participante.id_externo` (até 50 caracteres) — não há validação de formato nesse campo, então não
+dá erro, só grava errado, silenciosamente.
+
+### 3 · Datas "formato timezone" — parser atual não reconhece fuso
+
+A planilha nova pede data/hora "formato timezone" para início/fim do espaço. `parse_dt()` e
+`_FORMATOS_DT` (`espaco_servico.py:129-150`) só reconhecem formatos **sem fuso**
+(`2026-05-04 09:00`, `04/05/2026 09:00` etc.). Um valor com offset
+(`2026-05-04T09:00:00-03:00`) não bate em nenhum formato da lista — a linha seria rejeitada como
+"data em formato não reconhecido", não silenciosamente errada (esse aqui pelo menos dá erro visível).
+
+### 4 · Achado à parte: não há deduplicação de `espaco_participativo` — a 1ª coluna da planilha nova parece resolver isso, mas não está ligada a nada
+
+A primeira coluna da planilha, "ID_ATI_Local" / "ID único do espaço participativo", não corresponde
+a nenhum campo do model — `espaco_participativo` não tem `id_externo` nem `unique_together`
+nenhum na tabela-pai (diferente de `participante` e de todas as tabelas-filhas, que têm chave de
+deduplicação). **Hoje, subir a mesma planilha duas vezes cria espaços duplicados, sem aviso.**
+A coluna parece existir exatamente para resolver isso (mesmo padrão de `registro_entrega.id_externo`
++ `origem`), mas o importador não lê nem grava ela em lugar nenhum.
+
+**Status: os 4 pontos são investigação, nada implementado.** Antes de mexer no importador ou no
+model, fechar com quem desenhou a planilha nova (provavelmente o João/Bárbara, mesmo fio da
+Frente A de 30/09) se a intenção real é: manter o total de profissionais como coluna separada ou
+derivar por soma; vírgula ou ponto-e-vírgula nos IDs de participante (padronizar os DOIS lados, não
+só o código); formato de data com fuso (e qual fuso — `America/Sao_Paulo` fixo, ou vem na própria
+string?); e se `ID_ATI_Local` deve virar `id_externo` + `unique_together` de verdade (muda schema —
+precisa aval explícito, é tabela que está no dump de produção).
+
+---
+
+## 📎 08/10/2026 — Evidência do relatório mensal: limite subiu para 40 MB, upload de .zip proposto, edição concorrente levantada
+
+### A · Limite de tamanho da evidência: 25 MB → 40 MB — ✅ FEITO
+
+Pedido direto do Paulo. Mudou `TAMANHO_MAX_EVIDENCIA` em
+[`camf/models.py:543`](camf/models.py#L543) (e a mensagem de erro logo abaixo) e a dica de campo em
+`portal/templates/portal/relatorio_form.html`. Nenhum teste prendia o valor antigo —
+`manage.py test --settings=ati.settings_test` segue 126/126.
+
+⚠️ **Não verificado**: se o Nginx/gunicorn da VM de produção tem `client_max_body_size` (ou
+equivalente) configurado abaixo de 40 MB. Isso é configuração de servidor, não está neste repo —
+não dá para confirmar sem acessar a VM, e a regra de ouro nº 1 trava isso sem confirmação explícita
+do Paulo na conversa. **Conferir antes de contar que 40 MB realmente passa em produção.**
+
+### B · Upload de .zip na evidência (abre e separa os arquivos) — PROPOSTO, NÃO IMPLEMENTADO
+
+**Pergunta do Paulo (08/10)**: dá para a ATI subir um `.zip` com várias evidências e o sistema abrir
+sozinho, separando em arquivos individuais? **Hoje não há nada disso** — `validar_arquivo_evidencia`
+(`camf/models.py:547-553`) só aceita as extensões de `EXTENSOES_EVIDENCIA` (um arquivo por vez,
+`.zip` é recusado) e `_adicionar_evidencia` (`portal/relatorio.py:314-333`) cria uma única
+`registro_entrega_evidencia` por submissão.
+
+**Por que a demanda existe**: a reunião de 06/10 já tinha citado lotes `.zip` de 33-42 MB que as ATIs
+mandam hoje por fora do sistema (ver item "2 · Tamanho medido" desta seção, 07/10). Aceitar `.zip`
+no portal evitaria anexar evidência uma a uma quando a ATI já tem tudo compactado.
+
+**Esboço de implementação, para quando for aprovado:**
+1. `EXTENSOES_EVIDENCIA` ganha `'zip'` (ou um conjunto separado só para o campo de lote, para não
+   confundir com o upload avulso de uma evidência).
+2. Em `_adicionar_evidencia`, se a extensão for `.zip`: abrir com `zipfile.ZipFile` **sem extrair em
+   disco antes de validar** — iterar `zf.infolist()`, para cada entrada:
+   - rejeitar caminho com `../` ou entrada apontando fora do próprio zip (zip slip) — nunca confiar
+     no nome interno do arquivo;
+   - validar a extensão de cada entrada individual contra `EXTENSOES_EVIDENCIA` (a mesma lista de
+     hoje, sem incluir `.zip` aqui dentro, para não aceitar zip dentro de zip);
+   - respeitar `TAMANHO_MAX_EVIDENCIA` por arquivo interno (não só no `.zip` como um todo) e um teto
+     razoável de quantidade de arquivos por zip, para não abrir uma zip bomb;
+   - criar uma `registro_entrega_evidencia` por arquivo válido dentro do zip, tudo dentro da mesma
+     `transaction.atomic()` que já existe — se um arquivo interno falhar a validação, nenhum entra
+     (tudo ou nada, mesmo padrão do resto do portal).
+3. Mensagem de erro clara dizendo QUAL arquivo dentro do zip falhou e por quê (não só "zip
+   rejeitado").
+4. Testar com zip vazio, zip com um arquivo não permitido no meio, zip com entrada `../../etc`, zip
+   muito grande — mesmo espírito de `portal/tests/test_relatorio.py`.
+
+**Pendência de decisão antes de codificar** (não travei nada, só listei):
+- `.zip` dentro de `EXTENSOES_EVIDENCIA` normal, ou um campo de upload **separado** ("lote") ao lado
+  do upload avulso de uma evidência? Separado é mais simples de explicar na tela e evita confundir
+  zip-de-evidências com evidência-que-por-acaso-é-zip.
+- Cada arquivo do zip precisa de `tipo`/`criterio_qualidade_meta` individual (como hoje, um por um),
+  ou todos entram como `produto_principal` e a ATI reclassifica depois? Hoje `_adicionar_evidencia`
+  pede isso por envio — um zip com 10 arquivos não tem como pedir 10 critérios de uma vez sem UI nova.
+
+**Status: DECIDIDO (o Paulo quer o recurso), esboço técnico acima, NÃO IMPLEMENTADO** — falta
+fechar as duas pendências de decisão antes de codificar (regra: documentar e confirmar antes de
+implementar schema/funcionalidade nova).
+
+### C · Edição concorrente do relatório mensal (duas pessoas ao mesmo tempo) — INVESTIGADO, PROPOSTA ABERTA
+
+**Pergunta do Paulo (08/10)**: se duas pessoas da mesma ATI abrirem o mesmo relatório mensal
+(`registro_entrega`) ao mesmo tempo, tem como tratar? **Hoje não há nenhum tratamento** —
+confirmado lendo `portal/relatorio.py`:
+- `relatorio_editar_view` busca o registro no banco a cada requisição (`get_object_or_404`), aplica
+  os campos do POST (`_aplicar_campos`) e salva (`registro.save()`). Não há `select_for_update`,
+  nem campo de versão, nem comparação de "o que eu vi" contra "o que está no banco agora".
+- Resultado: se A e B abrem o mesmo relatório, A salva primeiro, B salva depois — **B sobrescreve A
+  silenciosamente**, inclusive campos que A tinha preenchido e B nem viu na tela (porque o form de B
+  foi montado com o estado de ANTES do save de A). Nenhuma mensagem avisa ninguém disso.
+- Mesmo risco existe em qualquer outra tela de edição do portal que segue o mesmo padrão (não é
+  específico do relatório mensal) — mas é aqui que o Paulo perguntou, então o escopo inicial é só
+  `registro_entrega`.
+
+**Duas formas de resolver — trade-off, não há "a certa":**
+
+| Abordagem | Como funciona | Prós | Contras |
+|---|---|---|---|
+| **Otimista** (recomendada) | Guarda `dt_atualizacao` (já existe no model) num campo oculto do form ao abrir a tela. Ao salvar, compara com o `dt_atualizacao` atual do banco — se mudou, **recusa o save** e avisa "este relatório foi alterado por outra pessoa desde que você abriu — recarregue e confira antes de salvar de novo". Não trava nada enquanto a pessoa só está digitando. | Simples, não precisa de schema novo (o campo já existe), não deixa ninguém "travado para sempre" se esquecer aba aberta | Quem perde a corrida precisa reabrir e refazer o que tinha digitado (mitigável mostrando os dois lados, mas isso é mais trabalho) |
+| **Pessimista** (lock) | Ao abrir a tela de edição, marca o registro como "em edição por fulano, às X" (campo novo tipo `editando_por`/`editando_desde`); outra pessoa que abrir vê aviso e só consegue editar depois do lock expirar ou a pessoa sair | Impede a sobrescrita por completo | Schema novo, precisa de expiração (o quê acontece se a pessoa fechar a aba sem salvar?), mais complexo de acertar sem travar o sistema para todo mundo se o lock "vazar" |
+
+**Minha recomendação**: começar pela otimista — reusa o campo que já existe
+(`dt_atualizacao`, `auto_now=True`), é a mesma técnica que o Django já usa internamente em outros
+contextos, e o pior caso (perder o que digitou) é raro numa ATI pequena editando relatório mensal,
+não um sistema de alta concorrência.
+
+**Esboço de implementação (otimista), para quando for aprovado:**
+1. `relatorio_form.html`: campo oculto `dt_atualizacao_vista` = `registro.dt_atualizacao.isoformat()`
+   quando `editando=True` (não existe ainda quando é registro novo — não se aplica lá).
+2. `relatorio_editar_view`, no POST que não é `evidencia`/`remover_evidencia`: antes de aplicar os
+   campos, comparar `request.POST.get('dt_atualizacao_vista')` com `registro.dt_atualizacao` atual
+   (buscado de novo, ou dentro da mesma `transaction.atomic()` com `select_for_update()` para
+   fechar a janela entre o check e o save). Se diferente: não salva, mostra mensagem de conflito e
+   re-renderiza o form com o dado mais recente do banco (não o que a pessoa tinha digitado, para não
+   mascarar o que mudou) — ou, melhor, com os dois lados lado a lado, se quiser ir além do mínimo.
+3. Testar: duas edições sequenciais simuladas no teste (salvar, pegar `dt_atualizacao`, salvar nos
+   dois com o mesmo valor "visto", conferir que o segundo é recusado) — mesmo padrão dos testes já
+   existentes em `portal/tests/test_relatorio.py`.
+
+**Status: NÃO IMPLEMENTADO** — é funcionalidade nova (ainda que pequena), documentando aqui antes de
+codificar. Falta o Paulo confirmar: (a) otimista está certo, ou quer a pessimista; (b) o aviso de
+conflito re-renderiza só com o dado do banco, ou quer tela de "os dois lados"; (c) o escopo fica só
+em `registro_entrega` por ora, ou vale estender a outras telas de edição do portal que têm o mesmo
+risco.
+
+---
+
 ## 🎨 06/10/2026 — Rebrand: verde-petróleo → laranja/branco com a logo real da CAMF — ✅ FEITO
 
 **Decisão do Paulo**: sair do verde-petróleo (acento de 10/09–15/09) para o laranja e o branco,

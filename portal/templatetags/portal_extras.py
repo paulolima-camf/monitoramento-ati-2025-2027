@@ -67,3 +67,23 @@ def classe_situacao(situacao):
     """
     nome = unidecode(str(situacao or '')).strip().lower()
     return _CORES_SITUACAO.get(nome, 'pill-muted')
+
+
+_EXTENSOES_IMAGEM = {'jpg', 'jpeg', 'png', 'webp', 'gif'}
+
+
+def _extensao(nome):
+    nome = str(nome or '')
+    return nome.rsplit('.', 1)[-1].lower() if '.' in nome else ''
+
+
+@register.filter
+def e_imagem(nome):
+    """Usado pelo Módulo de Revisão (08/10/2026) para decidir se mostra `<img>` inline."""
+    return _extensao(nome) in _EXTENSOES_IMAGEM
+
+
+@register.filter
+def e_pdf(nome):
+    """Idem, para decidir `<iframe>` inline."""
+    return _extensao(nome) == 'pdf'

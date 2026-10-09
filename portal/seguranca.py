@@ -26,7 +26,9 @@ import csv
 import datetime
 import decimal
 import io
+import os
 import re
+import zipfile
 
 import openpyxl
 import sqlparse
@@ -332,3 +334,54 @@ def extrair_linhas_xlsx(conteudo, nome_aba=None):
     if not linhas:
         return [], ['Nenhuma linha de dado encontrada na planilha (só o cabeçalho).']
     return linhas, []
+
+
+# Upload de .zip com várias evidências de uma vez (08/10/2026, pedido do Paulo — ver demandas.md).
+# O .zip NUNCA é salvo nem extraído em disco: abrimos em memória, lemos cada entrada pra RAM, e
+# cada arquivo interno vira uma evidência própria — a extensão de cada um ainda passa por
+# `validar_arquivo_evidencia` (quem chama faz isso), então um .zip não é uma forma de burlar a
+# lista de extensões aceitas.
+LIMITE_ARQUIVOS_ZIP = 50
+LIMITE_TOTAL_DESCOMPACTADO_ZIP = 200 * 1024 * 1024  # 200 MB somados, folga sobre o limite por arquivo
+
+
+def extrair_arquivos_zip(bruto, tamanho_max_por_arquivo):
+    """Abre um .zip em memória e devolve (lista de (nome, conteudo_bytes), erros). Tudo ou nada:
+    se QUALQUER entrada falhar (caminho suspeito, zip bomb, exceder o limite por arquivo), a lista
+    vem vazia e os erros explicam cada uma — mesmo padrão do CSV/XLSX acima. Pastas dentro do zip
+    são ignoradas; não há limite de extensão aqui (quem chama valida cada arquivo depois)."""
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(bruto))
+    except zipfile.BadZipFile:
+        return [], ['Não consegui abrir o arquivo como .zip — confira se não está corrompido.']
+
+    infos = [i for i in zf.infolist() if not i.is_dir()]
+    if not infos:
+        zf.close()
+        return [], ['O .zip está vazio.']
+    if len(infos) > LIMITE_ARQUIVOS_ZIP:
+        zf.close()
+        return [], [f'O .zip tem {len(infos)} arquivos — o limite é {LIMITE_ARQUIVOS_ZIP} por envio.']
+    if sum(i.file_size for i in infos) > LIMITE_TOTAL_DESCOMPACTADO_ZIP:
+        zf.close()
+        return [], ['O conteúdo descompactado do .zip passa de 200 MB no total — envie em lotes menores.']
+
+    resultado, erros = [], []
+    for info in infos:
+        # zip slip: nunca confiar no caminho interno do zip pra decidir onde/como gravar.
+        normalizado = os.path.normpath(info.filename)
+        partes = normalizado.replace('\\', '/').split('/')
+        if normalizado.startswith('..') or os.path.isabs(normalizado) or '..' in partes:
+            erros.append(f'{info.filename}: caminho suspeito dentro do .zip — rejeitado por segurança.')
+            continue
+        if info.file_size > tamanho_max_por_arquivo:
+            erros.append(f'{info.filename}: arquivo acima do limite permitido.')
+            continue
+        resultado.append((os.path.basename(normalizado), zf.read(info)))
+    zf.close()
+
+    if erros:
+        return [], erros
+    if not resultado:
+        return [], ['Nenhum arquivo aproveitável dentro do .zip.']
+    return resultado, []

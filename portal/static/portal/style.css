@@ -260,6 +260,7 @@ table.data tbody tr:hover { background: var(--surface-2); }
 .pill-warn { background: var(--warn-soft); color: var(--warn); }
 .pill-muted { background: var(--surface-2); color: var(--muted); }
 .pill-accent { background: var(--accent-soft); color: var(--accent-strong); }
+.pill-bad { background: var(--bad-soft); color: var(--bad); }
 .pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
 .empty-row td { padding: 30px 20px; text-align: center; color: var(--muted); font-size: 13px; }
@@ -609,6 +610,13 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
 .chip-x { display: inline; margin: 0; }
 .chip-x button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 0 0 0 2px; line-height: 1; }
 .chip-x button:hover { color: var(--bad); }
+
+/* Módulo de Revisão (08/10/2026) — pré-visualização de evidência inline, dentro de um <details>
+   pra não abrir tudo de uma vez numa meta com muitos anexos. */
+.revisao-evidencia { flex: 1 1 100%; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); padding: 6px 10px; margin-bottom: 4px; }
+.revisao-evidencia summary { cursor: pointer; font-size: 13px; color: var(--ink); }
+.revisao-evidencia-img { display: block; max-width: 100%; max-height: 480px; margin-top: 8px; border-radius: var(--radius-sm); }
+.revisao-evidencia-pdf { display: block; width: 100%; height: 560px; margin-top: 8px; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); }
 .anexo-slot-form { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 .anexo-slot-arquivo { font-size: 12.5px; max-width: 170px; }
 .anexo-slot-tipo { font-size: 12.5px; padding: 5px 6px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--paper); }

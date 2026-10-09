@@ -20,8 +20,8 @@ todo nível, exceto os modelos com placeholder em `exemplo_envio/`. Nunca faça 
 | `ati_camf` | Catálogos e cadastros base da CAMF (rubricas, cargos, CBO, instituições, regiões, planos). Também guarda a maioria dos comandos de gestão |
 | `ati_orc` | **O planejado** — metas, atividades, orçamento mês a mês |
 | `ati_acomp` | **O executado** — RH, folha, lançamentos, timesheet, espaços participativos |
-| `camf` | O que a CAMF registra ao acompanhar (eventos, avaliação de desempenho, monitoramento de metas) |
-| `portal` | Telas para as ATIs preencherem os próprios dados. **Sem models** — só views, forms, templates. Cobre 13 tabelas (Orçamento 4, Acompanhamento 2, RH 7) |
+| `camf` | O que a CAMF registra ao acompanhar (eventos, avaliação de desempenho, monitoramento de metas, trilha de auditoria do relatório mensal) |
+| `portal` | Telas para as ATIs preencherem os próprios dados **e** telas só-CAMF de revisão. **Sem models** — só views, forms, templates. Cobre 13 tabelas de preenchimento (Orçamento 4, Acompanhamento 2, RH 7) + relatório mensal, espaço participativo, e as 3 telas de revisão (`revisao.py`, `revisao_espaco.py`, `preenchimento.py`) |
 
 O `portal` aceita preenchimento manual, grade tipo planilha (colar do Excel) e envio em lote por
 `.xlsx`/CSV/SQL. Texto enviado **nunca** é executado como SQL — é parseado e validado antes de virar
@@ -70,6 +70,12 @@ python manage.py seed_planos --dry-run    # planos e regiões como devem estar
 - **`orcamento_rubrica` e `orcamento_atividade` descrevem o mesmo dinheiro** por eixos diferentes.
   Não se somam — se conferem.
 - **Uma atividade pertence a uma única meta** (é o que torna possível somar custo por meta).
+- **`espaco_participativo.atividade` é OPCIONAL desde 08/10/2026** (reverteu a decisão P12). A ATI
+  envia sem vínculo; a atividade/plano vêm como texto bruto (`plano_bruto`/`atividade_bruta`) e a
+  CAMF vincula depois na tela `/portal/revisao-espaco/` (automático ou manual). `None` = pendente.
+- **Relatório mensal: envio trava edição.** `registro_entrega.enviado_em` preenchido = read-only
+  para a ATI; a CAMF revisa em `/portal/revisao/` e marcar "incompleto" zera `enviado_em` (reabre).
+  Toda mudança de estado vira linha em `registro_entrega_historico` (só `INSERT`, imutável).
 - **Nomes de model em minúsculo** (`class meta`, `class atividade`) — herdado do schema anterior,
   mantido de propósito para o de-para continuar legível. Não "corrija" para PascalCase.
 - **`on_delete=PROTECT` é o padrão.**

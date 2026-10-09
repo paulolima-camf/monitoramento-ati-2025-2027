@@ -1,0 +1,81 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Vincular espaço participativo{% endblock %}
+{% block titulo_pagina %}Vincular espaço participativo{% endblock %}
+{% block subtitulo_pagina %}{{ instituicao.nome|default:"—" }} · {{ esp.regiao.codigo }} · {{ esp.dt_inicio|date:"d/m/Y H:i" }}{% endblock %}
+
+{% block conteudo %}
+<div class="panel">
+  <div class="panel-head"><div><h3>O que a ATI mandou</h3></div></div>
+  <div class="panel-body pad">
+    <div class="form-grid">
+      <div class="field"><label>Região</label><div class="valor-fixo">{{ esp.regiao.codigo }}</div></div>
+      <div class="field"><label>Categoria</label><div class="valor-fixo">{{ esp.categoria_espaco_participativo.nome }}</div></div>
+      <div class="field"><label>Modalidade</label><div class="valor-fixo">{{ esp.get_modalidade_display }}</div></div>
+      <div class="field field-wide"><label>Plano de Trabalho (texto da planilha)</label><div class="valor-fixo">{{ esp.plano_bruto|default:"(em branco)" }}</div></div>
+      <div class="field field-wide"><label>Atividade principal (texto da planilha)</label><div class="valor-fixo">{{ esp.atividade_bruta|default:"(em branco)" }}</div></div>
+      <div class="field field-wide"><label>Outras atividades (texto da planilha)</label><div class="valor-fixo">{{ esp.atividades_secundarias_bruto|default:"(em branco)" }}</div></div>
+      <div class="field field-wide"><label>Pauta</label><div class="valor-fixo">{{ esp.pauta }}</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div><h3>Vincular automaticamente</h3></div></div>
+  <div class="panel-body pad">
+    <p class="field-hint">Tenta casar o texto acima com um plano e uma atividade de
+      {{ instituicao.nome|default:"—" }}. Não falha — se não conseguir, mostra o motivo e você
+      vincula à mão abaixo.</p>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="acao" value="auto">
+      <button type="submit" class="btn btn-primary">Vincular automaticamente</button>
+    </form>
+  </div>
+</div>
+
+{% if esp.atividade %}
+<div class="panel">
+  <div class="panel-head"><div><h3>Já vinculado</h3></div></div>
+  <div class="panel-body pad">
+    <p>Atividade principal: <strong>{{ esp.atividade.codigo }} — {{ esp.atividade.descricao }}</strong> ({{ esp.atividade.plano.nome }})</p>
+  </div>
+</div>
+{% else %}
+<div class="panel">
+  <div class="panel-head"><div><h3>Vincular manualmente</h3></div></div>
+  <div class="panel-body pad">
+    {% if not instituicao %}
+    <p class="field-hint">Não foi possível identificar a instituição desta região — sem vínculo vigente de região↔instituição.</p>
+    {% else %}
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="acao" value="manual">
+      <div class="form-grid">
+        <div class="field field-wide">
+          <label for="atividade">Atividade principal</label>
+          <select id="atividade" name="atividade">
+            <option value="">— deixar pendente —</option>
+            {% for a in atividades_inst %}
+            <option value="{{ a.id }}">{{ a.codigo }} — {{ a.descricao|truncatechars:70 }} ({{ a.plano.nome }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field field-wide">
+          <label for="secundarias">Outras atividades (segure Ctrl para marcar várias)</label>
+          <select id="secundarias" name="secundarias" multiple size="6">
+            {% for a in atividades_inst %}
+            <option value="{{ a.id }}" {% if a.id in secundarias_atuais %}selected{% endif %}>{{ a.codigo }} — {{ a.descricao|truncatechars:70 }} ({{ a.plano.nome }})</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="form-actions">
+        <a class="btn btn-ghost" href="{% url 'portal:revisao_espaco' %}">Voltar à lista</a>
+        <button type="submit" class="btn btn-secondary">Salvar vínculo manual</button>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

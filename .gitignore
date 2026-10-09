@@ -31,3 +31,7 @@ graphify-out/.graphify_*.json
 # repositório por ora — dado de trabalho, não código.
 ref_finalistico/
 rodar_local.bat
+
+# Saída de teste dos geradores de exemplo (xlsx/dump). Pacote de ATI nunca vai versionado —
+# o lugar deles é ~/Documents/dumps/<ATI>/, fora do repo (ver documentacao.md seção 9).
+_teste_*/

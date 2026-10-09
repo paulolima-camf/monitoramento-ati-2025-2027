@@ -7,7 +7,9 @@ faixa de quantidade em R3. Os testes cobrem o que mais importa: a nota sair cert
 matriz da Irla, a trava de região/grupo, e o controle de acesso da evidência (a ATI baixa a dela; a
 outra ATI recebe 404; a CAMF baixa).
 """
+import io
 import tempfile
+import zipfile
 from decimal import Decimal
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -21,7 +23,7 @@ from camf.models import (categoria_espaco_participativo, criterio_qualidade_meta
                          meta_padrao_monitoramento, meta_padrao_monitoramento_criterio,
                          meta_prazo, meta_regra_quantidade, registro_entrega,
                          registro_entrega_atividade, registro_entrega_espaco,
-                         registro_entrega_evidencia)
+                         registro_entrega_evidencia, registro_entrega_historico)
 
 from .base import CenarioPortal
 
@@ -297,6 +299,132 @@ class AcessoEvidencia(MonitoramentoBase):
             'arquivo': SimpleUploadedFile('malicioso.exe', b'x', 'application/octet-stream')})
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, 'não aceita')
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_evidencia_varios_arquivos_de_uma_vez(self):
+        """08/10/2026 — seleção múltipla: dois arquivos soltos na mesma submissão viram duas
+        evidências, com o mesmo tipo/critério."""
+        reg = registro_entrega.objects.create(
+            id_externo='zmulti', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'acao': 'evidencia', 'tipo': 'produto_principal',
+            'arquivo': [SimpleUploadedFile('a.pdf', b'1', 'application/pdf'),
+                        SimpleUploadedFile('b.jpg', b'2', 'image/jpeg')]})
+        self.assertEqual(registro_entrega_evidencia.objects.filter(registro_entrega=reg).count(), 2)
+
+    def _zip(self, arquivos):
+        """`arquivos`: {nome_interno: conteudo_bytes}. Devolve um SimpleUploadedFile .zip pronto."""
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, 'w') as zf:
+            for nome, conteudo in arquivos.items():
+                zf.writestr(nome, conteudo)
+        return SimpleUploadedFile('lote.zip', buffer.getvalue(), 'application/zip')
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_evidencia_zip_expande_em_varias_evidencias(self):
+        """08/10/2026 — um .zip solto num slot vira uma evidência por arquivo de dentro, herdando
+        o tipo/critério do slot (decisão do Paulo)."""
+        reg = registro_entrega.objects.create(
+            id_externo='zzip1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        zip_up = self._zip({'a.pdf': b'conteudo a', 'sub/b.jpg': b'conteudo b'})
+        r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'acao': 'evidencia', 'tipo': 'criterio', 'criterio': self.criterio.id, 'arquivo': zip_up})
+        evidencias = registro_entrega_evidencia.objects.filter(registro_entrega=reg)
+        self.assertEqual(evidencias.count(), 2)
+        self.assertTrue(all(e.criterio_qualidade_meta_id == self.criterio.id for e in evidencias))
+        # o nome em disco é um hash (registro_entrega_evidencia_path) — confere pela extensão, que
+        # é o que sobrevive do nome original de cada arquivo dentro do zip.
+        self.assertEqual(sorted(e.arquivo.name.rsplit('.', 1)[-1] for e in evidencias), ['jpg', 'pdf'])
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_evidencia_zip_extensao_invalida_dentro_rejeita_tudo(self):
+        """Tudo ou nada: um .exe escondido dentro do zip barra o lote inteiro — nenhum arquivo do
+        zip é gravado, nem o válido."""
+        reg = registro_entrega.objects.create(
+            id_externo='zzip2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        zip_up = self._zip({'ok.pdf': b'ok', 'malicioso.exe': b'x'})
+        r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'acao': 'evidencia', 'tipo': 'produto_principal', 'arquivo': zip_up})
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'não aceita')
+        self.assertEqual(registro_entrega_evidencia.objects.filter(registro_entrega=reg).count(), 0)
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_evidencia_zip_slip_rejeitado(self):
+        """Caminho tentando escapar do zip (`../`) é rejeitado — não dá pra confiar no nome interno
+        do arquivo pra decidir onde ele seria gravado."""
+        reg = registro_entrega.objects.create(
+            id_externo='zzip3', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        zip_up = self._zip({'../../etc/passwd': b'x'})
+        r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'acao': 'evidencia', 'tipo': 'produto_principal', 'arquivo': zip_up})
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'suspeito')
+        self.assertEqual(registro_entrega_evidencia.objects.filter(registro_entrega=reg).count(), 0)
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_evidencia_zip_vazio_rejeitado(self):
+        reg = registro_entrega.objects.create(
+            id_externo='zzip4', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, 'w'):
+            pass
+        zip_up = SimpleUploadedFile('vazio.zip', buffer.getvalue(), 'application/zip')
+        r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'acao': 'evidencia', 'tipo': 'produto_principal', 'arquivo': zip_up})
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'vazio')
+
+
+class EnvioRelatorio(MonitoramentoBase):
+    """"Enviar" (08/10/2026) — a trava que o campo `enviado_em` já previa, mas que nenhuma tela
+    acionava até aqui (achado registrado em demandas.md, Módulo de Revisão). Ver também
+    `portal/tests/test_revisao.py`, que cobre o lado da CAMF."""
+
+    def test_enviar_trava_edicao(self):
+        reg = registro_entrega.objects.create(
+            id_externo='env1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09',
+            situacao_execucao='nao_iniciada', situacao_prazo='dentro')  # nada obrigatório nesta combinação
+        c = self.entrar(self.user_nacab)
+        r = c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {'acao': 'enviar'}, follow=True)
+        self.assertEqual(r.status_code, 200)
+        reg.refresh_from_db()
+        self.assertIsNotNone(reg.enviado_em)
+        self.assertFalse(r.context['pode_editar'])
+        # depois de travado, nem "salvar rascunho" nem "anexar evidência" fazem efeito
+        c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {'situacao_execucao': 'em_andamento'})
+        reg.refresh_from_db()
+        self.assertEqual(reg.situacao_execucao, 'nao_iniciada')
+        hist = registro_entrega_historico.objects.get(registro_entrega=reg, tipo_evento='enviado')
+        self.assertEqual(hist.usuario, self.user_nacab)
+
+    def test_enviar_recusado_com_campo_obrigatorio_faltando(self):
+        reg = registro_entrega.objects.create(
+            id_externo='env2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09',
+            situacao_execucao='nao_iniciada', situacao_prazo='atencao')  # exige justificativa
+        r = self.entrar(self.user_nacab).post(
+            reverse('portal:relatorio_editar', args=[reg.pk]), {'acao': 'enviar'}, follow=True)
+        self.assertContains(r, 'Não dá para enviar')
+        reg.refresh_from_db()
+        self.assertIsNone(reg.enviado_em)
+        self.assertFalse(registro_entrega_historico.objects.filter(registro_entrega=reg).exists())
+
+    def test_criar_relatorio_grava_historico(self):
+        r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_novo'), {
+            'regiao': self.r3.id, 'meta_padrao_monitoramento': self.meta_pad.id,
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'nao_iniciada',
+            'situacao_prazo': 'dentro'})
+        reg = registro_entrega.objects.get(meta_padrao_monitoramento=self.meta_pad,
+                                           periodo_avaliatorio='2026-09')
+        hist = registro_entrega_historico.objects.get(registro_entrega=reg, tipo_evento='criado')
+        self.assertEqual(hist.usuario, self.user_nacab)
 
 
 class MetasSemData(MonitoramentoBase):

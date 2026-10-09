@@ -31,12 +31,13 @@ import datetime
 import io
 import re
 from dataclasses import dataclass, field
+from zoneinfo import ZoneInfo
 
 from django.db import transaction
 
 from ati_camf.blocos import faixa as faixa_do_bloco, proximo_id_livre
 from ati_camf.management.commands.seed_espaco_participativo_catalogo import NORMALIZA_CATEGORIA
-from ati_camf.models import categoria_espaco_participativo
+from ati_camf.models import categoria_espaco_participativo, instituicao_regiao, plano, regiao as m_regiao
 from ati_orc.models import atividade as m_atividade
 from ati_acomp.models import (
     espaco_participativo, espaco_participativo_atividade,
@@ -66,33 +67,41 @@ ORIGENS_DEMANDA_SUGERIDAS = [
     'Demanda das Instituições de Justiça', 'Demanda da CAMF',
 ]
 
-# Cabeçalho canônico do CSV/planilha. São os mesmos nomes que o comando da CAMF já lê da planilha
-# consolidada do João — de propósito: assim o MESMO arquivo serve para o upload da ATI e para o
-# comando da CAMF. `codigo_atividade` é o código do plano (MA04, PI.1.1...), não o id do banco.
+# Cabeçalho canônico do CSV/planilha. Reestruturado em 08/10/2026 a partir do "Novo Modelo Planilha
+# Espaços Participativos" do João — decisão do Paulo: a planilha nova é a referência correta.
+# Mudança central: `plano_bruto`/`atividade_bruta`/`atividades_secundarias` NÃO são mais validados
+# na hora do envio — chegam como texto livre e só são vinculados depois, na tela de Revisão da
+# CAMF (automático por heurística, em `vincular_automaticamente()`, ou manual). `regiao` passou a
+# ser a ÚNICA forma de saber de qual ATI é o espaço — antes vinha indiretamente da atividade.
 COLUNAS = [
-    'codigo_atividade', 'categoria_atividade', 'modalidade_atividade', 'inicio', 'fim',
-    'municipio', 'n_participantes', 'total_profissionais', 'pautas', 'encaminhamentos',
-    'demandas', 'origem_demanda', 'comunidade', 'equipe_executora', 'id_participantes',
+    'regiao', 'plano_bruto', 'atividade_bruta', 'categoria_atividade', 'modalidade_atividade',
+    'municipio', 'origem_demanda', 'inicio', 'fim', 'n_participantes', 'total_profissionais',
+    'pautas', 'encaminhamento_demandas', 'comunidade', 'equipe_executora', 'id_participantes',
+    'atividades_secundarias', 'observacao',
 ]
 
-# Uma linha de exemplo, para o download de modelo (feedback do Paulo, 28/09). Os valores são
-# ilustrativos — o `codigo_atividade` e as comunidades precisam existir de verdade no banco da ATI.
+# Uma linha de exemplo, para o download de modelo (feedback do Paulo, 28/09). `atividade_bruta` no
+# formato "código - descrição", igual à planilha real do João — é esse texto que
+# `vincular_automaticamente()` tenta casar depois.
 EXEMPLO_LINHA = {
-    'codigo_atividade': 'MA04',
+    'regiao': 'R3',
+    'plano_bruto': 'Anexo I.1',
+    'atividade_bruta': 'MA04 - Assessoria às comissões',
     'categoria_atividade': 'Comissão',
     'modalidade_atividade': 'Presencial',
+    'municipio': 'Paraopeba',
+    'origem_demanda': 'Demanda de Atingidos',
     'inicio': '2026-05-04 09:00',
     'fim': '2026-05-04 12:00',
-    'municipio': 'Paraopeba',
     'n_participantes': '18',
     'total_profissionais': '3',
     'pautas': 'Apresentação do plano de trabalho e escuta das demandas da comunidade',
-    'encaminhamentos': 'Agendar visita técnica à comunidade em junho',
-    'demandas': 'Reparação de acesso à água',
-    'origem_demanda': 'Demanda de Atingidos',
+    'encaminhamento_demandas': 'Agendar visita técnica à comunidade em junho. Demanda de acesso à água.',
     'comunidade': 'Shopping da Minhoca: 12;Lagoinha e Adjacências: 6',
     'equipe_executora': 'Facilitador: 2;Relatoria: 1',
-    'id_participantes': '15378;15359;14184',
+    'id_participantes': '15378,15359,14184',
+    'atividades_secundarias': '',
+    'observacao': '',
 }
 
 
@@ -123,7 +132,11 @@ def pares(bruto):
 
 
 def _ids(bruto):
-    return [_norm(x) for x in str(bruto or '').split(';') if _norm(x)]
+    """Separador ';' (padrão histórico — Comunidades e Equipe continuam só com ';') ou ',' (o
+    "Novo Modelo Planilha Espaços Participativos" do João pede vírgula para ID Participantes,
+    08/10/2026 — decisão do Paulo: a planilha nova é a referência correta). Aceita os dois pra não
+    quebrar quem ainda manda no formato antigo."""
+    return [_norm(x) for x in re.split(r'[;,]', str(bruto or '')) if _norm(x)]
 
 
 _FORMATOS_DT = (
@@ -134,7 +147,13 @@ _FORMATOS_DT = (
 
 def parse_dt(valor):
     """Aceita o que o Excel/CSV entrega (string) ou um datetime/date já pronto. Só-data vira 00:00.
-    Devolve `None` quando não reconhece — quem chama transforma em erro de linha."""
+    Devolve `None` quando não reconhece — quem chama transforma em erro de linha.
+
+    Desde 08/10/2026: também aceita ISO 8601 COM FUSO (`2026-05-04T09:00:00-03:00` ou terminando em
+    `Z`) — é o formato que o "Novo Modelo Planilha Espaços Participativos" pede ("formato
+    timezone"). `USE_TZ=False` no projeto (horário local ingênuo em todo o resto do sistema), então
+    um valor com fuso é convertido para `America/Sao_Paulo` e devolvido SEM tzinfo — manter
+    tz-aware aqui quebraria a consistência com o resto do banco."""
     if valor is None or valor == '':
         return None
     if isinstance(valor, datetime.datetime):
@@ -147,7 +166,14 @@ def parse_dt(valor):
             return datetime.datetime.strptime(texto, fmt)
         except ValueError:
             continue
-    return None
+    texto_iso = texto[:-1] + '+00:00' if texto.endswith('Z') else texto
+    try:
+        dt = datetime.datetime.fromisoformat(texto_iso)
+    except ValueError:
+        return None
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(ZoneInfo('America/Sao_Paulo')).replace(tzinfo=None)
+    return dt
 
 
 def _inteiro(valor, padrao=0):
@@ -173,8 +199,11 @@ def indice_atividades(inst):
 
 @dataclass
 class RegistroEspaco:
-    """Uma linha lógica já validada e pronta para gravar — o pai e o material das filhas."""
-    atividade: object
+    """Uma linha lógica já validada e pronta para gravar — o pai e o material das filhas.
+
+    `atividade` fica `None` na grande maioria dos envios agora (08/10/2026) — só é preenchida se
+    algum dia um chamador já trouxer o vínculo pronto (ex.: um comando administrativo). O normal é
+    nascer pendente e ser resolvida depois, na Revisão."""
     categoria: object
     modalidade: str
     regiao: object
@@ -183,35 +212,39 @@ class RegistroEspaco:
     num_participantes: int
     num_profissionais_ati: int
     pauta: str
+    atividade: object = None
     municipio: str = None
-    encaminhamentos: str = None
-    demandas: str = None
+    encaminhamento_demandas: str = None
     origem_demanda: str = None
     observacao: str = None
+    plano_bruto: str = None
+    atividade_bruta: str = None
+    atividades_secundarias_bruto: str = None
     comunidades: list = field(default_factory=list)      # [(nome, qtd)]
     profissionais: list = field(default_factory=list)    # [(funcao, qtd)]
     participantes: list = field(default_factory=list)    # [id_externo]
-    atividades_secundarias: list = field(default_factory=list)  # [atividade]
 
 
-def preparar(dados, inst, indice, ambiguos):
+def preparar(dados, inst):
     """Valida UMA linha lógica (dict com as chaves de COLUNAS). Devolve (RegistroEspaco, []) quando
     tudo casa, ou (None, [erros]) com mensagens legíveis — nunca levanta por dado da ATI.
 
-    `indice`/`ambiguos` vêm de `indice_atividades(inst)`; passados de fora para não reconsultar o
-    banco a cada linha de um lote."""
+    Desde 08/10/2026 (decisão do Paulo — "Novo Modelo Planilha Espaços Participativos" é a
+    referência correta): `plano_bruto`/`atividade_bruta`/`atividades_secundarias` NÃO são validados
+    nem vinculados aqui — chegam como texto livre e ficam pendentes até a Revisão da CAMF rodar
+    `vincular_automaticamente()` ou alguém vincular à mão. A única coisa que precisa bater com o
+    catálogo pra saber de quem é o espaço é a REGIÃO — por isso ela é obrigatória e checada contra
+    a instituição de quem está enviando."""
     erros = []
 
-    cod = _norm(dados.get('codigo_atividade'))
-    atv = indice.get(cod)
-    if not cod:
-        erros.append('Falta o código da atividade (codigo_atividade).')
-    elif cod in ambiguos:
-        erros.append(f'O código de atividade "{cod}" existe em mais de um plano da sua instituição '
-                     f'— não dá para saber a qual atividade o espaço pertence.')
-    elif atv is None:
-        erros.append(f'Código de atividade "{cod}" não corresponde a nenhuma atividade da sua '
-                     f'instituição.')
+    reg_cod = _norm(dados.get('regiao'))
+    reg = m_regiao.objects.filter(codigo__iexact=reg_cod).first() if reg_cod else None
+    if not reg_cod:
+        erros.append('Falta a região (regiao).')
+    elif reg is None:
+        erros.append(f'Região "{reg_cod}" não existe no catálogo.')
+    elif not instituicao_regiao.objects.filter(instituicao=inst, regiao=reg, dt_fim__isnull=True).exists():
+        erros.append(f'A região "{reg_cod}" não é vigente para a sua instituição.')
 
     cat_nome = normalizar_categoria(dados.get('categoria_atividade'))
     cat = categoria_espaco_participativo.objects.filter(nome=cat_nome).first() if cat_nome else None
@@ -252,34 +285,33 @@ def preparar(dados, inst, indice, ambiguos):
     profissionais = [(funcao[:100], qtd or 0) for funcao, qtd in pares(dados.get('equipe_executora'))]
     participantes = list(dict.fromkeys(i[:50] for i in _ids(dados.get('id_participantes'))))
 
-    secundarias, faltando_sec = [], []
-    for cod_sec in _ids(dados.get('atividades_secundarias')):
-        alvo = indice.get(_norm(cod_sec))
-        if alvo is None or (atv is not None and alvo.id == atv.id):
-            if alvo is None:
-                faltando_sec.append(cod_sec)
-            continue
-        secundarias.append(alvo)
-    if faltando_sec:
-        erros.append('Atividade(s) secundária(s) sem correspondência: ' + ', '.join(faltando_sec) + '.')
-
     if erros:
         return None, erros
 
-    regiao = atv.regiao or (atv.plano.regiao if atv.plano_id else None)
+    # "Novo Modelo Planilha Espaços Participativos" (08/10/2026) não tem coluna de total agregado
+    # — só "Equipe (por função)". Sem `total_profissionais` na linha o total é a SOMA do detalhe
+    # por função, em vez de 0. Quem ainda manda a coluna antiga continua funcionando igual (ela
+    # prevalece sobre a soma).
+    total_informado = dados.get('total_profissionais')
+    if total_informado not in (None, ''):
+        num_profissionais_ati = _inteiro(total_informado)
+    else:
+        num_profissionais_ati = sum(qtd for _funcao, qtd in profissionais)
+
     registro = RegistroEspaco(
-        atividade=atv, categoria=cat, modalidade=modalidade, regiao=regiao,
+        categoria=cat, modalidade=modalidade, regiao=reg,
         dt_inicio=dt_inicio, dt_fim=dt_fim,
         num_participantes=_inteiro(dados.get('n_participantes')),
-        num_profissionais_ati=_inteiro(dados.get('total_profissionais')),
+        num_profissionais_ati=num_profissionais_ati,
         pauta=pauta,
         municipio=(_norm(dados.get('municipio'))[:200] or None),
-        encaminhamentos=(_norm(dados.get('encaminhamentos')) or None),
-        demandas=(_norm(dados.get('demandas')) or None),
+        encaminhamento_demandas=(_norm(dados.get('encaminhamento_demandas')) or None),
         origem_demanda=(_norm(dados.get('origem_demanda')) or None),
         observacao=(_norm(dados.get('observacao')) or None),
-        comunidades=comunidades, profissionais=profissionais,
-        participantes=participantes, atividades_secundarias=secundarias,
+        plano_bruto=(_norm(dados.get('plano_bruto'))[:255] or None),
+        atividade_bruta=(_norm(dados.get('atividade_bruta'))[:500] or None),
+        atividades_secundarias_bruto=(_norm(dados.get('atividades_secundarias')) or None),
+        comunidades=comunidades, profissionais=profissionais, participantes=participantes,
     )
     return registro, []
 
@@ -292,8 +324,10 @@ def _criar_um(inst, r):
         modalidade=r.modalidade, regiao=r.regiao,
         dt_inicio=r.dt_inicio, dt_fim=r.dt_fim, municipio=r.municipio,
         num_participantes=r.num_participantes, num_profissionais_ati=r.num_profissionais_ati,
-        pauta=r.pauta, encaminhamentos=r.encaminhamentos, demandas=r.demandas,
+        pauta=r.pauta, encaminhamento_demandas=r.encaminhamento_demandas,
         origem_demanda=r.origem_demanda, observacao=r.observacao,
+        plano_bruto=r.plano_bruto, atividade_bruta=r.atividade_bruta,
+        atividades_secundarias_bruto=r.atividades_secundarias_bruto,
     )
     # Id no bloco da ATI (regra de 25/09). Sem bloco (Entidade Gestora), segue no auto-increment.
     limites = faixa_do_bloco(inst)
@@ -312,9 +346,110 @@ def _criar_um(inst, r):
     for id_ext in r.participantes:
         p, _ = participante.objects.get_or_create(instituicao=inst, id_externo=id_ext)
         espaco_participativo_participante.objects.get_or_create(espaco_participativo=esp, participante=p)
-    for alvo in r.atividades_secundarias:
-        espaco_participativo_atividade.objects.get_or_create(espaco_participativo=esp, atividade=alvo)
     return esp
+
+
+# --------------------------------------------------------------------------- vínculo (Revisão)
+
+def _tipo_plano_do_texto(texto):
+    """Heurística pra adivinhar o TIPO do plano a partir do texto livre que a ATI mandou em
+    `plano_bruto` (ex.: "R5 Participação informada", "Anexo I.1"). Mesmo espírito de
+    `camf/catalogo_atividades.py:_tipo_plano`, adaptado pra texto solto em vez de código de meta.
+    Devolve `None` quando não reconhece nenhuma palavra-chave — aí quem chama decide o que fazer."""
+    t = _norm(texto).lower()
+    if 'particip' in t:
+        return 'participacao_informada'
+    if 'anexo' in t:
+        return 'anexo_i1'
+    return None
+
+
+def _extrair_codigo(texto_bruto):
+    """`"03 - Acompanhamento de reuniões..."` -> `"03"`. Sem ` - `, usa o texto inteiro (pode já
+    ser só o código)."""
+    if not texto_bruto:
+        return None
+    return _norm(texto_bruto.split(' - ', 1)[0])
+
+
+def _resolver_plano(esp):
+    """Plano candidato pra este espaço: instituição vem da REGIÃO (vigente), e o universo de
+    planos já é pequeno (1 ou 2 por região) — por isso às vezes nem precisa adivinhar o tipo pelo
+    texto, basta ter um candidato só."""
+    vinc = (instituicao_regiao.objects.filter(regiao=esp.regiao, dt_fim__isnull=True)
+            .select_related('instituicao').first())
+    if vinc is None:
+        return None, None
+    candidatos = list(plano.objects.filter(instituicao=vinc.instituicao, regiao=esp.regiao))
+    if len(candidatos) == 1:
+        return vinc.instituicao, candidatos[0]
+    tipo = _tipo_plano_do_texto(esp.plano_bruto) if esp.plano_bruto else None
+    if tipo:
+        por_tipo = [p for p in candidatos if p.tipo_plano == tipo]
+        if len(por_tipo) == 1:
+            return vinc.instituicao, por_tipo[0]
+    return vinc.instituicao, None
+
+
+def vincular_automaticamente(esp):
+    """Tenta resolver a atividade principal e as secundárias a partir do texto bruto que a ATI
+    mandou. SÓ roda quando alguém da CAMF clica em "Vincular automaticamente" na tela de Revisão
+    (decisão do Paulo, 08/10/2026) — nunca sozinho no upload. Não levanta exceção por dado ruim:
+    o que não resolve fica como estava (pendente), pra completar à mão depois.
+
+    Devolve um dict com o resultado, pra view mostrar mensagem: `atividade_vinculada` (bool),
+    `secundarias_resolvidas`/`secundarias_total` (int) e `mensagens` (list[str])."""
+    msgs = []
+    _inst, plano_resolvido = _resolver_plano(esp)
+
+    atividade_vinculada = esp.atividade_id is not None
+    if not atividade_vinculada:
+        if plano_resolvido is None:
+            msgs.append(f'Não consegui identificar o plano de trabalho a partir de '
+                       f'"{esp.plano_bruto or "(em branco)"}" — vincule manualmente.')
+        elif not esp.atividade_bruta:
+            msgs.append('Não há texto de atividade principal para tentar vincular.')
+        else:
+            codigo = _extrair_codigo(esp.atividade_bruta)
+            alvo = m_atividade.objects.filter(plano=plano_resolvido, codigo__iexact=codigo).first()
+            if alvo is None:
+                msgs.append(f'Código "{codigo}" não encontrado nas atividades do plano '
+                           f'"{plano_resolvido.nome}".')
+            else:
+                esp.atividade = alvo
+                esp.plano_bruto = None
+                esp.atividade_bruta = None
+                atividade_vinculada = True
+
+    secundarias_total = secundarias_resolvidas = 0
+    if esp.atividades_secundarias_bruto:
+        plano_secundarias = plano_resolvido or (esp.atividade.plano if esp.atividade_id else None)
+        itens = [i for i in re.split(r'[;,]', esp.atividades_secundarias_bruto) if _norm(i)]
+        secundarias_total = len(itens)
+        restantes = []
+        for item in itens:
+            codigo = _extrair_codigo(item)
+            alvo = (m_atividade.objects.filter(plano=plano_secundarias, codigo__iexact=codigo).first()
+                    if plano_secundarias is not None else None)
+            if alvo is not None and (esp.atividade_id is None or alvo.id != esp.atividade_id):
+                espaco_participativo_atividade.objects.get_or_create(espaco_participativo=esp, atividade=alvo)
+                secundarias_resolvidas += 1
+            else:
+                restantes.append(item)
+        esp.atividades_secundarias_bruto = '; '.join(restantes) if restantes else None
+        if restantes:
+            msgs.append(f'{len(restantes)} de {secundarias_total} atividade(s) secundária(s) sem '
+                       f'correspondência: {", ".join(restantes[:5])}.')
+
+    esp.save()
+    if atividade_vinculada and not msgs:
+        msgs.append('Vinculado automaticamente com sucesso.')
+    return {
+        'atividade_vinculada': atividade_vinculada,
+        'secundarias_resolvidas': secundarias_resolvidas,
+        'secundarias_total': secundarias_total,
+        'mensagens': msgs,
+    }
 
 
 @transaction.atomic
