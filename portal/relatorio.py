@@ -469,9 +469,30 @@ def relatorio_novo_view(request):
                    meta_prazo.objects.filter(meta_padrao_monitoramento=meta, rotulo__isnull=False)
                    .order_by('n_entrega')]
         if rotulos or meta.nota_redundancia or meta.periodicidade_sem_data == 'ultimo_mes_trimestre':
+            # Sugestão de processo decisório (14/10/2026, meta 17/14 — "forte correlação" com a
+            # meta 7, mas conteúdo independente, diferente da meta 12 que espelha tudo): se já
+            # existe um registro da meta referenciada (mesma região) com um dos processos desta
+            # lista escolhido, pré-seleciona o mesmo número aqui — só sugestão, a ATI pode trocar.
+            sugestao = None
+            if meta.sugere_processo_de_id and reg_do_grupo:
+                ns = [r['n'] for r in rotulos]
+                origem = (registro_entrega.objects
+                         .filter(meta_padrao_monitoramento=meta.sugere_processo_de,
+                                 regiao=reg_do_grupo, n_entrega__in=ns)
+                         .order_by('-dt_atualizacao').values_list('n_entrega', flat=True).first())
+                sugestao = origem
+            # Descrição curta e dinâmica por processo (14/10/2026): substitui o texto oficial
+            # completo quando já se sabe qual processo é — ver _DESCRICAO_DINAMICA_LEAD_IN.
+            descricoes_dinamicas = {}
+            for r in rotulos:
+                texto = _descricao_dinamica(meta, grupo, r['rotulo'])
+                if texto:
+                    descricoes_dinamicas[r['n']] = texto
             metas_extra_info[meta.id] = {
                 'rotulos': rotulos, 'nota_redundancia': meta.nota_redundancia or '',
-                'periodicidade': meta.periodicidade_sem_data}
+                'periodicidade': meta.periodicidade_sem_data, 'sugestao': sugestao,
+                'avisos_espelho': _avisos_espelho(meta),
+                'descricoes_dinamicas': descricoes_dinamicas}
 
     metas_padrao = meta_padrao_monitoramento.objects.filter(
         grupo_plano_trabalho__in=[r.grupo_plano_trabalho for r in regioes])
@@ -537,6 +558,15 @@ def relatorio_editar_view(request, pk):
                 registro.periodo_avaliatorio = (request.POST.get('periodo_avaliatorio')
                                                 or registro.periodo_avaliatorio)[:30]
                 registro.preenchido_por = request.user
+                # Qual processo decisório (meta 7/17/14, achado do João 14/10/2026): diferente de
+                # meta/região/mês, isso continua editável depois de criado — a ATI pode ter
+                # escolhido errado e precisa poder corrigir.
+                rotulos_meta = list(meta_prazo.objects.filter(
+                    meta_padrao_monitoramento=registro.meta_padrao_monitoramento, rotulo__isnull=False))
+                if rotulos_meta:
+                    n_escolhido = request.POST.get('entrega_rotulo')
+                    if n_escolhido and any(str(p.n_entrega) == n_escolhido for p in rotulos_meta):
+                        registro.n_entrega = int(n_escolhido)
                 # Corrigir um "Concluída" marcado por engano (pedido do João, 07/10/2026): ao
                 # sair de Concluída pra qualquer outra situação, apaga o que só fazia sentido
                 # como Concluída — evidências, data de entrega, quantidade. O aviso/confirmação
@@ -599,14 +629,24 @@ def relatorio_editar_view(request, pk):
 
     # Painel "Informações da Entrega" (Fase 1b) — conteúdo pras metas sem data: qual processo
     # decisório foi escolhido (meta 7), nota de redundância (12/17), aviso de periodicidade (16).
+    # O processo decisório (diferente de meta/região/mês) continua editável aqui, não é
+    # `valor-fixo` — achado do João, 14/10/2026.
     meta_atual = registro.meta_padrao_monitoramento
     entrega_info = {}
-    if registro.n_entrega:
-        rotulo = meta_prazo.objects.filter(
-            meta_padrao_monitoramento=meta_atual, n_entrega=registro.n_entrega,
-            rotulo__isnull=False).values_list('rotulo', flat=True).first()
-        if rotulo:
-            entrega_info['rotulo'] = rotulo
+    rotulos_opcoes = [{'n': p.n_entrega, 'rotulo': p.rotulo} for p in
+                      meta_prazo.objects.filter(meta_padrao_monitoramento=meta_atual, rotulo__isnull=False)
+                      .order_by('n_entrega')]
+    if rotulos_opcoes:
+        entrega_info['rotulos_opcoes'] = rotulos_opcoes
+        entrega_info['n_atual'] = registro.n_entrega
+        entrega_info['avisos_espelho'] = _avisos_espelho(meta_atual)
+        entrega_info['descricoes_dinamicas'] = {
+            op['n']: _descricao_dinamica(meta_atual, meta_atual.grupo_plano_trabalho, op['rotulo'])
+            for op in rotulos_opcoes}
+        entrega_info['descricoes_dinamicas'] = {
+            n: t for n, t in entrega_info['descricoes_dinamicas'].items() if t}
+    descricao_meta_exibida = entrega_info.get('descricoes_dinamicas', {}).get(
+        registro.n_entrega, meta_atual.descricao)
     if meta_atual.nota_redundancia:
         entrega_info['nota_redundancia'] = meta_atual.nota_redundancia
     if meta_atual.periodicidade_sem_data == 'ultimo_mes_trimestre':
@@ -645,6 +685,7 @@ def relatorio_editar_view(request, pk):
         'dt_prevista_iso': registro.dt_prevista.isoformat() if registro.dt_prevista else None,
         'trimestre_fim_prazo': trimestre_fim_prazo,
         'entrega_info': entrega_info,
+        'descricao_meta_exibida': descricao_meta_exibida,
         'indica_quantitativa': registro.meta_padrao_monitoramento.indica_quantitativa,
     }))
 
@@ -712,6 +753,51 @@ def _campos_faltando(registro):
             if info.criterio_qualidade_id not in atendidos:
                 faltando.append(f'Critério de qualidade: {info.criterio_qualidade.nome}')
     return faltando
+
+
+# Lead-in pra descrição curta e dinâmica (14/10/2026, pedido do João): quando a meta tem entregas
+# rotuladas por processo decisório, a "Descrição da meta" deixa de mostrar o texto oficial
+# completo (com os 5 processos listados) e passa a mostrar só o processo escolhido — chave por
+# (grupo, código), igual a `_OBSERVACAO_META_ESPECIAL`.
+_DESCRICAO_DINAMICA_LEAD_IN = {
+    ('padrao', '7'): 'Envolvimento das pessoas atingidas, incluída fase preparatória e devolutiva, no processo decisório {rotulo}.',
+    ('r1r2', '7'): 'Envolvimento das pessoas atingidas, incluída fase preparatória e devolutiva, no processo decisório {rotulo}.',
+    ('padrao', '12'): 'Envolvimento das pessoas atingidas para contribuições ao plano participativo, no processo decisório {rotulo}.',
+    ('r1r2', '12'): 'Envolvimento das pessoas atingidas para contribuições ao plano participativo, no processo decisório {rotulo}.',
+    ('padrao', '17'): 'Entrega/divulgação de material impresso e digital para auxiliar as pessoas atingidas na decisão sobre projetos, referente ao processo decisório {rotulo}.',
+    ('r1r2', '14'): 'Entrega/divulgação de material impresso e digital para auxiliar as pessoas atingidas na decisão sobre projetos, referente ao processo decisório {rotulo}.',
+}
+
+
+def _descricao_dinamica(meta, grupo, rotulo):
+    """Versão curta da descrição, focada só no processo decisório escolhido — substitui o texto
+    oficial completo (que lista os 5 processos) quando já se sabe qual é o processo desta
+    entrega. Sem lead-in cadastrado (a maioria das metas), devolve None — mantém a descrição
+    oficial como está."""
+    modelo = _DESCRICAO_DINAMICA_LEAD_IN.get((grupo, meta.codigo))
+    return modelo.format(rotulo=rotulo) if modelo and rotulo else None
+
+
+def _avisos_espelho(meta):
+    """{n_entrega: aviso} — quando essa entrega é escolhida, o que acontece com outra meta
+    correlacionada: "espelha" (ver `espelha_meta`) copia TUDO automaticamente (ex. meta 7 entrega
+    4 → meta 12); "sugere" (ver `sugere_processo_de`) só pré-seleciona o MESMO processo quando
+    essa outra meta for aberta, o conteúdo dela continua independente (ex. meta 7 entrega 1-3 →
+    meta 17/14). Mostrado no painel "Informações da Entrega", achado do João 14/10/2026."""
+    avisos = {}
+    for espelho in meta.espelhada_por.all():
+        avisos[espelho.espelha_n_entrega] = (
+            f'Ao escolher este processo, o registro da meta {espelho.codigo} é gerado '
+            f'automaticamente (mesmos dados) — não precisa preencher de novo.')
+    for sugerida in meta.sugerida_por.all():
+        ns = meta_prazo.objects.filter(
+            meta_padrao_monitoramento=sugerida, rotulo__isnull=False).values_list('n_entrega', flat=True)
+        for n in ns:
+            avisos[n] = (
+                f'Esse processo também deixa o seletor da meta {sugerida.codigo} pré-selecionado '
+                f'quando você abrir ela (só o seletor — o conteúdo da {sugerida.codigo} continua '
+                f'independente).')
+    return avisos
 
 
 _CAMPOS_ESPELHO = [

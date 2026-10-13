@@ -738,3 +738,122 @@ class MetaMensal(MonitoramentoBase):
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
         self.assertContains(r, 'Mensal')
         self.assertNotContains(r, 'Disponível a partir de')
+
+
+class SugestaoProcessoDecisorio(MonitoramentoBase):
+    """Meta 17/14 (14/10/2026) — "forte correlação" com os 3 primeiros processos da meta 7: ganha
+    o mesmo seletor, e vem com o mesmo processo pré-selecionado quando a meta 7 (mesma região) já
+    tem um registro com um desses processos escolhido — só o seletor, não o conteúdo (diferente
+    da meta 12, que espelha tudo)."""
+
+    def setUp(self):
+        self.meta17 = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='17t', descricao='Material de apoio (teste)',
+            produto_principal='x', peso=1, sugere_processo_de=self.meta_pad)
+        for n, rotulo in [(1, '(1) Processo A'), (2, '(2) Processo B'), (3, '(3) Processo C')]:
+            meta_prazo.objects.create(meta_padrao_monitoramento=self.meta17, n_entrega=n, rotulo=rotulo)
+
+    def _extra_info(self, meta_id):
+        r = self.entrar(self.user_nacab).get(
+            reverse('portal:relatorio_novo'), {'regiao': self.r3.id, 'mes': '2026-10', 'meta': meta_id})
+        import json
+        html = r.content.decode()
+        idx = html.index('id="metas-extra-info"')
+        start = html.index('>', idx) + 1
+        end = html.index('</script>', start)
+        return json.loads(html[start:end]).get(str(meta_id))
+
+    def test_sem_registro_de_origem_nao_sugere_nada(self):
+        info = self._extra_info(self.meta17.id)
+        self.assertIsNone(info['sugestao'])
+
+    def test_sugere_o_mesmo_processo_ja_escolhido_na_meta_de_origem(self):
+        registro_entrega.objects.create(
+            id_externo='sug1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', n_entrega=2)
+        info = self._extra_info(self.meta17.id)
+        self.assertEqual(info['sugestao'], 2)
+
+    def test_registro_de_outra_regiao_nao_sugere(self):
+        registro_entrega.objects.create(
+            id_externo='sug2', origem='GUAICUY-R4', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r4, periodo_avaliatorio='2026-09', n_entrega=3)
+        info = self._extra_info(self.meta17.id)
+        self.assertIsNone(info['sugestao'])
+
+
+class ProcessoDecisorioEditavel(MonitoramentoBase):
+    """14/10/2026, achado do João: diferente de meta/região/mês, o processo decisório (meta 7)
+    continua editável depois do registro criado — antes aparecia como texto fixo (`valor-fixo`),
+    sem jeito de corrigir uma escolha errada."""
+
+    def setUp(self):
+        for n, rotulo in [(1, '(1) Processo A'), (2, '(2) Processo B'), (3, '(3) Processo C'),
+                          (4, '(4) Processo D')]:
+            meta_prazo.objects.create(meta_padrao_monitoramento=self.meta_pad, n_entrega=n, rotulo=rotulo)
+
+    def test_tela_de_edicao_mostra_select_nao_texto_fixo(self):
+        reg = registro_entrega.objects.create(
+            id_externo='pd1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', n_entrega=4)
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, '<select name="entrega_rotulo"', html=False)
+        self.assertNotContains(r, 'Processo decisório: (4) Processo D')
+
+    def test_salvar_com_outro_processo_atualiza_n_entrega(self):
+        reg = registro_entrega.objects.create(
+            id_externo='pd2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', n_entrega=4,
+            situacao_execucao='em_andamento', situacao_prazo='dentro')
+        self.entrar(self.user_nacab).post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'em_andamento',
+            'situacao_prazo': 'dentro', 'entrega_rotulo': '2'})
+        reg.refresh_from_db()
+        self.assertEqual(reg.n_entrega, 2)
+
+
+class AvisoSimetricoEDescricaoDinamica(MonitoramentoBase):
+    """14/10/2026, achado do João: (a) escolher processo 1-3 na meta 7 avisa que o seletor da meta
+    correlacionada (17/14) vem pré-selecionado; (b) a "Descrição da meta" fica curta e dinâmica,
+    focada só no processo escolhido, em vez do texto oficial completo com os 5 processos."""
+
+    def setUp(self):
+        for n, rotulo in [(1, '(1) Priorização de danos (Inauguração dos Conselhos)'),
+                          (2, '(2) 1ª Onda/Crédito e Microcrédito'),
+                          (4, '(4) Monitoramento/Plano Participativo')]:
+            meta_prazo.objects.create(meta_padrao_monitoramento=self.meta_pad, n_entrega=n, rotulo=rotulo)
+        self.meta17 = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='17t', descricao='Material de apoio (teste)',
+            produto_principal='x', peso=1, sugere_processo_de=self.meta_pad)
+        meta_prazo.objects.create(meta_padrao_monitoramento=self.meta17, n_entrega=1, rotulo='(1) x')
+        meta_prazo.objects.create(meta_padrao_monitoramento=self.meta17, n_entrega=2, rotulo='(2) y')
+
+    def _extra_info(self):
+        import json
+        r = self.entrar(self.user_nacab).get(
+            reverse('portal:relatorio_novo'), {'regiao': self.r3.id, 'mes': '2026-10', 'meta': self.meta_pad.id})
+        html = r.content.decode()
+        idx = html.index('id="metas-extra-info"')
+        start = html.index('>', idx) + 1
+        end = html.index('</script>', start)
+        return json.loads(html[start:end])[str(self.meta_pad.id)]
+
+    def test_processo_1a3_avisa_sobre_a_meta_correlacionada(self):
+        info = self._extra_info()
+        self.assertIn('17t', info['avisos_espelho']['1'])
+        self.assertIn('17t', info['avisos_espelho']['2'])
+        self.assertNotIn('4', info['avisos_espelho'])  # a 17t só rotula 1 e 2, não o 4
+
+    def test_processo_4_continua_avisando_sobre_meta_12_espelho(self):
+        self.meta12 = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='12t2', descricao='Espelho (teste)',
+            produto_principal='x', peso=1, espelha_meta=self.meta_pad, espelha_n_entrega=4)
+        info = self._extra_info()
+        self.assertIn('12t2', info['avisos_espelho']['4'])
+
+    def test_descricao_curta_e_dinamica_por_processo(self):
+        info = self._extra_info()
+        self.assertEqual(
+            info['descricoes_dinamicas']['2'],
+            'Envolvimento das pessoas atingidas, incluída fase preparatória e devolutiva, no '
+            'processo decisório (2) 1ª Onda/Crédito e Microcrédito.')
