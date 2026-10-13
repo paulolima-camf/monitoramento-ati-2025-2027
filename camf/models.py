@@ -362,6 +362,7 @@ TIPO_VALOR_QUANTIDADE_CHOICES = [
 PERIODICIDADE_SEM_DATA_CHOICES = [
     ('livre', 'Livre — qualquer mês'),
     ('ultimo_mes_trimestre', 'Só no último mês do trimestre'),
+    ('mensal', 'Mensal — todo mês, indefinidamente'),
 ]
 
 class meta_padrao_monitoramento(models.Model):
@@ -381,6 +382,9 @@ class meta_padrao_monitoramento(models.Model):
     criterios_qualidade = models.ManyToManyField(criterio_qualidade_meta, through='meta_padrao_monitoramento_criterio', verbose_name='Critérios de qualidade')
     periodicidade_sem_data = models.CharField(max_length=20, default='livre', db_default='livre', choices=PERIODICIDADE_SEM_DATA_CHOICES, verbose_name='Periodicidade (metas sem data fixa)', db_comment='Só relevante para metas totalmente sem data (catalogo_datas.metas_sem_data). "livre" = a ATI registra em qualquer mês (padrão); "ultimo_mes_trimestre" = só liberada pra registro no último mês de cada trimestre (ex.: meta 16).')
     nota_redundancia = models.TextField(blank=True, null=True, verbose_name='Nota de redundância/relação com outra meta', db_comment='Texto fixo mostrado no painel "Informações da Entrega" quando esta meta se relaciona com outra (ex.: mesma evidência, material de apoio de outra). Em branco na maioria das metas.')
+    espelha_meta = models.ForeignKey('self', models.PROTECT, blank=True, null=True, related_name='espelhada_por', verbose_name='Espelha a meta', db_comment='Quando preenchido, esta meta NÃO é preenchida pela ATI — o registro_entrega é sincronizado automaticamente a partir do registro da meta referenciada (mesma região/mês), entrega `espelha_n_entrega`. Ex.: meta 12 espelha a entrega 4 da meta 7 (mesma evidência).')
+    espelha_n_entrega = models.IntegerField(blank=True, null=True, verbose_name='Entrega espelhada', db_comment='O n_entrega de `espelha_meta` cujo conteúdo é copiado. Só tem sentido junto de `espelha_meta`.')
+    janela_mes_exato = models.BooleanField(default=False, db_default=False, verbose_name='Janela só no mês exato da entrega', db_comment='Decisão da Irla, 14/10/2026: metas de Prestação de Contas e a PI-2 não devem aparecer antes — nem no início do trimestre (regra padrão), nem no ajuste de ciclo longo (GAP_CICLO_LONGO). Quando True, a janela da entrega é só o próprio mês dela, ignorando as duas regras de antecipação.')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):

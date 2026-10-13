@@ -11,6 +11,7 @@ anexadas na tela de edição, quando o registro já tem id — é lá que faz se
 critério e ver a prévia de nota.
 """
 import os
+import re
 import uuid
 
 from django.contrib import messages
@@ -37,6 +38,36 @@ from .views import escopo_do_usuario, instituicoes_do_usuario
 # Campos de texto do relatório (nome do input = nome do campo no model).
 CAMPOS_TEXTO = ['justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos',
                 'acomp_camf_descricao']
+
+
+_RE_NUM_CODIGO = re.compile(r'(\D*)(\d+)')
+
+
+def _chave_codigo(codigo):
+    """Ordena '1','2'...'10'...'18' numericamente, não como texto (achado do João, 13/10/2026:
+    "10" vinha antes de "2"). Também serve pra 'PI-1'...'PI-6' (prefixo + número)."""
+    m = _RE_NUM_CODIGO.match(codigo or '')
+    return (m.group(1), int(m.group(2))) if m else (codigo or '', 0)
+
+
+# Texto real do Dicionário de Metas (colunas "Datas", confirmado com o João em 13/10/2026) pras
+# metas sem data com tratamento próprio — nenhuma delas é "sob demanda" de verdade (isso é só a
+# 8/11, padrão, e a 8, r1r2): são prazos relativos a um evento (o "ciclo do espaço decisório"), só
+# não calculáveis hoje porque o sistema não registra a data desse evento ainda. Chave por
+# (grupo, código) — códigos iguais podem significar coisas diferentes entre os grupos (ver
+# camf/models.py, docstring de meta_padrao_monitoramento).
+_OBSERVACAO_META_ESPECIAL = {
+    ('padrao', '7'): '10 dias após o ciclo do espaço decisório',
+    # 16/13 (r1r2): confirmado com a Irla em 14/10/2026 — fica no último mês do trimestre de
+    # referência (já era assim, sem mudança; a 0016 tinha mudado a 17/14 por engano — revertido).
+    ('padrao', '16'): '1 dia após a EG (só no último mês do trimestre)',
+    ('padrao', '17'): '10 dias antes da EG',
+    ('r1r2', '7'): '10 dias após o ciclo do espaço decisório',
+    ('r1r2', '13'): '1 dia após a EG (só no último mês do trimestre)',
+    ('r1r2', '14'): '10 dias antes do ciclo do espaço decisório',
+    ('padrao', 'PI-3'): 'Mensal',
+    ('r1r2', 'PI-3'): 'Mensal',
+}
 
 
 def _inst_unica(insts):
@@ -99,36 +130,174 @@ def relatorio_lista_view(request):
     def eh_pi(meta):
         return meta.codigo.upper().startswith('PI')
 
+    def estado_de(registro):
+        """Indicador de "preenchida" (Fase 2, 08/10, ajustado 13/10): reflete completude do
+        rascunho E o veredito da CAMF (`status`, módulo de revisão do Paulo —
+        `portal/revisao.py`), não só se existe registro. `status='incompleto'` é o retorno da
+        CAMF (reabre a edição, ver `revisao.revisao_detalhe_view`) — nome igual ao do rascunho sem
+        campo, mas estados diferentes, por isso o rótulo na tela diferencia ("Devolvido pela CAMF"
+        vs "Rascunho"). **Registro existe mas a ATI ainda não escolheu nada** (`situacao_execucao`/
+        `situacao_prazo` em "—escolha—", achado do João 13/10): conta como "vazio" igual a não ter
+        registro — "Incompleto" fica reservado pra quando já tem alguma escolha feita mas falta
+        outro campo exigido por ela (`_campos_faltando` continua servindo o aviso do formulário
+        normalmente; aqui é só o rótulo do panorama que trata esse caso específico como vazio)."""
+        if registro is None:
+            return 'vazio'
+        if registro.status == 'incompleto':
+            return 'devolvido'
+        if not registro.situacao_execucao or not registro.situacao_prazo:
+            return 'vazio'
+        if registro.enviado_em is None:
+            return 'rascunho_completo' if not _campos_faltando(registro) else 'rascunho_incompleto'
+        if registro.status == 'validado':
+            return 'validado'
+        if registro.status == 'rejeitado':
+            return 'rejeitado'
+        return 'enviado_pendente'
+
     ORDEM = ['Anexo I.1', 'Participação Informada']
     planos = {k: [] for k in ORDEM}        # metas do mês, por plano
     sem_planos = {k: [] for k in ORDEM}    # metas sem data fixa, por plano
     total = feitas = 0
     for reg in regioes_mostrar:
-        for meta, prazos in sorted(cat.metas_do_mes(ano, mes, reg).items(), key=lambda kv: kv[0].codigo):
+        # Preview (13/10/2026, pedido do João, permanente): mostra TODA meta do catálogo, mesmo
+        # fora da janela — só não fica clicável, com "Disponível a partir de <mês>" no lugar da
+        # entrega. Só as ATIVAS entram na conta de "X de Y preenchidas" do cabeçalho.
+        info_por_meta = cat.metas_do_mes_com_preview(ano, mes, reg)
+        for meta, info in sorted(info_por_meta.items(), key=lambda kv: _chave_codigo(kv[0].codigo)):
             registro = feitos.get((reg.id, meta.id))
+            estado = estado_de(registro)
+            if info['ativo']:
+                linha = {'meta': meta, 'regiao': reg, 'entregas': info['prazos'],
+                         'registro': registro, 'preenchida': registro is not None,
+                         'estado': estado, 'pode_enviar': estado == 'rascunho_completo',
+                         'disponivel': True}
+                total += 1
+                feitas += 1 if registro else 0
+            else:
+                ano_p, mes_p = info['a_partir']
+                linha = {'meta': meta, 'regiao': reg, 'entregas': [],
+                         'observacao': f'Disponível a partir de {cat.mes_display(ano_p, mes_p)}',
+                         'registro': registro, 'preenchida': registro is not None,
+                         'estado': estado, 'pode_enviar': False, 'disponivel': False}
+            planos['Participação Informada' if eh_pi(meta) else 'Anexo I.1'].append(linha)
+
+        # Metas sem data com tratamento próprio (meta 7 — rótulo; 16 — periodicidade; 17 — nota de
+        # redundância): entram na tabela normal do mês, não no destaque "Sob Demanda" (13/10/2026).
+        # Fora da janela (só a meta 16 bloqueia algum mês hoje), continua aparecendo, só não
+        # clicável — mesmo tratamento de preview das metas datadas acima.
+        for meta in sorted(cat.metas_especiais_sem_data(reg), key=lambda m: _chave_codigo(m.codigo)):
+            registro = feitos.get((reg.id, meta.id))
+            estado = estado_de(registro)
+            liberada = cat.metas_sem_data_liberada_no_mes(meta, ano, mes, reg.grupo_plano_trabalho)
+            if liberada:
+                padrao_fallback = 'Mensal' if meta.periodicidade_sem_data == 'mensal' else 'Sob demanda'
+                observacao = _OBSERVACAO_META_ESPECIAL.get(
+                    (reg.grupo_plano_trabalho, meta.codigo), padrao_fallback)
+            else:
+                ano_p, mes_p = cat.proxima_liberacao_sem_data(meta, ano, mes, reg.grupo_plano_trabalho)
+                observacao = f'Disponível a partir de {cat.mes_display(ano_p, mes_p)}'
             planos['Participação Informada' if eh_pi(meta) else 'Anexo I.1'].append(
-                {'meta': meta, 'regiao': reg, 'entregas': prazos,
-                 'registro': registro, 'preenchida': registro is not None})
+                {'meta': meta, 'regiao': reg, 'entregas': [], 'observacao': observacao,
+                 'registro': registro, 'preenchida': registro is not None, 'estado': estado,
+                 'pode_enviar': liberada and estado == 'rascunho_completo', 'disponivel': liberada})
+            if liberada:
+                total += 1
+                feitas += 1 if registro else 0
+
+        # Metas "espelho" (meta 12 → entrega 4 da meta 7): só aparecem quando a meta de origem já
+        # tem registro neste mês/região — sincronizadas automaticamente, a ATI não as preenche.
+        for meta_espelho in meta_padrao_monitoramento.objects.filter(
+                grupo_plano_trabalho=reg.grupo_plano_trabalho, espelha_meta__isnull=False):
+            fonte = registro_entrega.objects.filter(
+                meta_padrao_monitoramento=meta_espelho.espelha_meta, regiao=reg,
+                n_entrega=meta_espelho.espelha_n_entrega, periodo_avaliatorio=mes_sel).first()
+            if fonte is None:
+                continue
+            registro = _sincronizar_espelho(meta_espelho, fonte)
+            estado = estado_de(registro)
+            planos['Participação Informada' if eh_pi(meta_espelho) else 'Anexo I.1'].append(
+                {'meta': meta_espelho, 'regiao': reg, 'entregas': [],
+                 'observacao': f'Mesmos dados da meta {meta_espelho.espelha_meta.codigo} '
+                               f'(entrega {meta_espelho.espelha_n_entrega})',
+                 'registro': registro, 'preenchida': True, 'estado': estado,
+                 'pode_enviar': estado == 'rascunho_completo', 'disponivel': True})
             total += 1
-            feitas += 1 if registro else 0
-        for meta in cat.metas_sem_data(reg):
+            feitas += 1
+
+        # Lista "Sob Demanda": metas sem data genuinamente sob demanda (11) ou mistas (8 — entrega
+        # datada já cumprida + uma sem data) — exclui as de tratamento próprio e as espelho acima.
+        for meta in sorted(cat.metas_sob_demanda(reg), key=lambda m: _chave_codigo(m.codigo)):
             registro = feitos.get((reg.id, meta.id))
             liberada = cat.metas_sem_data_liberada_no_mes(meta, ano, mes, reg.grupo_plano_trabalho)
+            estado = estado_de(registro)
             sem_planos['Participação Informada' if eh_pi(meta) else 'Anexo I.1'].append(
-                {'meta': meta, 'regiao': reg, 'liberada': liberada,
-                 'registro': registro, 'preenchida': registro is not None})
+                {'meta': meta, 'regiao': reg, 'liberada': liberada, 'registro': registro,
+                 'preenchida': registro is not None, 'estado': estado,
+                 'pode_enviar': estado == 'rascunho_completo'})
+
+    # As metas especiais sem data e as espelho (acima) entram na tabela DEPOIS do loop principal,
+    # cada uma já ordenada dentro do próprio loop — mas como são laços separados, ficavam em
+    # blocos soltos no fim da lista em vez de intercaladas por código (achado do João, 13/10).
+    # Reordena a lista final da tabela toda junto, por código numérico (e região, pra estabilidade
+    # quando há mais de uma — ex. Guaicuy R4+R5).
+    for nome in ORDEM:
+        planos[nome].sort(key=lambda l: (_chave_codigo(l['meta'].codigo), l['regiao'].codigo))
 
     # Um bloco por plano, cada um com sua tabela do mês E o dropdown "sem data" logo abaixo.
     blocos = [{'nome': nome, 'linhas': planos[nome], 'sem_data': sem_planos[nome]}
               for nome in ORDEM if planos[nome] or sem_planos[nome]]
+
+    # KPIs provisórios (Fase 2, 08/10) — nota média do mês e do trimestre correspondente. Descartado
+    # por ora: indicador de prazo (decisão do João).
+    notas_mes = [r.nota_item for r in feitos.values()
+                 if r.situacao_execucao == 'concluida' and r.nota_item is not None]
+    nota_media_mes = round(sum(notas_mes) / len(notas_mes), 2) if notas_mes else None
+
+    trimestre_label = cat._rotulo_do_periodo(_date(ano, mes, 1), grupo)
+    tri_inicio, tri_fim = cat.intervalo_do_periodo(trimestre_label, grupo)
+    meses_trimestre, ano_t, mes_t = [], tri_inicio.year, tri_inicio.month
+    while (ano_t, mes_t) <= (tri_fim.year, tri_fim.month):
+        meses_trimestre.append(cat.mes_valor(ano_t, mes_t))
+        ano_t, mes_t = (ano_t + 1, 1) if mes_t == 12 else (ano_t, mes_t + 1)
+    notas_tri = list(_registros_da_conta(insts).filter(
+        regiao__in=regioes_mostrar, periodo_avaliatorio__in=meses_trimestre,
+        situacao_execucao='concluida', nota_item__isnull=False).values_list('nota_item', flat=True))
+    nota_media_trimestre = round(sum(notas_tri) / len(notas_tri), 2) if notas_tri else None
 
     return render(request, 'portal/relatorio_lista.html', _contexto(request, insts, {
         'meses': meses, 'mes_valor': mes_sel, 'mes_display': cat.mes_display(ano, mes),
         'regioes': regioes, 'regiao_sel': regiao_sel,
         'blocos': blocos,
         'total': total, 'feitas': feitas,
+        'trimestre_label': trimestre_label,
+        'nota_media_mes': nota_media_mes, 'nota_media_trimestre': nota_media_trimestre,
         'pode_registrar': _inst_unica(insts) is not None,
     }))
+
+
+@login_required(login_url='portal:login')
+def relatorio_enviar_view(request, pk):
+    """Ação "Enviar" — PRIORIDADE do João, 08/10: mora no panorama (lista), não no formulário
+    individual. Reaproveita a trava e a trilha de auditoria que o Paulo já implementou (achava
+    nota 2 no módulo de revisão): grava `enviado_em` + `preenchido_por` e um evento 'enviado' em
+    `registro_entrega_historico`, só quando não falta nenhum campo bloqueante."""
+    insts = instituicoes_do_usuario(request.user)
+    registro = get_object_or_404(_registros_da_conta(insts), pk=pk)
+    if request.method == 'POST' and registro.enviado_em is None:
+        faltando = _campos_faltando(registro)
+        if faltando:
+            messages.warning(request, 'Não dá para enviar — ainda falta: '
+                             + ', '.join(faltando) + '.')
+        else:
+            with transaction.atomic():
+                registro.enviado_em = timezone.now()
+                registro.preenchido_por = request.user
+                registro.save(update_fields=['enviado_em', 'preenchido_por'])
+                registro_entrega_historico.objects.create(
+                    registro_entrega=registro, tipo_evento='enviado', usuario=request.user)
+            messages.success(request, 'Relatório enviado — a edição fica travada até a CAMF revisar.')
+    return redirect(f"{reverse('portal:relatorio')}?mes={registro.periodo_avaliatorio}")
 
 
 def _metas_por_grupo():
@@ -274,10 +443,16 @@ def relatorio_novo_view(request):
                 {'n': pr.n_entrega, 'data': pr.data_prevista.isoformat() if pr.data_prevista else None})
         catalogo_mes[m['valor']] = por_meta
 
-    # Metas 100% sem data (Fase 1b): liberadas em qualquer mês, exceto periodicidade especial
-    # ('ultimo_mes_trimestre', ex. meta 16) — aí só no mês que fecha o trimestre.
+    # Metas sem janela de data confiável (Fase 1b + ajustes de 13/10): tanto as "Sob Demanda"
+    # genuínas/mistas (8, 11 — `metas_sob_demanda`) quanto as "especiais" (7, 16, 17, PI-3 —
+    # `metas_especiais_sem_data`) precisam poder ser escolhidas aqui no formulário "novo", não só
+    # aparecer no panorama — senão o JS filtra a meta fora da lista no mês escolhido e os campos
+    # dependentes (ID Atividade, atividade principal, descrição da meta) ficam em branco.
+    # Liberadas em qualquer mês, exceto periodicidade especial ('ultimo_mes_trimestre', ex. meta
+    # 16) — aí só no mês que fecha o trimestre.
     reg_do_grupo = regioes.filter(grupo_plano_trabalho=grupo).first()
-    metas_sem_data = list(cat.metas_sem_data(reg_do_grupo)) if reg_do_grupo else []
+    metas_sem_data = (list(cat.metas_sob_demanda(reg_do_grupo))
+                      + list(cat.metas_especiais_sem_data(reg_do_grupo))) if reg_do_grupo else []
     sem_data_por_mes = {}
     for m in meses:
         ano_m, mes_m = cat.parse_mes(m['valor'])
@@ -285,13 +460,15 @@ def relatorio_novo_view(request):
             meta.id for meta in metas_sem_data
             if cat.metas_sem_data_liberada_no_mes(meta, ano_m, mes_m, grupo)]
     # Conteúdo do painel "Informações da Entrega" pras metas sem data: rótulo por processo
-    # decisório (meta 7), nota de redundância (12/17) e aviso de periodicidade (16).
+    # decisório (meta 7), nota de redundância (12/17) e aviso de periodicidade (16). Só entra
+    # aqui quem tem ALGUMA coisa pra mostrar de fato — 'mensal' (ex. PI-3, achado do João,
+    # 14/10/2026) não gera nenhum texto no JS, então deixava o painel aparecer vazio.
     metas_extra_info = {}
     for meta in metas_sem_data:
         rotulos = [{'n': p.n_entrega, 'rotulo': p.rotulo} for p in
                    meta_prazo.objects.filter(meta_padrao_monitoramento=meta, rotulo__isnull=False)
                    .order_by('n_entrega')]
-        if rotulos or meta.nota_redundancia or meta.periodicidade_sem_data != 'livre':
+        if rotulos or meta.nota_redundancia or meta.periodicidade_sem_data == 'ultimo_mes_trimestre':
             metas_extra_info[meta.id] = {
                 'rotulos': rotulos, 'nota_redundancia': meta.nota_redundancia or '',
                 'periodicidade': meta.periodicidade_sem_data}
@@ -333,8 +510,8 @@ def relatorio_editar_view(request, pk):
     inst = _inst_unica(insts)
     registro = get_object_or_404(_registros_da_conta(insts), pk=pk)
 
-    # Trava real (Fase 1): registro enviado vira read-only pela ATI. Nenhuma reabertura por
-    # complementação ainda (Fase 5) — essa condição entra quando a janela existir.
+    # Trava real (Fase 1): registro enviado vira read-only pela ATI. Reabre automaticamente quando
+    # a CAMF marca "Incompleto" no módulo de revisão (`portal/revisao.py` zera `enviado_em`).
     pode_editar = inst is not None and registro.enviado_em is None
 
     erros = []
@@ -351,22 +528,6 @@ def relatorio_editar_view(request, pk):
             registro_entrega_evidencia.objects.filter(
                 registro_entrega=registro, id=request.POST.get('evidencia_id')).delete()
             messages.success(request, 'Evidência removida.')
-            return redirect('portal:relatorio_editar', pk=pk)
-        elif acao == 'enviar':
-            # Liga a trava que o campo já previa (`enviado_em`, commit do João 01ab6ee) mas que
-            # nenhuma tela de fato acionava até 08/10/2026 — ver demandas.md, achado do módulo de
-            # revisão. Bloqueia envio incompleto pela mesma régua do aviso de rascunho.
-            faltando = _campos_faltando(registro)
-            if faltando:
-                messages.error(request, 'Não dá para enviar — ainda falta: ' + ', '.join(faltando) + '.')
-                return redirect('portal:relatorio_editar', pk=pk)
-            with transaction.atomic():
-                registro.enviado_em = timezone.now()
-                registro.preenchido_por = request.user
-                registro.save()
-                registro_entrega_historico.objects.create(
-                    registro_entrega=registro, tipo_evento='enviado', usuario=request.user)
-            messages.success(request, 'Relatório enviado — a edição fica travada até a CAMF revisar.')
             return redirect('portal:relatorio_editar', pk=pk)
         else:
             situacao_antiga = registro.situacao_execucao
@@ -521,6 +682,8 @@ def _campos_faltando(registro):
     vira aviso ao clicar "Salvar rascunho" (não bloqueia o salvar; rascunho pode ficar incompleto,
     a ATI volta depois). Consulta o banco direto, pra servir tanto o 'novo' quanto o 'editar' sem
     precisar que quem chama já tenha os critérios/evidências em mãos."""
+    if not registro.situacao_execucao or not registro.situacao_prazo:
+        return ['Situação de execução/prazo']
     visiveis = regras.campos_visiveis(registro.situacao_execucao, registro.situacao_prazo)
     faltando = []
     for bloco, rotulo in _ROTULO_TEXTO.items():
@@ -549,6 +712,48 @@ def _campos_faltando(registro):
             if info.criterio_qualidade_id not in atendidos:
                 faltando.append(f'Critério de qualidade: {info.criterio_qualidade.nome}')
     return faltando
+
+
+_CAMPOS_ESPELHO = [
+    'situacao_execucao', 'situacao_prazo', 'dt_entrega', 'qtd_metas_aplicadas',
+    'justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos',
+    'necessita_acomp_camf', 'acomp_camf_descricao', 'nota_prazo', 'nota_qualidade',
+    'nota_quantidade', 'nota_item', 'nota_item_sem_pesquisa', 'preenchido_por', 'enviado_em',
+]
+
+
+def _sincronizar_espelho(meta_espelho, fonte):
+    """Cria/atualiza o `registro_entrega` de uma meta "espelho" (hoje só a meta 12, que espelha a
+    entrega 4 da meta 7 — `meta_padrao_monitoramento.espelha_meta`/`espelha_n_entrega`, decisão do
+    João em 13/10/2026) a partir do registro de origem — mesma região/mês, mesmos dados e
+    evidências. A ATI nunca preenche a meta espelho diretamente; isso é chamado sempre que o
+    panorama é montado, então fica em dia sem precisar instrumentar todo ponto de salvamento da
+    meta de origem. `status`/`comentario` da revisão da CAMF NÃO são copiados — a meta espelho
+    tem seu próprio ciclo de revisão, independente do da meta de origem."""
+    destino, criado = registro_entrega.objects.get_or_create(
+        meta_padrao_monitoramento=meta_espelho, regiao=fonte.regiao,
+        periodo_avaliatorio=fonte.periodo_avaliatorio,
+        defaults={'id_externo': uuid.uuid4().hex, 'origem': fonte.origem})
+    mudou = criado
+    for campo in _CAMPOS_ESPELHO:
+        if getattr(destino, campo) != getattr(fonte, campo):
+            setattr(destino, campo, getattr(fonte, campo))
+            mudou = True
+    if mudou:
+        destino.save()
+    evidencias_fonte = list(registro_entrega_evidencia.objects.filter(registro_entrega=fonte))
+    assinatura_fonte = {(e.tipo, e.criterio_qualidade_meta_id, e.arquivo.name) for e in evidencias_fonte}
+    assinatura_destino = {(e.tipo, e.criterio_qualidade_meta_id, e.arquivo.name)
+                          for e in registro_entrega_evidencia.objects.filter(registro_entrega=destino)}
+    if assinatura_fonte != assinatura_destino:
+        registro_entrega_evidencia.objects.filter(registro_entrega=destino).delete()
+        for e in evidencias_fonte:
+            nova = registro_entrega_evidencia(
+                registro_entrega=destino, tipo=e.tipo,
+                criterio_qualidade_meta_id=e.criterio_qualidade_meta_id, descricao=e.descricao)
+            nova.arquivo.name = e.arquivo.name   # reaproveita o arquivo já salvo, sem duplicar
+            nova.save()
+    return destino
 
 
 def _sincronizar_vinculos(registro, inst, dados):

@@ -407,11 +407,7 @@
   <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}">Voltar ao panorama</a>
   {% if pode_editar %}
   <button type="submit" form="form-relatorio" class="btn btn-primary">Salvar rascunho</button>
-  <form method="post" style="display:inline" onsubmit="return confirm('Enviar este relatório para a CAMF? Depois de enviado, a edição fica travada até a revisão.')">
-    {% csrf_token %}
-    <input type="hidden" name="acao" value="enviar">
-    <button type="submit" class="btn btn-secondary">Enviar relatório</button>
-  </form>
+  <span class="field-hint">O envio para a CAMF é feito no panorama, pela linha deste relatório.</span>
   {% endif %}
 </div>
 

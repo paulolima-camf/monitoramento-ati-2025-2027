@@ -22,6 +22,7 @@ urlpatterns = [
     path('relatorio/', relatorio.relatorio_lista_view, name='relatorio'),
     path('relatorio/novo/', relatorio.relatorio_novo_view, name='relatorio_novo'),
     path('relatorio/<int:pk>/', relatorio.relatorio_editar_view, name='relatorio_editar'),
+    path('relatorio/<int:pk>/enviar/', relatorio.relatorio_enviar_view, name='relatorio_enviar'),
 
     # Um grupo, uma URL, um template. As duas listagens são a mesma mecânica, mas assuntos
     # diferentes para a ATI — o que se PLANEJA (`ati_orc`) e o que se EXECUTA (`ati_acomp`).
