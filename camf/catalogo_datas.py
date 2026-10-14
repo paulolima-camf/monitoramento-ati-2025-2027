@@ -105,12 +105,33 @@ def _idx_data(d):
     return d.year * 12 + (d.month - 1)
 
 
-def prazos_do_mes(ano, mes, grupo):
-    """Os `meta_prazo` cuja JANELA inclui o mês (ano, mes), para o grupo. Aplica a regra de janela
-    (início do trimestre da entrega, sem sobrepor a entrega anterior da mesma meta)."""
-    alvo = _idx(ano, mes)
+GAP_CICLO_LONGO = 3   # meses — a partir daqui a janela abre logo após a entrega anterior, sem
+                      # esperar o início do trimestre (achado do João, 13/10/2026: metas com ciclo
+                      # mais espaçado que um trimestre — ex. semestral — ficavam com um "buraco" de
+                      # meses sem aparecer em lugar nenhum entre uma entrega e a próxima).
+
+
+def _janelas_todas_entregas(grupo):
+    """[(meta_prazo, início_idx, fim_idx), ...] — a janela de TODAS as entregas datadas do grupo,
+    sem filtrar por mês. Aplica a regra de janela (início do trimestre da entrega, sem sobrepor a
+    entrega anterior da mesma meta) — EXCETO quando o intervalo até a entrega anterior for maior
+    que `GAP_CICLO_LONGO` meses: nesse caso a janela abre logo no mês seguinte à entrega anterior,
+    fechando o "buraco" sem nada pendente no meio. Cadência trimestral normal (a maioria do
+    catálogo) não muda nada — só os ciclos longos (ex. metas 4, 6, 9, PI-6) ganham janela maior.
+    Ver `ref_finalistico/regra_janela_prazo_mes_*`. Base de `prazos_do_mes` (filtra por mês) e de
+    `metas_do_mes_com_preview` (mostra também o que ainda não abriu).
+
+    Metas com `periodicidade_sem_data` diferente de 'livre' (ex. PI-3, 'mensal') ficam de fora
+    daqui mesmo tendo entregas datadas no catálogo — a periodicidade manda nelas, não a data
+    específica (achado do João, 13/10/2026: a PI-3 tinha datas só até set/2026, cadastradas mês a
+    mês no sistema legado, e sem entrega futura ela "desaparecia" a partir de outubro).
+
+    `janela_mes_exato=True` (decisão da Irla, 14/10/2026 — Prestação de Contas e PI-2): ignora as
+    duas regras de antecipação acima (início do trimestre E o ajuste de ciclo longo) — a janela
+    da entrega é só o próprio mês dela, nunca antes."""
     prazos = list(meta_prazo.objects
                   .filter(meta_padrao_monitoramento__grupo_plano_trabalho=grupo,
+                          meta_padrao_monitoramento__periodicidade_sem_data='livre',
                           data_prevista__isnull=False)
                   .select_related('meta_padrao_monitoramento')
                   .order_by('meta_padrao_monitoramento_id', 'data_prevista'))
@@ -121,12 +142,54 @@ def prazos_do_mes(ano, mes, grupo):
         if p.meta_padrao_monitoramento_id != meta_atual:
             meta_atual, prev_idx = p.meta_padrao_monitoramento_id, None
         entrega_idx = _idx_data(p.data_prevista)
-        tri_inicio = intervalo_do_periodo(_rotulo_do_periodo(p.data_prevista, grupo), grupo)[0]
-        tri_idx = _idx_data(tri_inicio)
-        inicio_janela = tri_idx if prev_idx is None else max(tri_idx, prev_idx + 1)
-        if inicio_janela <= alvo <= entrega_idx:
-            resultado.append(p)
+        if p.meta_padrao_monitoramento.janela_mes_exato:
+            inicio_janela = entrega_idx
+        else:
+            tri_inicio = intervalo_do_periodo(_rotulo_do_periodo(p.data_prevista, grupo), grupo)[0]
+            tri_idx = _idx_data(tri_inicio)
+            if prev_idx is None:
+                inicio_janela = tri_idx
+            elif tri_idx - (prev_idx + 1) >= GAP_CICLO_LONGO:
+                inicio_janela = prev_idx + 1
+            else:
+                inicio_janela = max(tri_idx, prev_idx + 1)
+        resultado.append((p, inicio_janela, entrega_idx))
         prev_idx = entrega_idx
+    return resultado
+
+
+def prazos_do_mes(ano, mes, grupo):
+    """Os `meta_prazo` cuja JANELA inclui o mês (ano, mes), para o grupo — ver regra em
+    `_janelas_todas_entregas`."""
+    alvo = _idx(ano, mes)
+    return [p for p, ini, fim in _janelas_todas_entregas(grupo) if ini <= alvo <= fim]
+
+
+def metas_do_mes_com_preview(ano, mes, regiao):
+    """Pra cada meta do catálogo com entrega datada (grupo da região), diz se ela está na janela
+    deste mês ("ativo", mesmo de `metas_do_mes`) ou, se não estiver, qual é a PRÓXIMA janela que
+    abre — pra o panorama mostrar a meta mesmo fora da janela, só sem poder clicar (achado do
+    João, 13/10/2026: "quero ver o filtro todo, não só o que já está liberado").
+    {meta_padrao -> {'ativo': True, 'prazos': [...]} | {'ativo': False, 'a_partir': (ano, mes)}}."""
+    alvo = _idx(ano, mes)
+    por_meta = {}
+    for p, ini, fim in _janelas_todas_entregas(regiao.grupo_plano_trabalho):
+        meta = p.meta_padrao_monitoramento
+        info = por_meta.setdefault(meta, {'ativo': False, 'prazos': [], 'proximo_idx': None})
+        if ini <= alvo <= fim:
+            info['ativo'] = True
+            info['prazos'].append(p)
+        elif ini > alvo and (info['proximo_idx'] is None or ini < info['proximo_idx']):
+            info['proximo_idx'] = ini
+    resultado = {}
+    for meta, info in por_meta.items():
+        if info['ativo']:
+            resultado[meta] = {'ativo': True, 'prazos': info['prazos']}
+        elif info['proximo_idx'] is not None:
+            ano_p, mes_p = divmod(info['proximo_idx'], 12)
+            resultado[meta] = {'ativo': False, 'a_partir': (ano_p, mes_p + 1)}
+        # Nem ativo nem com janela futura (todas as entregas já passaram) -> meta "encerrada",
+        # não entra no preview (não há o que mostrar nem esperar).
     return resultado
 
 
@@ -139,11 +202,10 @@ def metas_do_mes(ano, mes, regiao):
 
 
 def metas_sem_data(regiao):
-    """As metas TOTALMENTE sem data fixa (nenhuma entrega com data) — a lista 'sem data' à parte.
-
-    Metas "mistas" (ex.: PI-3, que é mensal mas tem a entrega 1 sem data; ou a meta 8, com uma
-    entrega 'sob demanda' além da datada) NÃO entram aqui: elas já aparecem no filtro mensal pelas
-    suas entregas com data. Só as metas de prazo 100% relativo (7, 11, 12, 16, 17...) ficam na lista."""
+    """As metas TOTALMENTE sem data fixa (nenhuma entrega com data) — mantida por compatibilidade
+    (usada hoje só por `metas_sem_data_liberada_no_mes`). Pra montar a lista "Sob Demanda" do
+    panorama, usar `metas_sob_demanda`/`metas_especiais_sem_data` abaixo, que também cobrem metas
+    "mistas" como a 8 (tem entrega datada já cumprida + uma sob demanda)."""
     grupo = regiao.grupo_plano_trabalho
     com_data = set(meta_prazo.objects
                    .filter(meta_padrao_monitoramento__grupo_plano_trabalho=grupo,
@@ -157,6 +219,52 @@ def metas_sem_data(regiao):
     return meta_padrao_monitoramento.objects.filter(id__in=ids).order_by('codigo')
 
 
+def _ids_com_entrega_sem_data(grupo):
+    return set(meta_prazo.objects
+               .filter(meta_padrao_monitoramento__grupo_plano_trabalho=grupo,
+                       data_prevista__isnull=True)
+               .values_list('meta_padrao_monitoramento_id', flat=True))
+
+
+def _ids_metas_especiais(grupo):
+    """Metas sem data que têm tratamento próprio (não são "sob demanda" genéricas): rótulo de
+    processo decisório (meta 7), ou periodicidade diferente de 'livre' (meta 16), ou nota de
+    redundância (meta 17) — essas vão pra tabela normal do mês, não pra lista "Sob Demanda"
+    (achado do João, 13/10/2026). A meta 12 TAMBÉM tem nota de redundância mas é excluída daqui de
+    propósito — ela não aparece por nenhum desses mecanismos genéricos, só pelo espelhamento da
+    entrega 4 da meta 7 (ver `relatorio.py`)."""
+    tem_rotulo = set(meta_prazo.objects
+                     .filter(meta_padrao_monitoramento__grupo_plano_trabalho=grupo,
+                             rotulo__isnull=False)
+                     .values_list('meta_padrao_monitoramento_id', flat=True))
+    outras = set(meta_padrao_monitoramento.objects
+                .filter(grupo_plano_trabalho=grupo)
+                .exclude(periodicidade_sem_data='livre', nota_redundancia__isnull=True)
+                .exclude(espelha_meta__isnull=False)
+                .values_list('id', flat=True))
+    return tem_rotulo | outras
+
+
+def metas_sob_demanda(regiao):
+    """Metas "Sob Demanda" de verdade (destaque do panorama, achado do João 13/10): têm ao menos
+    uma entrega sem data E não têm tratamento especial próprio (ver `_ids_metas_especiais`) nem
+    são espelho de outra meta (`espelha_meta`, ex. meta 12). Inclui metas mistas como a 8."""
+    grupo = regiao.grupo_plano_trabalho
+    ids = _ids_com_entrega_sem_data(grupo) - _ids_metas_especiais(grupo)
+    return (meta_padrao_monitoramento.objects.filter(id__in=ids, espelha_meta__isnull=True)
+            .order_by('codigo'))
+
+
+def metas_especiais_sem_data(regiao):
+    """Metas com tratamento próprio (meta 7 — rótulo; 16 — periodicidade 'ultimo_mes_trimestre';
+    17 — nota de redundância; PI-3 — periodicidade 'mensal') — aparecem na tabela normal do mês do
+    panorama, não no destaque "Sob Demanda". Não exige ter entrega sem data no catálogo (achado do
+    João 13/10/2026: a PI-3 do r1r2 é 100% datada, sem nenhuma entrega sem data — quem decide se
+    ela é "especial" é só a periodicidade, não a presença de uma entrega sem data)."""
+    grupo = regiao.grupo_plano_trabalho
+    return meta_padrao_monitoramento.objects.filter(id__in=_ids_metas_especiais(grupo)).order_by('codigo')
+
+
 def metas_sem_data_liberada_no_mes(meta, ano, mes, grupo):
     """A meta (100% sem data) pode ser registrada no mês (ano, mes)? `'livre'` (padrão) sempre pode;
     `'ultimo_mes_trimestre'` só pode quando (ano, mes) é o último mês do trimestre que o contém."""
@@ -165,6 +273,14 @@ def metas_sem_data_liberada_no_mes(meta, ano, mes, grupo):
     d = _data_de(ano, mes - 1, 1)
     fim = fim_do_trimestre(d, grupo)
     return (ano, mes) == (fim.year, fim.month)
+
+
+def proxima_liberacao_sem_data(meta, ano, mes, grupo):
+    """Quando `metas_sem_data_liberada_no_mes` for False, diz em que (ano, mes) a meta libera —
+    pra mostrar "disponível a partir de" no panorama (achado do João, 13/10/2026). Só tem sentido
+    pra periodicidade 'ultimo_mes_trimestre' (a única que bloqueia algum mês hoje)."""
+    fim = fim_do_trimestre(_data_de(ano, mes - 1, 1), grupo)
+    return (fim.year, fim.month)
 
 
 MESES_JANELA_PREENCHIMENTO = 3   # quantos meses (incluindo o corrente) ficam disponíveis pra escolha

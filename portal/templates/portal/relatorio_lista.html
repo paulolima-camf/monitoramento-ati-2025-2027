@@ -9,6 +9,9 @@
     <h2>Relatório mensal — <strong>{{ mes_display }}</strong></h2>
     <p>Só aparecem as metas relevantes a este mês (do catálogo de datas), separadas por plano de
       trabalho. <strong>{{ feitas }} de {{ total }}</strong> preenchidas.</p>
+    <p class="field-hint">Indicadores provisórios — podem mudar: {{ trimestre_label }} ·
+      nota média do mês: {% if nota_media_mes %}{{ nota_media_mes }}{% else %}—{% endif %} ·
+      nota média do trimestre: {% if nota_media_trimestre %}{{ nota_media_trimestre }}{% else %}—{% endif %}</p>
   </div>
 </div>
 
@@ -45,22 +48,31 @@
     {% if bloco.linhas %}
     <table class="data">
       <thead>
-        <tr><th>Meta</th><th>Descrição</th><th>Região</th><th>Entrega prevista</th><th>Preenchida?</th><th>Status</th><th></th></tr>
+        <tr><th>Meta</th><th>Descrição</th><th>Região</th><th>Entrega prevista</th><th>Envio</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
         {% for l in bloco.linhas %}
+        {% if l.registro %}
+        <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_editar' l.registro.pk %}" aria-label="Abrir meta {{ l.meta.codigo }} — {{ l.regiao.codigo }}">
+        {% elif pode_registrar and l.disponivel %}
+        <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ mes_valor }}&meta={{ l.meta.id }}" aria-label="Registrar meta {{ l.meta.codigo }} — {{ l.regiao.codigo }}">
+        {% else %}
         <tr>
+        {% endif %}
           <td>{{ l.meta.codigo }}</td>
           <td class="col-desc">{{ l.meta.descricao }}</td>
           <td>{{ l.regiao.codigo }}</td>
           <td>
-            {% for e in l.entregas %}nº{{ e.n_entrega }}{% if e.data_prevista %} · {{ e.data_prevista|date:"d/m/Y" }}{% endif %}{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}
+            {% for e in l.entregas %}nº{{ e.n_entrega }}{% if e.data_prevista %} · {{ e.data_prevista|date:"d/m/Y" }}{% endif %}{% if not forloop.last %}<br>{% endif %}{% empty %}{{ l.observacao|default:"—" }}{% endfor %}
           </td>
-          <td>{% if l.preenchida %}✓{% else %}—{% endif %}</td>
+          <td>{% include 'portal/_relatorio_estado_pill.html' with estado=l.estado l=l %}</td>
           <td>{% if l.registro %}{{ l.registro.get_situacao_execucao_display|default:"—" }}{% else %}—{% endif %}</td>
           <td class="acoes">
-            {% if l.registro %}<a class="btn btn-ghost btn-sm" href="{% url 'portal:relatorio_editar' l.registro.pk %}">Abrir</a>
-            {% elif pode_registrar %}<a class="btn btn-primary btn-sm" href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ mes_valor }}&meta={{ l.meta.id }}">Registrar</a>{% endif %}
+            {% if l.pode_enviar %}
+            <form method="post" action="{% url 'portal:relatorio_enviar' l.registro.pk %}" class="inline-form">
+              {% csrf_token %}<button type="submit" class="btn btn-primary btn-sm">Enviar</button>
+            </form>
+            {% endif %}
           </td>
         </tr>
         {% endfor %}
@@ -73,23 +85,30 @@
 
   {% if bloco.sem_data %}
   <details class="sem-data">
-    <summary><strong>Sem data fixa — {{ bloco.nome }}</strong> ({{ bloco.sem_data|length }})</summary>
-    <p class="field-hint">Metas de prazo relativo (ex.: "sob demanda", "10 dias após o ciclo") — a
-      ATI pode registrá-las em qualquer mês, exceto quando indicado "só no último mês do
-      trimestre".</p>
+    <summary><strong>Sob Demanda — {{ bloco.nome }}</strong> ({{ bloco.sem_data|length }})</summary>
+    <p class="field-hint">Metas de prazo relativo, sem ciclo fixo (ex.: "sob demanda", "10 dias
+      após o ciclo") — a ATI pode registrá-las em qualquer mês.</p>
     <div class="table-wrap">
       <table class="data">
-        <thead><tr><th>Meta</th><th>Descrição</th><th>Região</th><th>Preenchida?</th><th></th></tr></thead>
+        <thead><tr><th>Meta</th><th>Descrição</th><th>Região</th><th>Envio</th><th></th></tr></thead>
         <tbody>
           {% for l in bloco.sem_data %}
+          {% if l.registro %}
+          <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_editar' l.registro.pk %}" aria-label="Abrir meta {{ l.meta.codigo }} — {{ l.regiao.codigo }}">
+          {% elif l.liberada and pode_registrar %}
+          <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ mes_valor }}&meta={{ l.meta.id }}" aria-label="Registrar meta {{ l.meta.codigo }} — {{ l.regiao.codigo }}">
+          {% else %}
           <tr>
+          {% endif %}
             <td>{{ l.meta.codigo }}</td>
             <td class="col-desc">{{ l.meta.descricao }}</td>
             <td>{{ l.regiao.codigo }}</td>
-            <td>{% if l.preenchida %}✓{% else %}—{% endif %}</td>
+            <td>{% include 'portal/_relatorio_estado_pill.html' with estado=l.estado l=l %}</td>
             <td class="acoes">
-              {% if l.registro %}<a class="btn btn-ghost btn-sm" href="{% url 'portal:relatorio_editar' l.registro.pk %}">Abrir</a>
-              {% elif l.liberada and pode_registrar %}<a class="btn btn-ghost btn-sm" href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ mes_valor }}&meta={{ l.meta.id }}">Registrar</a>
+              {% if l.pode_enviar %}
+              <form method="post" action="{% url 'portal:relatorio_enviar' l.registro.pk %}" class="inline-form">
+                {% csrf_token %}<button type="submit" class="btn btn-primary btn-sm">Enviar</button>
+              </form>
               {% elif not l.liberada %}<span class="field-hint">Só no último mês do trimestre</span>{% endif %}
             </td>
           </tr>
@@ -103,4 +122,24 @@
   <div class="table-wrap"><p class="field-hint">Nenhuma meta para este mês.</p></div>
   {% endfor %}
 </div>
+<script>
+  // Linha clicável (pedido do João, 13/10) — é a ÚNICA forma de abrir/registrar agora que os
+  // botões "Abrir"/"Registrar" saíram (só ficou o "Enviar", quando aplicável). Por isso o <tr>
+  // ganha tabindex + role="link" no template, e aqui respondemos tanto a clique de mouse quanto
+  // a Enter/Espaço com foco na linha — sem isso, teclado/leitor de tela perderia o acesso.
+  // Clique dentro de um botão/form (o "Enviar") segue o próprio destino, não dispara a linha.
+  document.querySelectorAll('tr.linha-clicavel').forEach(function (tr) {
+    tr.addEventListener('click', function (ev) {
+      if (ev.target.closest('a, button, form')) { return; }
+      window.location = tr.dataset.href;
+    });
+    tr.addEventListener('keydown', function (ev) {
+      if (ev.target !== tr) { return; }   // Enter dentro do botão "Enviar" já é o botão, não a linha
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        window.location = tr.dataset.href;
+      }
+    });
+  });
+</script>
 {% endblock %}

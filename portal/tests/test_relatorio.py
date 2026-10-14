@@ -15,6 +15,7 @@ from decimal import Decimal
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from ati_orc.models import atividade
 from ati_acomp.models import espaco_participativo
@@ -382,9 +383,13 @@ class AcessoEvidencia(MonitoramentoBase):
 
 
 class EnvioRelatorio(MonitoramentoBase):
-    """"Enviar" (08/10/2026) — a trava que o campo `enviado_em` já previa, mas que nenhuma tela
-    acionava até aqui (achado registrado em demandas.md, Módulo de Revisão). Ver também
-    `portal/tests/test_revisao.py`, que cobre o lado da CAMF."""
+    """"Enviar" (08/10/2026, ajustado 13/10): o Paulo implementou a trava `enviado_em` + trilha de
+    auditoria dentro do formulário individual; o João pediu pra mover a ação pro panorama (decisão
+    já tomada antes — "o Enviar não mora no formulário, mora na lista"), então a view mudou de
+    `relatorio_editar_view` (acao=enviar) para `relatorio_enviar_view` (rota própria), mas a lógica
+    de trava + `registro_entrega_historico` é a mesma que o Paulo escreveu. Ver também
+    `portal/tests/test_revisao.py`, que cobre o lado da CAMF, e `AcaoEnviar`/`IndicadorPanorama`
+    abaixo, que cobrem o resto do panorama (estado da linha, botão)."""
 
     def test_enviar_trava_edicao(self):
         reg = registro_entrega.objects.create(
@@ -392,11 +397,11 @@ class EnvioRelatorio(MonitoramentoBase):
             regiao=self.r3, periodo_avaliatorio='2026-09',
             situacao_execucao='nao_iniciada', situacao_prazo='dentro')  # nada obrigatório nesta combinação
         c = self.entrar(self.user_nacab)
-        r = c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {'acao': 'enviar'}, follow=True)
+        r = c.post(reverse('portal:relatorio_enviar', args=[reg.pk]), follow=True)
         self.assertEqual(r.status_code, 200)
         reg.refresh_from_db()
         self.assertIsNotNone(reg.enviado_em)
-        self.assertFalse(r.context['pode_editar'])
+        self.assertEqual(reg.preenchido_por, self.user_nacab)
         # depois de travado, nem "salvar rascunho" nem "anexar evidência" fazem efeito
         c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {'situacao_execucao': 'em_andamento'})
         reg.refresh_from_db()
@@ -410,11 +415,31 @@ class EnvioRelatorio(MonitoramentoBase):
             regiao=self.r3, periodo_avaliatorio='2026-09',
             situacao_execucao='nao_iniciada', situacao_prazo='atencao')  # exige justificativa
         r = self.entrar(self.user_nacab).post(
-            reverse('portal:relatorio_editar', args=[reg.pk]), {'acao': 'enviar'}, follow=True)
+            reverse('portal:relatorio_enviar', args=[reg.pk]), follow=True)
         self.assertContains(r, 'Não dá para enviar')
         reg.refresh_from_db()
         self.assertIsNone(reg.enviado_em)
         self.assertFalse(registro_entrega_historico.objects.filter(registro_entrega=reg).exists())
+
+    def test_enviar_de_outra_ati_recebe_404(self):
+        reg = registro_entrega.objects.create(
+            id_externo='env3', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        r = self.entrar(self.user_guaicuy).post(reverse('portal:relatorio_enviar', args=[reg.pk]))
+        self.assertEqual(r.status_code, 404)
+        reg.refresh_from_db()
+        self.assertIsNone(reg.enviado_em)
+
+    def test_botao_enviar_nao_aparece_mais_no_formulario(self):
+        """Confirma a mudança de lugar: o formulário não oferece mais a ação (o Paulo tinha
+        colocado lá); quem envia agora é a linha do panorama."""
+        reg = registro_entrega.objects.create(
+            id_externo='env4', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09',
+            situacao_execucao='nao_iniciada', situacao_prazo='dentro')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertNotContains(r, 'Enviar relatório')
+        self.assertContains(r, 'é feito no panorama')
 
     def test_criar_relatorio_grava_historico(self):
         r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_novo'), {
@@ -492,3 +517,343 @@ class MetasSemData(MonitoramentoBase):
         reg = registro_entrega.objects.get(meta_padrao_monitoramento=meta)
         self.assertRedirects(r2, reverse('portal:relatorio_editar', args=[reg.pk]))
         self.assertEqual(registro_entrega_evidencia.objects.count(), 0)
+
+
+class IndicadorPanorama(MonitoramentoBase):
+    """Coluna "Envio" do panorama (13/10/2026) — deixa de ser ✓/— binário e passa a refletir
+    completude do rascunho + veredito da CAMF (`registro_entrega.status`, módulo de revisão do
+    Paulo), não só se existe `registro_entrega`."""
+
+    def _com_entrega_datada(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+
+    def test_sem_registro_mostra_traco(self):
+        self._com_entrega_datada()
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'pill-muted')
+
+    def test_rascunho_incompleto_vs_completo(self):
+        self._com_entrega_datada()
+        registro_entrega.objects.create(
+            id_externo='ip1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            situacao_prazo='dentro')  # Concluída sem dt_entrega/evidência/quantidade: incompleto.
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'Incompleto')
+        self.assertNotContains(r, '>Completo<')
+
+    def test_devolvido_pela_camf_nao_confunde_com_incompleto_de_rascunho(self):
+        """`status='incompleto'` é o veredito da CAMF (zera `enviado_em`, reabre a edição) — rótulo
+        tem que ser diferente do "Incompleto" de rascunho ainda não terminado pela ATI, senão a ATI
+        não distingue "nunca enviei" de "a CAMF devolveu"."""
+        self._com_entrega_datada()
+        registro_entrega.objects.create(
+            id_externo='ip2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='nao_iniciada',
+            situacao_prazo='dentro', status='incompleto', comentario='Falta foto do produto.')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'Devolvido pela CAMF')
+        self.assertNotContains(r, '>Incompleto<')
+
+    def test_enviado_pendente_sem_botao_enviar(self):
+        self._com_entrega_datada()
+        registro_entrega.objects.create(
+            id_externo='ip3', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='nao_iniciada',
+            situacao_prazo='dentro', enviado_em=timezone.now())
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'Enviado em')
+        self.assertNotContains(r, '>Enviar<')
+
+    def test_registro_sem_situacao_escolhida_mostra_traco_nao_incompleto(self):
+        """Achado do João, 13/10: registro existe mas a ATI ainda não escolheu nada (situação em
+        "—escolha—") — não é "Incompleto" (isso é pra quando já tem alguma escolha feita mas falta
+        outro campo exigido por ela), é o mesmo "—" de quando nem existe registro."""
+        self._com_entrega_datada()
+        reg = registro_entrega.objects.create(
+            id_externo='ip4', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')  # situacao_execucao/prazo nulos
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'pill-muted')
+        self.assertNotContains(r, '>Incompleto<')
+        # mas a linha continua clicável, porque o registro já existe (só falta preencher)
+        self.assertContains(r, f'data-href="{reverse("portal:relatorio_editar", args=[reg.pk])}"')
+
+
+class LinhaClicavelPanorama(MonitoramentoBase):
+    """A linha inteira abre o relatório (achado do João, 13/10) — inclusive quando ainda não existe
+    `registro_entrega`, indo pra tela de "Registrar" (mesmo destino do botão)."""
+
+    def test_sem_registro_tambem_fica_clicavel(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        destino = (reverse('portal:relatorio_novo')
+                   + f'?regiao={self.r3.id}&mes=2026-09&meta={self.meta_pad.id}')
+        self.assertContains(r, f'data-href="{destino}"')
+
+    def test_sem_data_nao_liberada_nao_fica_clicavel(self):
+        meta = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='16c', descricao='Editais',
+            produto_principal='x', peso=1, periodicidade_sem_data='ultimo_mes_trimestre')
+        meta_prazo.objects.create(meta_padrao_monitoramento=meta, n_entrega=1, data_prevista=None)
+        # Agosto não é o último mês do 3º trimestre -> não liberada, não deveria ter data-href.
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-08'})
+        self.assertNotContains(r, 'class="linha-clicavel"')
+
+
+class ReorganizacaoSemData(MonitoramentoBase):
+    """13/10/2026 — metas sem data com tratamento próprio (rótulo/periodicidade/nota de
+    redundância) saem do destaque "Sob Demanda" e passam a aparecer na tabela normal do mês;
+    "Sob Demanda" passa a incluir também metas "mistas" (uma entrega datada + uma sob demanda)."""
+
+    def test_meta_com_rotulo_aparece_na_tabela_normal_nao_em_sob_demanda(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, rotulo='(1) Processo A')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        # observação na tabela normal — texto real do Dicionário de Metas pra meta 7 (13/10/2026),
+        # não mais o genérico "Sob demanda".
+        self.assertContains(r, '10 dias após o ciclo do espaço decisório')
+        self.assertNotContains(r, 'Sob Demanda —')  # não existe mais o destaque (nenhuma meta nele)
+
+    def test_meta_com_periodicidade_so_aparece_clicavel_no_ultimo_mes(self):
+        # Código '16t' (não '7'/'16'/'17') de propósito: evita colidir com o texto fixo do
+        # Dicionário de Metas (_OBSERVACAO_META_ESPECIAL), que é por código real, não por
+        # periodicidade — aqui testamos só o mecanismo de liberação, com o texto genérico.
+        meta = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='16t', descricao='Editais (teste)',
+            produto_principal='x', peso=1, periodicidade_sem_data='ultimo_mes_trimestre')
+        meta_prazo.objects.create(meta_padrao_monitoramento=meta, n_entrega=1, data_prevista=None)
+        r_fora = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-08'})
+        self.assertNotContains(r_fora, 'class="linha-clicavel"')
+        self.assertContains(r_fora, 'Disponível a partir de Setembro de 2026')
+        r_dentro = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r_dentro, 'Sob demanda')
+
+    def test_meta_datada_fora_da_janela_aparece_so_informativa(self):
+        """13/10/2026, pedido do João: a ATI (e a Irla, em reunião) precisa ver TODO o catálogo,
+        mesmo fora da janela — só não pode clicar nem enviar."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-12-31')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'Disponível a partir de')
+        self.assertNotContains(r, 'class="linha-clicavel"')
+        # e não conta no "X de Y preenchidas" do cabeçalho — só é prevista, não está na janela.
+        self.assertContains(r, '<strong>0 de 0</strong> preenchidas')
+
+    def test_meta_mista_aparece_em_sob_demanda_pela_entrega_sem_data(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2025-11-30')
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista=None)
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'Sob Demanda —')
+        self.assertContains(r, self.meta_pad.codigo)
+
+    def test_meta_sem_marcador_fica_em_sob_demanda(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista=None)
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'Sob Demanda —')
+
+
+class MetaEspelho(MonitoramentoBase):
+    """Meta "espelho" (13/10/2026) — não é preenchida pela ATI; o registro é sincronizado
+    automaticamente a partir do registro da meta de origem (mesma região/mês/entrega)."""
+
+    def setUp(self):
+        self.espelho = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='12t', descricao='Espelho da meta de teste',
+            produto_principal='x', peso=1, espelha_meta=self.meta_pad, espelha_n_entrega=4)
+
+    def test_nao_aparece_sem_a_entrega_de_origem(self):
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertNotContains(r, self.espelho.codigo)
+
+    def test_sincroniza_dados_e_evidencias_quando_origem_existe(self):
+        origem = registro_entrega.objects.create(
+            id_externo='esp1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', n_entrega=4,
+            situacao_execucao='concluida', situacao_prazo='dentro', dt_entrega='2026-09-20')
+        registro_entrega_evidencia.objects.create(
+            registro_entrega=origem, tipo='criterio', criterio_qualidade_meta=self.criterio,
+            arquivo=SimpleUploadedFile('prova.pdf', b'x'))
+
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, self.espelho.codigo)
+        origem.refresh_from_db()
+        espelhado = registro_entrega.objects.get(meta_padrao_monitoramento=self.espelho)
+        self.assertEqual(espelhado.situacao_execucao, 'concluida')
+        self.assertEqual(espelhado.dt_entrega, origem.dt_entrega)
+        self.assertEqual(registro_entrega_evidencia.objects.filter(registro_entrega=espelhado).count(), 1)
+
+        # Atualiza a origem -> a próxima vez que o panorama é montado, o espelho acompanha.
+        origem.situacao_execucao = 'em_andamento'
+        origem.save()
+        self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        espelhado.refresh_from_db()
+        self.assertEqual(espelhado.situacao_execucao, 'em_andamento')
+
+
+class OrdenacaoNumericaPanorama(MonitoramentoBase):
+    """13/10/2026 — o código da meta ordena numericamente ('7' antes de '10'), não como texto, e
+    isso vale pra tabela TODA junta — metas datadas e as "especiais sem data" (rótulo/
+    periodicidade/redundância), que entram por um laço separado, não podem ficar soltas no fim."""
+
+    def test_meta_especial_intercalada_numericamente_com_as_datadas(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, rotulo='(1) Processo A')  # cod '7'
+        meta10 = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='10', descricao='Meta dez (teste)',
+            produto_principal='x', peso=1)
+        meta_prazo.objects.create(meta_padrao_monitoramento=meta10, n_entrega=1, data_prevista='2026-09-15')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        html = r.content.decode()
+        self.assertLess(html.index('>7<'), html.index('>10<'))   # "7" vem ANTES de "10"
+
+
+class MetaMensal(MonitoramentoBase):
+    """Periodicidade 'mensal' (13/10/2026, achado do João — meta PI-3): aparece todo mês na tabela
+    normal, mesmo sem nenhuma entrega sem data no catálogo (a PI-3 do r1r2 é 100% datada) e mesmo
+    em meses sem nenhuma entrega datada cobrindo (a PI-3 do padrão só tinha datas até set/2026)."""
+
+    def test_aparece_mesmo_sem_entrega_sem_data_no_catalogo(self):
+        """100% datada (sem nenhuma entrega sem data) — como a PI-3 do r1r2."""
+        meta = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='PI-3t', descricao='Reuniões (teste)',
+            produto_principal='x', peso=1, periodicidade_sem_data='mensal')
+        meta_prazo.objects.create(meta_padrao_monitoramento=meta, n_entrega=1, data_prevista='2026-05-31')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'Mensal')
+
+    def test_aparece_em_mes_sem_nenhuma_entrega_datada_cobrindo(self):
+        """A regra de janela normal (prazos_do_mes) pararia de mostrar a meta depois da última
+        entrega datada — a periodicidade 'mensal' ignora isso e mantém aparecendo."""
+        meta = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='PI-3u', descricao='Reuniões (teste)',
+            produto_principal='x', peso=1, periodicidade_sem_data='mensal')
+        meta_prazo.objects.create(meta_padrao_monitoramento=meta, n_entrega=1, data_prevista='2025-11-30')
+        meta_prazo.objects.create(meta_padrao_monitoramento=meta, n_entrega=2, data_prevista=None)
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        self.assertContains(r, 'Mensal')
+        self.assertNotContains(r, 'Disponível a partir de')
+
+
+class SugestaoProcessoDecisorio(MonitoramentoBase):
+    """Meta 17/14 (14/10/2026) — "forte correlação" com os 3 primeiros processos da meta 7: ganha
+    o mesmo seletor, e vem com o mesmo processo pré-selecionado quando a meta 7 (mesma região) já
+    tem um registro com um desses processos escolhido — só o seletor, não o conteúdo (diferente
+    da meta 12, que espelha tudo)."""
+
+    def setUp(self):
+        self.meta17 = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='17t', descricao='Material de apoio (teste)',
+            produto_principal='x', peso=1, sugere_processo_de=self.meta_pad)
+        for n, rotulo in [(1, '(1) Processo A'), (2, '(2) Processo B'), (3, '(3) Processo C')]:
+            meta_prazo.objects.create(meta_padrao_monitoramento=self.meta17, n_entrega=n, rotulo=rotulo)
+
+    def _extra_info(self, meta_id):
+        r = self.entrar(self.user_nacab).get(
+            reverse('portal:relatorio_novo'), {'regiao': self.r3.id, 'mes': '2026-10', 'meta': meta_id})
+        import json
+        html = r.content.decode()
+        idx = html.index('id="metas-extra-info"')
+        start = html.index('>', idx) + 1
+        end = html.index('</script>', start)
+        return json.loads(html[start:end]).get(str(meta_id))
+
+    def test_sem_registro_de_origem_nao_sugere_nada(self):
+        info = self._extra_info(self.meta17.id)
+        self.assertIsNone(info['sugestao'])
+
+    def test_sugere_o_mesmo_processo_ja_escolhido_na_meta_de_origem(self):
+        registro_entrega.objects.create(
+            id_externo='sug1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', n_entrega=2)
+        info = self._extra_info(self.meta17.id)
+        self.assertEqual(info['sugestao'], 2)
+
+    def test_registro_de_outra_regiao_nao_sugere(self):
+        registro_entrega.objects.create(
+            id_externo='sug2', origem='GUAICUY-R4', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r4, periodo_avaliatorio='2026-09', n_entrega=3)
+        info = self._extra_info(self.meta17.id)
+        self.assertIsNone(info['sugestao'])
+
+
+class ProcessoDecisorioEditavel(MonitoramentoBase):
+    """14/10/2026, achado do João: diferente de meta/região/mês, o processo decisório (meta 7)
+    continua editável depois do registro criado — antes aparecia como texto fixo (`valor-fixo`),
+    sem jeito de corrigir uma escolha errada."""
+
+    def setUp(self):
+        for n, rotulo in [(1, '(1) Processo A'), (2, '(2) Processo B'), (3, '(3) Processo C'),
+                          (4, '(4) Processo D')]:
+            meta_prazo.objects.create(meta_padrao_monitoramento=self.meta_pad, n_entrega=n, rotulo=rotulo)
+
+    def test_tela_de_edicao_mostra_select_nao_texto_fixo(self):
+        reg = registro_entrega.objects.create(
+            id_externo='pd1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', n_entrega=4)
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, '<select name="entrega_rotulo"', html=False)
+        self.assertNotContains(r, 'Processo decisório: (4) Processo D')
+
+    def test_salvar_com_outro_processo_atualiza_n_entrega(self):
+        reg = registro_entrega.objects.create(
+            id_externo='pd2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', n_entrega=4,
+            situacao_execucao='em_andamento', situacao_prazo='dentro')
+        self.entrar(self.user_nacab).post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'em_andamento',
+            'situacao_prazo': 'dentro', 'entrega_rotulo': '2'})
+        reg.refresh_from_db()
+        self.assertEqual(reg.n_entrega, 2)
+
+
+class AvisoSimetricoEDescricaoDinamica(MonitoramentoBase):
+    """14/10/2026, achado do João: (a) escolher processo 1-3 na meta 7 avisa que o seletor da meta
+    correlacionada (17/14) vem pré-selecionado; (b) a "Descrição da meta" fica curta e dinâmica,
+    focada só no processo escolhido, em vez do texto oficial completo com os 5 processos."""
+
+    def setUp(self):
+        for n, rotulo in [(1, '(1) Priorização de danos (Inauguração dos Conselhos)'),
+                          (2, '(2) 1ª Onda/Crédito e Microcrédito'),
+                          (4, '(4) Monitoramento/Plano Participativo')]:
+            meta_prazo.objects.create(meta_padrao_monitoramento=self.meta_pad, n_entrega=n, rotulo=rotulo)
+        self.meta17 = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='17t', descricao='Material de apoio (teste)',
+            produto_principal='x', peso=1, sugere_processo_de=self.meta_pad)
+        meta_prazo.objects.create(meta_padrao_monitoramento=self.meta17, n_entrega=1, rotulo='(1) x')
+        meta_prazo.objects.create(meta_padrao_monitoramento=self.meta17, n_entrega=2, rotulo='(2) y')
+
+    def _extra_info(self):
+        import json
+        r = self.entrar(self.user_nacab).get(
+            reverse('portal:relatorio_novo'), {'regiao': self.r3.id, 'mes': '2026-10', 'meta': self.meta_pad.id})
+        html = r.content.decode()
+        idx = html.index('id="metas-extra-info"')
+        start = html.index('>', idx) + 1
+        end = html.index('</script>', start)
+        return json.loads(html[start:end])[str(self.meta_pad.id)]
+
+    def test_processo_1a3_avisa_sobre_a_meta_correlacionada(self):
+        info = self._extra_info()
+        self.assertIn('17t', info['avisos_espelho']['1'])
+        self.assertIn('17t', info['avisos_espelho']['2'])
+        self.assertNotIn('4', info['avisos_espelho'])  # a 17t só rotula 1 e 2, não o 4
+
+    def test_processo_4_continua_avisando_sobre_meta_12_espelho(self):
+        self.meta12 = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='12t2', descricao='Espelho (teste)',
+            produto_principal='x', peso=1, espelha_meta=self.meta_pad, espelha_n_entrega=4)
+        info = self._extra_info()
+        self.assertIn('12t2', info['avisos_espelho']['4'])
+
+    def test_descricao_curta_e_dinamica_por_processo(self):
+        info = self._extra_info()
+        self.assertEqual(
+            info['descricoes_dinamicas']['2'],
+            'Envolvimento das pessoas atingidas, incluída fase preparatória e devolutiva, no '
+            'processo decisório (2) 1ª Onda/Crédito e Microcrédito.')

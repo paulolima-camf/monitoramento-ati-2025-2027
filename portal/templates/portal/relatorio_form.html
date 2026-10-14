@@ -53,16 +53,16 @@
             {% if editando %}
             <div class="valor-fixo" id="ativ-id">{% if atividade_principal_atual %}{{ atividade_principal_atual.codigo }}{% else %}—{% endif %}</div>
             {% else %}
-            <select id="ativ-id-sel"><option value="">— todas —</option></select>
+            <select id="ativ-id-sel"><option value="">— escolha —</option></select>
             <div class="field-hint">Escolher aqui filtra as metas ligadas a essa atividade.</div>
             {% endif %}
           </div>
           <div class="field">
-            <label>Atividade principal</label>
+            <label>Atividade Plano</label>
             <div class="valor-fixo" id="ativ-principal">{% if atividade_principal_atual %}{{ atividade_principal_atual.descricao }}{% else %}—{% endif %}</div>
           </div>
           <div class="field">
-            <label>Atividades secundárias</label>
+            <label>Outras Atividades</label>
             <div class="multi-dd" id="sec-dd">
               <button type="button" class="multi-dd-botao" id="sec-dd-botao" aria-expanded="false">Nenhuma selecionada</button>
               <div class="multi-dd-painel" id="sec-dd-painel" hidden>
@@ -77,12 +77,45 @@
 
         {% if editando %}
         <div class="field"><label>ID Meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.codigo }}</div></div>
-        <div class="field"><label>Descrição da meta</label><div class="valor-fixo" id="meta-desc">{{ registro.meta_padrao_monitoramento.descricao }}</div></div>
-        {% if entrega_info.rotulo or entrega_info.nota_redundancia or entrega_info.periodicidade %}
+        <div class="field"><label>Descrição da meta</label><div class="valor-fixo" id="meta-desc">{{ descricao_meta_exibida }}</div></div>
+        {% if entrega_info.rotulos_opcoes or entrega_info.nota_redundancia or entrega_info.periodicidade %}
         <div class="field">
           <label>Informações da Entrega</label>
           <div class="painel-entrega">
-            {% if entrega_info.rotulo %}<div class="valor-fixo">Processo decisório: {{ entrega_info.rotulo }}</div>{% endif %}
+            {% if entrega_info.rotulos_opcoes %}
+            {% if pode_editar %}
+            <label for="entrega-rotulo-edit">Qual processo decisório está sendo relatado?</label>
+            <select name="entrega_rotulo" id="entrega-rotulo-edit" form="form-relatorio" required>
+              <option value="">— escolha —</option>
+              {% for op in entrega_info.rotulos_opcoes %}
+              <option value="{{ op.n }}" {% if op.n == entrega_info.n_atual %}selected{% endif %}>{{ op.rotulo }}</option>
+              {% endfor %}
+            </select>
+            <div class="field-hint" id="aviso-espelho-edit"></div>
+            {{ entrega_info.avisos_espelho|json_script:"avisos-espelho-edit" }}
+            {{ entrega_info.descricoes_dinamicas|json_script:"descricoes-dinamicas-edit" }}
+            <script>
+              (function () {
+                var sel = document.getElementById('entrega-rotulo-edit');
+                var aviso = document.getElementById('aviso-espelho-edit');
+                var avisos = JSON.parse(document.getElementById('avisos-espelho-edit').textContent);
+                var descricoes = JSON.parse(document.getElementById('descricoes-dinamicas-edit').textContent);
+                var campoMeta = document.getElementById('meta-desc');
+                var descricaoOficial = '{{ registro.meta_padrao_monitoramento.descricao|escapejs }}';
+                function atualizar() {
+                  aviso.textContent = avisos[sel.value] || '';
+                  if (campoMeta) { campoMeta.textContent = descricoes[sel.value] || descricaoOficial; }
+                }
+                sel.addEventListener('change', atualizar);
+                atualizar();
+              })();
+            </script>
+            {% else %}
+            {% for op in entrega_info.rotulos_opcoes %}{% if op.n == entrega_info.n_atual %}
+            <div class="valor-fixo">Processo decisório: {{ op.rotulo }}</div>
+            {% endif %}{% endfor %}
+            {% endif %}
+            {% endif %}
             {% if entrega_info.nota_redundancia %}<div class="field-hint">{{ entrega_info.nota_redundancia }}</div>{% endif %}
             {% if entrega_info.periodicidade == 'ultimo_mes_trimestre' %}<div class="field-hint">Só pode ser registrada no último mês do trimestre.</div>{% endif %}
           </div>
@@ -347,8 +380,8 @@
         <div class="field"><label>ID Atividade</label><div class="valor-fixo">{{ atividade_principal_atual.codigo|default:"—" }}</div></div>
       </div>
       <div class="campo-trio">
-        <div class="field"><label>Atividade principal</label><div class="valor-fixo">{{ atividade_principal_atual.descricao|default:"—" }}</div></div>
-        <div class="field"><label>Atividades secundárias</label><div class="valor-fixo">{% for a in secundarias_selecionadas %}{{ a.codigo }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</div></div>
+        <div class="field"><label>Atividade Plano</label><div class="valor-fixo">{{ atividade_principal_atual.descricao|default:"—" }}</div></div>
+        <div class="field"><label>Outras Atividades</label><div class="valor-fixo">{% for a in secundarias_selecionadas %}{{ a.codigo }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</div></div>
         <div class="field"><label>ID Meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.codigo }}</div></div>
       </div>
       <div class="field field-wide"><label>Descrição da meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.descricao }}</div></div>
@@ -407,11 +440,7 @@
   <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}">Voltar ao panorama</a>
   {% if pode_editar %}
   <button type="submit" form="form-relatorio" class="btn btn-primary">Salvar rascunho</button>
-  <form method="post" style="display:inline" onsubmit="return confirm('Enviar este relatório para a CAMF? Depois de enviado, a edição fica travada até a revisão.')">
-    {% csrf_token %}
-    <input type="hidden" name="acao" value="enviar">
-    <button type="submit" class="btn btn-secondary">Enviar relatório</button>
-  </form>
+  <span class="field-hint">O envio para a CAMF é feito no panorama, pela linha deste relatório.</span>
   {% endif %}
 </div>
 
@@ -690,7 +719,7 @@
       if (!selA) { return; }
       var atual = selA.value, grupos = {};
       metasDoMes().forEach(function (id) { var p = principalDe(id); if (p) { grupos[chave(p)] = p; } });
-      selA.innerHTML = '<option value="">— todas —</option>';
+      selA.innerHTML = '<option value="">— escolha —</option>';
       Object.keys(grupos).sort(function (a, b) {
         return grupos[a].codigo.localeCompare(grupos[b].codigo, undefined, { numeric: true });
       }).forEach(function (k) {
@@ -698,6 +727,15 @@
       });
       selA.value = grupos[atual] ? atual : '';
     }
+
+    // Enquanto true, `preencher()` não LIMPA o ID Atividade quando a meta fica vazia — fica true
+    // durante o `change` disparado pelo próprio `montarMetas()` (reconstruindo por região/mês/
+    // plano/ID Atividade/carregamento inicial), pra não apagar um filtro de ID Atividade que
+    // ainda é válido só porque a meta reconstruída ficou em branco. Já o PREENCHIMENTO (quando a
+    // meta tem atividade principal) nunca é bloqueado por essa flag — é seguro em qualquer caso,
+    // inclusive pré-seleção vinda do panorama (achado do João, 14/10/2026: trocar a meta não
+    // atualizava o ID Atividade, só a descrição da Atividade Plano).
+    var sincronizandoDeAtividade = false;
 
     function montarMetas() {
       var atual = selM.value, filtro = selA ? selA.value : '';
@@ -709,14 +747,23 @@
       if (atual && Array.from(selM.options).some(function (o) { return o.value === atual; })) { selM.value = atual; }
       else if (selM.options.length === 2) { selM.selectedIndex = 1; }   // só uma meta: já seleciona
       else { selM.value = ''; }
+      sincronizandoDeAtividade = true;
       selM.dispatchEvent(new Event('change'));   // -> preencher + script de visibilidade
+      sincronizandoDeAtividade = false;
     }
 
     function preencher() {
       var meta = selM.value, info = meta ? metasInfo[meta] : null, p = meta ? principalDe(meta) : null;
       if (campoMeta) { campoMeta.textContent = info ? info.descricao : '—'; }
       if (campoPr) { campoPr.textContent = p ? p.descricao : '—'; }
-      if (selA && p && !selA.value) { selA.value = chave(p); }   // reflete a atividade da meta (sem filtrar)
+      // Sincroniza o ID Atividade com a meta escolhida — igual quando havia filtro vazio, e
+      // também quando o ID Atividade mudar (achado do João: trocar a meta não atualizava o ID
+      // Atividade, só a descrição da Atividade Plano). Limpa quando a meta volta a "—escolha—",
+      // exceto durante a reconstrução de `montarMetas()` (ver flag acima).
+      if (selA) {
+        if (p) { selA.value = chave(p); }
+        else if (!sincronizandoDeAtividade) { selA.value = ''; }
+      }
       if (painel) {
         var marcados = {};
         painel.querySelectorAll('input:checked').forEach(function (i) { marcados[i.value] = true; });
@@ -764,9 +811,30 @@
             info.rotulos.forEach(function (r) {
               var o = document.createElement('option'); o.value = r.n; o.text = r.rotulo; sel.appendChild(o);
             });
+            // Sugestão (meta 17/14, 14/10/2026): já vem pré-selecionado quando a meta de origem
+            // (ex. meta 7) já tem um registro com esse processo escolhido — a ATI pode trocar.
+            if (info.sugestao != null) { sel.value = String(info.sugestao); }
             var campo = document.createElement('div'); campo.className = 'field';
             campo.appendChild(lab); campo.appendChild(sel);
             extra.appendChild(campo);
+            // Aviso de espelho/sugestão (14/10/2026): avisa ANTES de salvar o que esse processo
+            // específico aciona em outra meta (ex. 4 → meta 12 espelha tudo; 1-3 → meta 17/14
+            // só pré-seleciona o seletor).
+            var avisoEspelho = document.createElement('div'); avisoEspelho.className = 'field-hint';
+            extra.appendChild(avisoEspelho);
+            // Descrição curta e dinâmica (14/10/2026): troca o texto oficial completo pelo
+            // específico do processo escolhido — volta ao texto oficial se desmarcar.
+            var descricaoOficial = info ? campoMeta.textContent : '';
+            function atualizarAvisoEEDescricao() {
+              var texto = (info.avisos_espelho || {})[sel.value];
+              avisoEspelho.textContent = texto || '';
+              if (campoMeta) {
+                var dinamica = (info.descricoes_dinamicas || {})[sel.value];
+                campoMeta.textContent = dinamica || descricaoOficial;
+              }
+            }
+            sel.addEventListener('change', atualizarAvisoEEDescricao);
+            atualizarAvisoEEDescricao();
           }
           if (info.nota_redundancia) {
             var nota = document.createElement('div'); nota.className = 'field-hint';

@@ -251,6 +251,8 @@ table.data th { text-align: left; font-size: 10.5px; text-transform: uppercase; 
 table.data td { padding: 12px 20px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
 table.data tbody tr:last-child td { border-bottom: none; }
 table.data tbody tr:hover { background: var(--surface-2); }
+table.data tbody tr.linha-clicavel { cursor: pointer; }
+table.data tbody tr.linha-clicavel:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: -2px; }
 .cell-primary { font-weight: 600; }
 .cell-muted { color: var(--muted); font-size: 12.5px; }
 .table-wrap { overflow-x: auto; }
