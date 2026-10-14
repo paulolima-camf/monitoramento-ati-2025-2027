@@ -101,6 +101,69 @@ Dumps **nunca** contêm dado de outra ATI — o isolamento é auditado a cada ge
 `DROP DATABASE`/`DROP TABLE`; tudo é `CREATE ... IF NOT EXISTS` / `INSERT IGNORE`, então rodar duas
 vezes não apaga nada. Entregáveis vão para fora do repo, em `~/Documents/dumps/<ATI>/`.
 
+## Gerar a planilha de folha de pagamento pelo DBeaver (manual → Google Drive)
+
+Procedimento que o Paulo usa para atualizar a aba `folha_pagamento_funcionario` do arquivo
+**`Acompanhamento folha`** (Google Sheets no Drive). Registrado em 14/10/2026 a pedido dele.
+
+> **Por que manual, e não o comando?** Existe o `exportar_folha_pagamento --drive`, mas o `--drive`
+> depende de autenticação ADC do gcloud (`gcloud auth application-default login --scopes=...drive.file`)
+> que nunca foi configurada e deu atrito. **O DBeaver não sobe para o Drive sozinho** — não existe
+> botão "DBeaver → Drive". O caminho manual abaixo sempre funciona e é o que o Paulo adotou.
+
+**Passo 0 — a view (cria uma vez).** Na conexão **`monitoramento_ati (LOCAL)`** (porta 3307 — o
+banco **antigo**, que tem os ~11.292 registros reais; o banco **novo** está vazio até as ATIs
+enviarem RH). ⚠️ **Não rodar na produção antiga (34.23.115.242) sem o Paulo confirmar nesta
+conversa** — é DDL, mesmo que `CREATE VIEW` não altere dado.
+
+```sql
+CREATE OR REPLACE VIEW view_folha_pagamento_funcionario AS
+SELECT
+    i.id AS ati_id, i.nome AS ati, f.identificador AS funcionario,
+    fc.cargo AS cargo_ati, cp.nome AS cargo_camf, f.dt_contratacao, f.dt_demissao,
+    td.nome AS tipo_demissao, fp.ano,
+    CONCAT(fp.ano, '-0', IF(fp.mes <= 6, 1, 2))       AS semestre,
+    CONCAT(fp.ano, '-0', FLOOR((fp.mes - 1) / 3) + 1) AS trimestre,
+    CONCAT(fp.ano, '-', LPAD(fp.mes, 2, '0'))         AS mes,
+    NULL AS dif_rescisao, NULL AS dif_total_custo_rh, NULL AS dif_total_pago,
+    fp.total_proventos_bruto, fp.outros_descontos_empregado,
+    fp.aviso_previo_proporcional_bruto_com_encargos, fp.beneficios_empregado, fp.encargos_patronal,
+    fp.indica_apropriacao_atividade, fp.n13_proporcional_bruto_com_encargos,
+    fp.n_1_3_ferias_proporcional_bruto_com_encargos, fp.total_custo_rh, fp.observacao,
+    fp.valor_total_pago, fp.valor_total_pago_13, fp.valor_total_pago_ferias, fp.valor_total_pago_rescisao,
+    fp.valor_usado_saldo_anterior_13, fp.valor_usado_saldo_anterior_ferias,
+    fp.valor_usado_saldo_anterior_rescisao, fp.valor_usado_saldo_anterior_total,
+    fp.valor_total_rescisao, fc.carga_horaria, fp.funcionario_id, fp.dt_criacao, fp.dt_atualizacao
+FROM ati_acomp_funcionario_pagamento fp
+JOIN      ati_orc_funcionario         f  ON f.id  = fp.funcionario_id
+JOIN      ati_camf_instituicao        i  ON i.id  = f.instituicao_id
+LEFT JOIN ati_acomp_funcionario_cargo fc ON fc.funcionario_id = fp.funcionario_id
+                                        AND fc.ano = fp.ano AND fc.mes = fp.mes
+LEFT JOIN ati_camf_cargo_padrao       cp ON cp.id = fc.cargo_padrao_id
+LEFT JOIN ati_camf_tipo_demissao      td ON td.id = f.tipo_demissao_id
+ORDER BY i.id, f.identificador, fp.ano, fp.mes;
+```
+
+Reproduz as **38 colunas** da aba `folha_pagamento_funcionario` (o **detalhe**, 1 linha por
+pagamento). A aba `folha_pagamento` do mesmo arquivo é o **resumo** (27 colunas, `GROUP BY`
+ATI/ano/semestre/trimestre/mês) — não foi feita ainda.
+
+**Para atualizar a planilha (cada vez):**
+1. Editor SQL em `monitoramento_ati (LOCAL)`: `SELECT * FROM view_folha_pagamento_funcionario;` → `Ctrl+Enter`.
+2. Canto superior esquerdo da grade (seleciona tudo) → botão direito → **Cópia avançada → Cópia
+   avançada…** → ☑ **Copiar cabeçalho**, ☐ **Valores de células entre aspas** (DESMARCAR — no paste
+   o Sheets não interpreta aspas e elas apareceriam literais), delimitadores `\t` e `\n` → **OK**.
+3. No navegador: **Google Drive → Acompanhamento folha →** aba **`folha_pagamento_funcionario`**
+   (não a `folha_pagamento`) → célula **A1** → **`Ctrl+V`**. Como o arquivo vive no Drive, já fica salvo lá.
+
+**Gotchas:**
+- O aviso **"No unique key was found. Data modification is not possible"** ao abrir a view é normal
+  (view não tem PK) — não atrapalha copiar nem exportar.
+- Se `observacao` tiver quebra de linha, o paste direto pode desalinhar a linha (a colagem só
+  entende TAB/ENTER, não aspas). Aí: **Exportar dados → CSV** e no Sheets **Arquivo → Importar**.
+- `valor_total_pago` = `valor_total_pago_13 + _ferias + _rescisao` (confirmado no dado real,
+  ver `demandas.md` 13/10/2026) — é total de provisões, não o salário do mês.
+
 ## Contas de acesso
 
 - **Equipe CAMF:** vem do sistema anterior via `importar_camf_do_antigo`, com ids e hashes de senha

@@ -1,5 +1,44 @@
 # Demandas — painel
 
+## 💰 13/10/2026 — `funcionario_pagamento.valor_total_pago` = soma de 13º+férias+rescisão (dúvida NACAB) — ⏳ corrigir exemplos
+
+**Origem**: pergunta do Rodrigo (NACAB) — *"`valor_total_pago = soma(valor_total_pago_13,
+valor_total_pago_ferias, valor_total_pago_rescisao)`?"*
+
+**Resposta, confirmada no DADO REAL**: **sim**. Rodado contra o banco antigo `monitoramento_ati`
+(localhost:3307, a cópia que as ATIs de fato populavam), tabela `ati_acomp_funcionario_pagamento`:
+
+| métrica | valor |
+|---|---|
+| total de linhas | 11.292 |
+| linhas onde `valor_total_pago` = `_13 + _ferias + _rescisao` | **11.292** |
+| linhas onde NÃO bate | **0** |
+| linhas com evento (13º/férias/rescisão ≠ 0) | 2.901 |
+| `SUM(_13+_ferias+_rescisao)` × `SUM(valor_total_pago)` | 17.619.846,10 = 17.619.846,10 |
+
+Zero exceções, e os totais batem **ao centavo** — incluindo 2.901 linhas com evento real (ex.:
+id 3 → 1.325,00 + 15.760,24 = 17.085,24). A coluna é o **total pago de provisões** (13º + férias +
+rescisão), casando com os `valor_usado_saldo_anterior_*`; **não** é o salário do mês (esse fica em
+`total_proventos_bruto` / `total_custo_rh`).
+
+> ⚠️ **Lição de método**: a primeira resposta que dei foi "não é a soma" — eu tinha confiado nos
+> valores de EXEMPLO do projeto novo (`seed_demo`, `portal/tabelas.py`), que são fictícios e
+> **inconsistentes** com a regra real. Só o dado real resolveu. Para pergunta de semântica de
+> coluna herdada, ir ao banco antigo primeiro.
+
+**⏳ Mudança a fazer (os exemplos ensinam a relação errada):** os `exemplo_valores` de
+`funcionario_pagamento` trazem `valor_total_pago=6200` com os três eventos em `0` — o que viola a
+regra (se os três são 0, `valor_total_pago` tem de ser 0). Esses exemplos vão nas abas de instrução
+geradas por `gerar_exemplos_orcamento`, então ensinam a ATI errado. Corrigir para um exemplo
+coerente em:
+- `portal/tabelas.py` (`exemplo_valores` de `funcionario_pagamento`, ~linha 399)
+- `ati_camf/management/commands/seed_demo.py` (`seed_funcionario_pagamento`, ~linha 588)
+
+Correção é só de dado de exemplo — **não toca schema nem `lancamento`**. Aguarda o Paulo mandar
+aplicar.
+
+---
+
 ## 🔒 09/10/2026 — ATI não edita/exclui tabela financeira pelo portal (reversível) — ✅ FEITO
 
 **Decisão do Paulo**: com a conta da ATI, **desabilitar** (não remover — pode voltar no futuro) os
