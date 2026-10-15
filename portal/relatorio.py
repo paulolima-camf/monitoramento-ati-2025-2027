@@ -494,6 +494,20 @@ def relatorio_novo_view(request):
                 'avisos_espelho': _avisos_espelho(meta),
                 'descricoes_dinamicas': descricoes_dinamicas}
 
+    # Aviso de registro já existente ANTES de salvar (Fase 1c, item C, achado do João 15/10/2026):
+    # antes só avisava no POST (redirect automático); quem chega pelo botão solto "Novo relatório"
+    # perdia o que tinha digitado. Agora o JS já mostra o aviso ao escolher região/meta/mês, com um
+    # botão explícito "Abrir registro existente" — o redirect automático do POST continua existindo
+    # como rede de segurança, mas deixa de ser a primeira vez que a ATI fica sabendo.
+    registros_existentes = {
+        f'{r.regiao_id}|{r.meta_padrao_monitoramento_id}|{r.periodo_avaliatorio}': {
+            'pk': r.pk,
+            'situacao_execucao': r.get_situacao_execucao_display() if r.situacao_execucao else None,
+            'enviado_em': r.enviado_em.strftime('%d/%m/%Y') if r.enviado_em else None,
+        }
+        for r in _registros_da_conta(insts)
+    }
+
     metas_padrao = meta_padrao_monitoramento.objects.filter(
         grupo_plano_trabalho__in=[r.grupo_plano_trabalho for r in regioes])
     rotulo_tipo = dict(TIPO_PLANO_CHOICES)
@@ -509,6 +523,7 @@ def relatorio_novo_view(request):
         'catalogo_mes': catalogo_mes,
         'sem_data_por_mes': sem_data_por_mes,
         'metas_extra_info': metas_extra_info,
+        'registros_existentes': registros_existentes,
         'metas_padrao': metas_padrao,
         'metas_info': {m.id: {'codigo': m.codigo, 'descricao': m.descricao} for m in metas_padrao},
         'atividades_principais': _mapa_principais(regioes, metas_padrao),
@@ -651,6 +666,27 @@ def relatorio_editar_view(request, pk):
         entrega_info['nota_redundancia'] = meta_atual.nota_redundancia
     if meta_atual.periodicidade_sem_data == 'ultimo_mes_trimestre':
         entrega_info['periodicidade'] = 'ultimo_mes_trimestre'
+
+    # Origem do registro (Fase 1c, item A.5/E): criado por quem, enviado quando, devolvido pela
+    # CAMF e por quê — usa dado que já existe (dt_criacao, enviado_em, registro_entrega_historico),
+    # nenhum schema novo. Só na edição (achado do João, 14/10/2026).
+    historico_criado = (registro_entrega_historico.objects
+                        .filter(registro_entrega=registro, tipo_evento='criado')
+                        .select_related('usuario').order_by('dt_evento').first())
+    historico_revisado = (registro_entrega_historico.objects
+                          .filter(registro_entrega=registro, tipo_evento='revisado')
+                          .order_by('-dt_evento').first())
+    origem_partes = []
+    if historico_criado:
+        quem = historico_criado.usuario.get_full_name() or historico_criado.usuario.username
+        origem_partes.append(f'Criado em {historico_criado.dt_evento:%d/%m/%Y} por {quem}')
+    if registro.enviado_em:
+        origem_partes.append(f'Enviado em {registro.enviado_em:%d/%m/%Y}')
+    if registro.status == 'incompleto' and historico_revisado:
+        motivo = f' — {historico_revisado.comentario}' if historico_revisado.comentario else ''
+        origem_partes.append(f'Devolvido pela CAMF em {historico_revisado.dt_evento:%d/%m/%Y}{motivo}')
+    if origem_partes:
+        entrega_info['origem'] = ' · '.join(origem_partes)
 
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': True, 'registro': registro, 'erros': erros, 'dados': _dados_de(registro),

@@ -97,7 +97,7 @@
 </div>
 
 {% if editando %}
-{% if entrega_info.rotulos_opcoes or entrega_info.nota_redundancia or entrega_info.periodicidade or registro.dt_prevista %}
+{% if entrega_info.rotulos_opcoes or entrega_info.nota_redundancia or entrega_info.periodicidade or registro.dt_prevista or entrega_info.origem %}
 <div class="panel" id="bloco-contexto-entrega">
   <div class="panel-head"><div><h3>Contexto da Entrega</h3></div></div>
   <div class="panel-body pad">
@@ -143,6 +143,7 @@
       {% endif %}
       {% endif %}
       {% if entrega_info.nota_redundancia %}<div class="field-hint">{{ entrega_info.nota_redundancia }}</div>{% endif %}
+      {% if entrega_info.origem %}<div class="field-hint contexto-origem">{{ entrega_info.origem }}</div>{% endif %}
       {% if entrega_info.periodicidade == 'ultimo_mes_trimestre' %}<div class="field-hint">Só pode ser registrada no último mês do trimestre.</div>{% endif %}
     </div>
   </div>
@@ -682,6 +683,8 @@
 {{ atividades_principais|json_script:"ativ-principais" }}
 {{ secundarias_map|json_script:"secundarias-map" }}
 {{ metas_info|json_script:"metas-info" }}
+{{ registros_existentes|json_script:"registros-existentes" }}
+<span id="url-relatorio-editar-template" data-url="{% url 'portal:relatorio_editar' pk=999999 %}" hidden></span>
 <script>
   // Coordena os seletores do 'novo'. Região e Mês definem quais metas valem (o mês filtra pelo
   // cronograma). ID Atividade e ID Meta são dois caminhos para o MESMO par meta↔atividade principal:
@@ -694,6 +697,8 @@
     var catalogo = JSON.parse(document.getElementById('catalogo-mes').textContent);
     var semDataPorMes = JSON.parse(document.getElementById('sem-data-por-mes').textContent);
     var metasExtra = JSON.parse(document.getElementById('metas-extra-info').textContent);
+    var registrosExistentes = JSON.parse(document.getElementById('registros-existentes').textContent);
+    var urlEditarTemplate = document.getElementById('url-relatorio-editar-template').dataset.url;
     var principais = JSON.parse(document.getElementById('ativ-principais').textContent);
     var secMap = JSON.parse(document.getElementById('secundarias-map').textContent);
     var metasInfo = JSON.parse(document.getElementById('metas-info').textContent);
@@ -817,7 +822,12 @@
         // meta "sem data" (info) não tem dt_prevista — mostra o aviso de cronograma externo.
         var ents = meta ? ((catalogo[mes()] || {})[meta]) : null;
         var dtPrevista = (ents && ents.length === 1) ? ents[0].data : null;
-        if (blocoContexto) { blocoContexto.hidden = !(info || dtPrevista); }
+        // Aviso de registro já existente (Fase 1c, item C): antes só avisava no POST, redirecionando
+        // sozinho. Agora avisa assim que região+meta+mês batem com algo que a ATI já criou, com um
+        // botão explícito — ela decide se quer abrir, não é levada pra lá sem perceber.
+        var chaveExistente = (regiao() && meta && mes()) ? (regiao() + '|' + meta + '|' + mes()) : null;
+        var existente = chaveExistente ? registrosExistentes[chaveExistente] : null;
+        if (blocoContexto) { blocoContexto.hidden = !(info || dtPrevista || existente); }
         if (dtPrevista) {
           var linhaData = document.createElement('div'); linhaData.className = 'contexto-data-prevista';
           linhaData.innerHTML = 'Data prevista: <strong>' + dtPrevista.split('-').reverse().join('/') + '</strong>';
@@ -874,6 +884,22 @@
             aviso.textContent = 'Só pode ser registrada no último mês do trimestre.';
             extra.appendChild(aviso);
           }
+        }
+        if (existente) {
+          var avisoExistente = document.createElement('div'); avisoExistente.className = 'aviso-correlacao';
+          var situacaoTxt = existente.situacao_execucao ? ('situação: ' + existente.situacao_execucao) : 'ainda sem situação escolhida';
+          var envioTxt = existente.enviado_em ? (', enviado em ' + existente.enviado_em) : '';
+          avisoExistente.innerHTML = '⚠ Já existe um registro desta meta neste mês/região (' + situacaoTxt + envioTxt + '). Confira se é o período certo antes de continuar.';
+          var botaoAbrir = document.createElement('button');
+          botaoAbrir.type = 'button'; botaoAbrir.className = 'btn btn-secondary btn-sm';
+          botaoAbrir.style.marginTop = '8px';
+          botaoAbrir.textContent = 'Abrir registro existente';
+          botaoAbrir.addEventListener('click', function () {
+            window.location.href = urlEditarTemplate.replace('999999', existente.pk);
+          });
+          avisoExistente.appendChild(document.createElement('br'));
+          avisoExistente.appendChild(botaoAbrir);
+          extra.appendChild(avisoExistente);
         }
       }
     }

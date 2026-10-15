@@ -650,6 +650,7 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
    mais um field-hint apagado, é a primeira coisa que a ATI vê ao abrir a meta. */
 .contexto-data-prevista { font-size: 14px; margin-bottom: 8px; }
 .contexto-data-prevista-ausente { color: var(--muted); font-size: 13px; }
+.contexto-origem { margin-top: 6px; }
 
 /* Aviso de correlação entre metas (ex. 7 ↔ 12/17) — antes era um field-hint cinza de 12px, fácil
    de ignorar; agora é a informação mais importante da tela quando existe (achado do João). */
