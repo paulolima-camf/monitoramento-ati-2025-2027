@@ -659,6 +659,14 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
   background: var(--accent-soft); color: var(--accent-strong); font-size: 13px; line-height: 1.5;
 }
 
+/* Destaque de campo faltante ao salvar rascunho (Fase 1c, item G, 15/10/2026) — antes só existia
+   o aviso em texto no topo; agora o campo em si ganha borda de atenção, mesma cor do aviso âmbar
+   já usado em `.aviso-provisorio`/`.messages li.warning`. */
+.campo-pendente {
+  border: 1px solid var(--warn) !important; border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+}
+
 /* Botão de ação destrutiva, preenchido — diferente do `.btn-danger`, que é só texto vermelho
    numa listagem. Aqui é o "Excluir" que confirma de verdade. */
 /* `color: #fff` aqui ficaria ilegível no escuro: `--bad` virou salmão claro, e branco sobre

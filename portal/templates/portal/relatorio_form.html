@@ -916,4 +916,25 @@
   })();
 </script>
 {% endif %}
+
+{% if editando %}
+{{ campos_faltando_chaves|json_script:"campos-faltando-chaves" }}
+<script>
+  // Destaque visual dos campos faltantes (Fase 1c, item G, achado do João 15/10/2026): antes só
+  // havia o aviso em texto no topo da página ("Ainda falta preencher: ..."); agora cada campo
+  // listado ganha uma borda de atenção e a tela rola até o primeiro, pra não precisar caçar na mão.
+  (function () {
+    var chaves = JSON.parse(document.getElementById('campos-faltando-chaves').textContent);
+    if (!chaves.length) { return; }
+    var primeiro = null;
+    chaves.forEach(function (chave) {
+      var alvo = document.querySelector('[data-bloco="' + chave + '"]') || document.getElementById(chave);
+      if (!alvo) { return; }
+      alvo.classList.add('campo-pendente');
+      if (!primeiro) { primeiro = alvo; }
+    });
+    if (primeiro) { primeiro.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  })();
+</script>
+{% endif %}
 {% endblock %}

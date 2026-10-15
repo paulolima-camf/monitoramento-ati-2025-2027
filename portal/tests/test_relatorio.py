@@ -26,6 +26,8 @@ from camf.models import (categoria_espaco_participativo, criterio_qualidade_meta
                          registro_entrega_atividade, registro_entrega_espaco,
                          registro_entrega_evidencia, registro_entrega_historico)
 
+from portal.relatorio import _campos_faltando
+
 from .base import CenarioPortal
 
 
@@ -495,6 +497,31 @@ class NotaSoQuandoConcluida(MonitoramentoBase):
         reg.refresh_from_db()
         self.assertIsNone(reg.nota_item)
         self.assertIsNone(reg.nota_quantidade)
+
+
+class DestaqueCamposFaltando(MonitoramentoBase):
+    """Fase 1c, item G (15/10/2026): `_campos_faltando` devolve chaves estruturadas (não só texto),
+    e a tela de edição recebe `campos_faltando_chaves` pra destacar visualmente cada campo."""
+
+    def test_chaves_estruturadas_com_rotulo(self):
+        reg = registro_entrega.objects.create(
+            id_externo='faltg1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09',
+            situacao_execucao='em_andamento', situacao_prazo='dentro')
+        faltando = _campos_faltando(reg)
+        chaves = {f['chave'] for f in faltando}
+        self.assertIn('metodologia', chaves)
+        rotulos = {f['rotulo'] for f in faltando}
+        self.assertIn('Metodologia', rotulos)
+
+    def test_contexto_traz_chaves_pendentes_na_edicao(self):
+        reg = registro_entrega.objects.create(
+            id_externo='faltg2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09',
+            situacao_execucao='concluida', situacao_prazo='dentro')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'produto-principal')
+        self.assertContains(r, 'campos-faltando-chaves')
 
 
 class MetasSemData(MonitoramentoBase):

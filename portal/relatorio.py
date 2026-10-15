@@ -288,7 +288,7 @@ def relatorio_enviar_view(request, pk):
         faltando = _campos_faltando(registro)
         if faltando:
             messages.warning(request, 'Não dá para enviar — ainda falta: '
-                             + ', '.join(faltando) + '.')
+                             + ', '.join(f['rotulo'] for f in faltando) + '.')
         else:
             with transaction.atomic():
                 registro.enviado_em = timezone.now()
@@ -430,7 +430,8 @@ def relatorio_novo_view(request):
                 messages.success(request, 'Relatório iniciado.')
             faltando = _campos_faltando(r)
             if faltando:
-                messages.warning(request, 'Ainda falta preencher: ' + ', '.join(faltando) + '.')
+                messages.warning(request, 'Ainda falta preencher: '
+                                 + ', '.join(f['rotulo'] for f in faltando) + '.')
             return redirect('portal:relatorio_editar', pk=r.pk)
 
     grupos = list({r.grupo_plano_trabalho for r in regioes})
@@ -620,7 +621,8 @@ def relatorio_editar_view(request, pk):
                 messages.success(request, 'Relatório salvo.')
             faltando = _campos_faltando(registro)
             if faltando:
-                messages.warning(request, 'Ainda falta preencher: ' + ', '.join(faltando) + '.')
+                messages.warning(request, 'Ainda falta preencher: '
+                                 + ', '.join(f['rotulo'] for f in faltando) + '.')
             return redirect('portal:relatorio_editar', pk=pk)
 
     notas = regras.calcular_notas(registro)
@@ -738,6 +740,9 @@ def relatorio_editar_view(request, pk):
         'entrega_info': entrega_info,
         'descricao_meta_exibida': descricao_meta_exibida,
         'indica_quantitativa': registro.meta_padrao_monitoramento.indica_quantitativa,
+        # Destaque visual dos campos faltantes (Fase 1c, item G) — só as chaves; o JS usa pra
+        # marcar o campo certo na tela e rolar até o primeiro, em vez de só listar em texto.
+        'campos_faltando_chaves': [f['chave'] for f in _campos_faltando(registro)],
     }))
 
 
@@ -773,26 +778,31 @@ def _campos_faltando(registro):
     """Campos que a situação atual exige (regra da Irla, `campos_visiveis`) e ainda estão vazios —
     vira aviso ao clicar "Salvar rascunho" (não bloqueia o salvar; rascunho pode ficar incompleto,
     a ATI volta depois). Consulta o banco direto, pra servir tanto o 'novo' quanto o 'editar' sem
-    precisar que quem chama já tenha os critérios/evidências em mãos."""
+    precisar que quem chama já tenha os critérios/evidências em mãos.
+
+    Devolve `[{'chave': ..., 'rotulo': ...}]` (não só texto) desde a Fase 1c, item G — `chave` bate
+    com o `id`/`data-bloco` real do campo no template, pra o JS destacar visualmente cada campo
+    pendente, não só listar em texto no topo da página. Quem só precisa do texto (mensagens) usa
+    `rotulo`."""
     if not registro.situacao_execucao or not registro.situacao_prazo:
-        return ['Situação de execução/prazo']
+        return [{'chave': 'situacao_execucao', 'rotulo': 'Situação de execução/prazo'}]
     visiveis = regras.campos_visiveis(registro.situacao_execucao, registro.situacao_prazo)
     faltando = []
     for bloco, rotulo in _ROTULO_TEXTO.items():
         if bloco in visiveis and not getattr(registro, bloco):
-            faltando.append(rotulo)
+            faltando.append({'chave': bloco, 'rotulo': rotulo})
     if 'acomp_camf' in visiveis and registro.necessita_acomp_camf and not registro.acomp_camf_descricao:
-        faltando.append('Descrição do acompanhamento CAMF')
+        faltando.append({'chave': 'acomp_camf_descricao', 'rotulo': 'Descrição do acompanhamento CAMF'})
     if 'data_entrega' in visiveis and not registro.dt_entrega:
-        faltando.append('Data de entrega')
+        faltando.append({'chave': 'data_entrega', 'rotulo': 'Data de entrega'})
     if ('quantidade' in visiveis and registro.meta_padrao_monitoramento.indica_quantitativa
             and registro.qtd_metas_aplicadas is None):
-        faltando.append('Quantidade aplicada')
+        faltando.append({'chave': 'qtd_metas_aplicadas', 'rotulo': 'Quantidade aplicada'})
     if 'documentacao' in visiveis:
         tem_produto_principal = registro_entrega_evidencia.objects.filter(
             registro_entrega=registro, tipo='produto_principal').exists()
         if not tem_produto_principal:
-            faltando.append('Produto principal (anexo)')
+            faltando.append({'chave': 'produto-principal', 'rotulo': 'Produto principal (anexo)'})
     if 'criterios_qualidade' in visiveis:
         exigidos = (meta_padrao_monitoramento_criterio.objects
                     .filter(meta_padrao_monitoramento=registro.meta_padrao_monitoramento)
@@ -802,7 +812,8 @@ def _campos_faltando(registro):
         ).values_list('criterio_qualidade_meta_id', flat=True))
         for info in exigidos:
             if info.criterio_qualidade_id not in atendidos:
-                faltando.append(f'Critério de qualidade: {info.criterio_qualidade.nome}')
+                faltando.append({'chave': f'criterio-{info.criterio_qualidade_id}',
+                                 'rotulo': f'Critério de qualidade: {info.criterio_qualidade.nome}'})
     return faltando
 
 
