@@ -1,5 +1,26 @@
 # Demandas — painel
 
+## ⚠️ 14/10/2026 — Meta 7 (e 17/14): mais de um processo decisório no mesmo mês — NÃO suportado, ponto de ajuste futuro
+
+**Pergunta do João**: se a ATI registrar, no mesmo mês, dois processos decisórios diferentes da
+meta 7 (ex. entrega 2 em outubro E entrega 3 também em outubro), o sistema distingue os dois?
+
+**Resposta: hoje não.** Dois pontos travam isso, de propósito mantidos como estão por decisão do
+João (14/10/2026) — não é bug desconhecido, é limitação aceita por ora:
+
+1. A checagem de duplicidade em `relatorio_novo_view` (`portal/relatorio.py`) considera só
+   `(meta, região, período_avaliatorio)`, sem olhar `n_entrega` — se já existe um registro da meta 7
+   naquele mês/região (qualquer processo), tentar criar um segundo com outro processo abre o
+   registro existente em vez de criar um novo.
+2. O panorama (`relatorio_lista_view`) monta a lista `feitos` indexada só por `(regiao_id, meta_id)`
+   — mesmo que existissem dois registros no banco para o mesmo mês, só um apareceria na tela.
+
+**Decisão (14/10/2026): fica como está.** Não implementar agora; manter documentado aqui como
+ponto de ajuste futuro, caso vire necessidade real (ex. duas ATIs ou duas rodadas do mesmo processo
+decisório precisando de registros distintos no mesmo mês).
+
+---
+
 ## 💰 13/10/2026 — `funcionario_pagamento.valor_total_pago` = soma de 13º+férias+rescisão (dúvida NACAB) — ⏳ corrigir exemplos
 
 **Origem**: pergunta do Rodrigo (NACAB) — *"`valor_total_pago = soma(valor_total_pago_13,
