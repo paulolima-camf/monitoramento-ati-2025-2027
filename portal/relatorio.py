@@ -252,6 +252,28 @@ def relatorio_lista_view(request):
                  'pode_enviar': estado in RASCUNHO_ENVIAVEL,
                  'faltando': faltando_rotulos(registro)})
 
+        # Carry-over (Fase 4, redesenhado 14/10/2026, caso real ADAI): entrega datada cujo mês já
+        # passou e que ainda não tem registro CONCLUÍDO pra aquele período específico reaparece
+        # como "Atrasada desde <mês>" em todo mês seguinte — "o sumiço é o bug", não trava o envio
+        # das outras metas. Ao resolver (concluída), o registro grava no período ORIGINAL (não no
+        # mês em que foi de fato preenchida), e a linha para de aparecer aqui.
+        for p in cat.prazos_vencidos(ano, mes, reg.grupo_plano_trabalho):
+            meta = p.meta_padrao_monitoramento
+            periodo_original = cat.mes_valor(p.data_prevista.year, p.data_prevista.month)
+            registro_original = _registros_da_conta(insts).filter(
+                meta_padrao_monitoramento=meta, regiao=reg, periodo_avaliatorio=periodo_original).first()
+            if registro_original is not None and registro_original.situacao_execucao == 'concluida':
+                continue  # resolvida — some da lista de atrasadas
+            estado = estado_de(registro_original)
+            planos['Participação Informada' if eh_pi(meta) else 'Anexo I.1'].append(
+                {'meta': meta, 'regiao': reg, 'entregas': [],
+                 'observacao': f'Atrasada desde {cat.mes_display(p.data_prevista.year, p.data_prevista.month)}',
+                 'atrasada': True, 'periodo_original': periodo_original,
+                 'registro': registro_original, 'preenchida': registro_original is not None,
+                 'estado': estado, 'pode_enviar': estado in RASCUNHO_ENVIAVEL,
+                 'faltando': faltando_rotulos(registro_original), 'disponivel': True})
+            # Não soma em total/feitas — é de outro período, fora do "X de Y preenchidas" deste mês.
+
     # As metas especiais sem data e as espelho (acima) entram na tabela DEPOIS do loop principal,
     # cada uma já ordenada dentro do próprio loop — mas como são laços separados, ficavam em
     # blocos soltos no fim da lista em vez de intercaladas por código (achado do João, 13/10).

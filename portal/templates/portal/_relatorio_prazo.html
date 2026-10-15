@@ -1,4 +1,5 @@
-{% if l.entregas %}
+{% if l.atrasada %}<span class="pill pill-bad">{{ l.observacao }}</span>
+{% elif l.entregas %}
 {% for e in l.entregas %}{% if e.data_prevista %}<span class="pill pill-accent">Vence em {{ e.data_prevista|date:"d/m" }}</span>{% else %}nº{{ e.n_entrega }}{% endif %}{% if not forloop.last %}<br>{% endif %}{% endfor %}
 {% elif not l.disponivel %}<span class="pill pill-muted">{{ l.observacao|default:"—" }}</span>
 {% else %}{{ l.observacao|default:"—" }}

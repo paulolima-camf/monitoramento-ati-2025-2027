@@ -19,6 +19,7 @@ from django.utils import timezone
 
 from ati_orc.models import atividade
 from ati_acomp.models import espaco_participativo
+from camf import catalogo_datas as cat
 from camf import monitoramento_regras as regras
 from camf.models import (categoria_espaco_participativo, criterio_qualidade_meta,
                          meta_padrao_monitoramento, meta_padrao_monitoramento_criterio,
@@ -682,6 +683,47 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertNotContains(r, '<th>Envio</th>')
         self.assertNotContains(r, '<th>Entrega prevista</th>')
         self.assertContains(r, 'Vence em 15/09')
+
+
+class CarryOverAtrasada(MonitoramentoBase):
+    """Fase 4 (redesenhado 14/10/2026, caso real ADAI): entrega vencida sem registro concluído
+    reaparece como "Atrasada desde <mês>" em todo mês seguinte — "o sumiço é o bug"."""
+
+    def test_prazos_vencidos_so_depois_do_proprio_mes(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        self.assertFalse(any(p.meta_padrao_monitoramento_id == self.meta_pad.id
+                             for p in cat.prazos_vencidos(2026, 9, 'padrao')))
+        self.assertTrue(any(p.meta_padrao_monitoramento_id == self.meta_pad.id
+                            for p in cat.prazos_vencidos(2026, 10, 'padrao')))
+
+    def test_reaparece_como_atrasada_sem_registro(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        # Decoy só pra "outubro" entrar no catálogo de meses disponíveis (meses_disponiveis deriva
+        # o intervalo das datas que existem no catálogo — em produção, dezenas de outras metas já
+        # fazem isso naturalmente; aqui o cenário tem só uma meta, precisa de uma segunda data.
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-20')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        self.assertContains(r, 'Atrasada desde Setembro')
+        self.assertContains(r, 'pill-bad')
+
+    def test_resolvida_grava_no_periodo_original_e_some_da_lista(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-20')
+        registro_entrega.objects.create(
+            id_externo='co1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            situacao_prazo='atraso', dt_prevista='2026-09-15',
+            dt_entrega='2026-11-14')  # resolvida tarde, no período original
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        self.assertNotContains(r, 'Atrasada desde Setembro')
+        reg = registro_entrega.objects.get(id_externo='co1')
+        self.assertEqual(reg.periodo_avaliatorio, '2026-09')
+        self.assertEqual(regras.nota_prazo(reg), Decimal('0'))  # bem fora do período avaliatório
 
 
 class LinhaClicavelPanorama(MonitoramentoBase):

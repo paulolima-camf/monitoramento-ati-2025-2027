@@ -55,7 +55,7 @@
         {% if l.registro %}
         <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_editar' l.registro.pk %}" aria-label="Abrir meta {{ l.meta.codigo }} — {{ l.regiao.codigo }}">
         {% elif pode_registrar and l.disponivel %}
-        <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ mes_valor }}&meta={{ l.meta.id }}" aria-label="Registrar meta {{ l.meta.codigo }} — {{ l.regiao.codigo }}">
+        <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ l.periodo_original|default:mes_valor }}&meta={{ l.meta.id }}" aria-label="Registrar meta {{ l.meta.codigo }} — {{ l.regiao.codigo }}">
         {% else %}
         <tr>
         {% endif %}

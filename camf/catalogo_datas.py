@@ -193,6 +193,19 @@ def metas_do_mes_com_preview(ano, mes, regiao):
     return resultado
 
 
+def prazos_vencidos(ano, mes, grupo):
+    """Entregas datadas cujo mês (o fim da própria janela, `meta_prazo.data_prevista`) já passou em
+    relação a (ano, mes) — candidatas a "Atrasada desde `<mês>`" no panorama (Fase 4, carry-over,
+    redesenhado 14/10/2026 a partir do caso real da ADAI — prestação de contas prevista pra 29/09,
+    cumprida só em novembro). Só a parte de DATA: quem chama (`relatorio_lista_view`) decide se cada
+    uma é atrasada DE FATO, checando se já existe `registro_entrega` concluído pra aquele período
+    específico — esta função não acessa `registro_entrega`, só o catálogo de datas, mesmo padrão de
+    `prazos_do_mes`. Sem limite de quantos meses atrás: uma pendência de 3 meses continua aparecendo
+    até ser resolvida ("o sumiço é o bug" — ver Fase 4 do plano)."""
+    alvo = _idx(ano, mes)
+    return [p for p, _ini, fim in _janelas_todas_entregas(grupo) if fim < alvo]
+
+
 def metas_do_mes(ano, mes, regiao):
     """{meta_padrao -> [meta_prazo,...]} das metas que aparecem no mês, para a região (usa o grupo)."""
     por_meta = {}
