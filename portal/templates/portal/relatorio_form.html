@@ -78,49 +78,6 @@
         {% if editando %}
         <div class="field"><label>ID Meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.codigo }}</div></div>
         <div class="field"><label>Descrição da meta</label><div class="valor-fixo" id="meta-desc">{{ descricao_meta_exibida }}</div></div>
-        {% if entrega_info.rotulos_opcoes or entrega_info.nota_redundancia or entrega_info.periodicidade %}
-        <div class="field">
-          <label>Informações da Entrega</label>
-          <div class="painel-entrega">
-            {% if entrega_info.rotulos_opcoes %}
-            {% if pode_editar %}
-            <label for="entrega-rotulo-edit">Qual processo decisório está sendo relatado?</label>
-            <select name="entrega_rotulo" id="entrega-rotulo-edit" form="form-relatorio" required>
-              <option value="">— escolha —</option>
-              {% for op in entrega_info.rotulos_opcoes %}
-              <option value="{{ op.n }}" {% if op.n == entrega_info.n_atual %}selected{% endif %}>{{ op.rotulo }}</option>
-              {% endfor %}
-            </select>
-            <div class="field-hint" id="aviso-espelho-edit"></div>
-            {{ entrega_info.avisos_espelho|json_script:"avisos-espelho-edit" }}
-            {{ entrega_info.descricoes_dinamicas|json_script:"descricoes-dinamicas-edit" }}
-            <script>
-              (function () {
-                var sel = document.getElementById('entrega-rotulo-edit');
-                var aviso = document.getElementById('aviso-espelho-edit');
-                var avisos = JSON.parse(document.getElementById('avisos-espelho-edit').textContent);
-                var descricoes = JSON.parse(document.getElementById('descricoes-dinamicas-edit').textContent);
-                var campoMeta = document.getElementById('meta-desc');
-                var descricaoOficial = '{{ registro.meta_padrao_monitoramento.descricao|escapejs }}';
-                function atualizar() {
-                  aviso.textContent = avisos[sel.value] || '';
-                  if (campoMeta) { campoMeta.textContent = descricoes[sel.value] || descricaoOficial; }
-                }
-                sel.addEventListener('change', atualizar);
-                atualizar();
-              })();
-            </script>
-            {% else %}
-            {% for op in entrega_info.rotulos_opcoes %}{% if op.n == entrega_info.n_atual %}
-            <div class="valor-fixo">Processo decisório: {{ op.rotulo }}</div>
-            {% endif %}{% endfor %}
-            {% endif %}
-            {% endif %}
-            {% if entrega_info.nota_redundancia %}<div class="field-hint">{{ entrega_info.nota_redundancia }}</div>{% endif %}
-            {% if entrega_info.periodicidade == 'ultimo_mes_trimestre' %}<div class="field-hint">Só pode ser registrada no último mês do trimestre.</div>{% endif %}
-          </div>
-        </div>
-        {% endif %}
         {% else %}
         <div class="field">
           <label for="meta_padrao_monitoramento">ID Meta</label>
@@ -129,7 +86,6 @@
             {% for m in metas_padrao %}<option value="{{ m.id }}" data-grupo="{{ m.grupo_plano_trabalho }}" {% if dados.meta_padrao_monitoramento == m.id %}selected{% endif %}>{{ m.codigo }}</option>{% endfor %}
           </select>
           <div class="field-hint" id="entrega-ref"></div>
-          <div id="entrega-extra"></div>
         </div>
         <div class="field">
           <label>Descrição da meta</label>
@@ -139,6 +95,67 @@
       </div>
   </div>
 </div>
+
+{% if editando %}
+{% if entrega_info.rotulos_opcoes or entrega_info.nota_redundancia or entrega_info.periodicidade or registro.dt_prevista %}
+<div class="panel" id="bloco-contexto-entrega">
+  <div class="panel-head"><div><h3>Contexto da Entrega</h3></div></div>
+  <div class="panel-body pad">
+    <div class="painel-entrega">
+      {% if registro.dt_prevista %}
+      <div class="contexto-data-prevista">Data prevista: <strong>{{ registro.dt_prevista|date:"d/m/Y" }}</strong></div>
+      {% else %}
+      <div class="contexto-data-prevista contexto-data-prevista-ausente">Sem data prevista cadastrada — depende de cronograma externo (ver nota da Nota de Prazo na Seção 3).</div>
+      {% endif %}
+      {% if entrega_info.rotulos_opcoes %}
+      {% if pode_editar %}
+      <label for="entrega-rotulo-edit">Qual processo decisório está sendo relatado?</label>
+      <select name="entrega_rotulo" id="entrega-rotulo-edit" form="form-relatorio" required>
+        <option value="">— escolha —</option>
+        {% for op in entrega_info.rotulos_opcoes %}
+        <option value="{{ op.n }}" {% if op.n == entrega_info.n_atual %}selected{% endif %}>{{ op.rotulo }}</option>
+        {% endfor %}
+      </select>
+      <div class="aviso-correlacao" id="aviso-espelho-edit"></div>
+      {{ entrega_info.avisos_espelho|json_script:"avisos-espelho-edit" }}
+      {{ entrega_info.descricoes_dinamicas|json_script:"descricoes-dinamicas-edit" }}
+      <script>
+        (function () {
+          var sel = document.getElementById('entrega-rotulo-edit');
+          var aviso = document.getElementById('aviso-espelho-edit');
+          var avisos = JSON.parse(document.getElementById('avisos-espelho-edit').textContent);
+          var descricoes = JSON.parse(document.getElementById('descricoes-dinamicas-edit').textContent);
+          var campoMeta = document.getElementById('meta-desc');
+          var descricaoOficial = '{{ registro.meta_padrao_monitoramento.descricao|escapejs }}';
+          function atualizar() {
+            aviso.textContent = avisos[sel.value] || '';
+            aviso.hidden = !avisos[sel.value];
+            if (campoMeta) { campoMeta.textContent = descricoes[sel.value] || descricaoOficial; }
+          }
+          sel.addEventListener('change', atualizar);
+          atualizar();
+        })();
+      </script>
+      {% else %}
+      {% for op in entrega_info.rotulos_opcoes %}{% if op.n == entrega_info.n_atual %}
+      <div class="valor-fixo">Processo decisório: {{ op.rotulo }}</div>
+      {% endif %}{% endfor %}
+      {% endif %}
+      {% endif %}
+      {% if entrega_info.nota_redundancia %}<div class="field-hint">{{ entrega_info.nota_redundancia }}</div>{% endif %}
+      {% if entrega_info.periodicidade == 'ultimo_mes_trimestre' %}<div class="field-hint">Só pode ser registrada no último mês do trimestre.</div>{% endif %}
+    </div>
+  </div>
+</div>
+{% endif %}
+{% else %}
+<div class="panel" id="bloco-contexto-entrega" hidden>
+  <div class="panel-head"><div><h3>Contexto da Entrega</h3></div></div>
+  <div class="panel-body pad">
+    <div class="painel-entrega" id="entrega-extra"></div>
+  </div>
+</div>
+{% endif %}
 
 <div class="panel">
   <div class="panel-head"><div><h3>2. Execução e acompanhamento</h3></div></div>
@@ -689,6 +706,7 @@
     var painel = document.getElementById('sec-dd-painel');
     var ref = document.getElementById('entrega-ref');
     var extra = document.getElementById('entrega-extra');
+    var blocoContexto = document.getElementById('bloco-contexto-entrega');
     var selT = document.getElementById('plano-tipo');
     if (!selM) { return; }
 
@@ -793,14 +811,24 @@
           : ('Entregas no período: ' + ents.length));
       }
       if (extra) {
-        extra.innerHTML = ''; extra.className = '';
+        extra.innerHTML = '';
         var info = meta ? metasExtra[meta] : null;
+        // Data prevista (item A/D, Fase 1c): meta datada comum usa a entrega do catálogo do mês;
+        // meta "sem data" (info) não tem dt_prevista — mostra o aviso de cronograma externo.
+        var ents = meta ? ((catalogo[mes()] || {})[meta]) : null;
+        var dtPrevista = (ents && ents.length === 1) ? ents[0].data : null;
+        if (blocoContexto) { blocoContexto.hidden = !(info || dtPrevista); }
+        if (dtPrevista) {
+          var linhaData = document.createElement('div'); linhaData.className = 'contexto-data-prevista';
+          linhaData.innerHTML = 'Data prevista: <strong>' + dtPrevista.split('-').reverse().join('/') + '</strong>';
+          extra.appendChild(linhaData);
+        } else if (info) {
+          var linhaSemData = document.createElement('div');
+          linhaSemData.className = 'contexto-data-prevista contexto-data-prevista-ausente';
+          linhaSemData.textContent = 'Sem data prevista cadastrada — depende de cronograma externo (ver nota da Nota de Prazo na Seção 3).';
+          extra.appendChild(linhaSemData);
+        }
         if (info) {
-          extra.className = 'painel-entrega';
-          var titulo = document.createElement('div');
-          titulo.innerHTML = '<strong>Informações da Entrega</strong>';
-          titulo.style.marginBottom = '6px';
-          extra.appendChild(titulo);
           if (info.rotulos && info.rotulos.length) {
             var lab = document.createElement('label');
             lab.textContent = 'Qual processo decisório está sendo relatado?';
@@ -820,7 +848,7 @@
             // Aviso de espelho/sugestão (14/10/2026): avisa ANTES de salvar o que esse processo
             // específico aciona em outra meta (ex. 4 → meta 12 espelha tudo; 1-3 → meta 17/14
             // só pré-seleciona o seletor).
-            var avisoEspelho = document.createElement('div'); avisoEspelho.className = 'field-hint';
+            var avisoEspelho = document.createElement('div'); avisoEspelho.className = 'aviso-correlacao'; avisoEspelho.hidden = true;
             extra.appendChild(avisoEspelho);
             // Descrição curta e dinâmica (14/10/2026): troca o texto oficial completo pelo
             // específico do processo escolhido — volta ao texto oficial se desmarcar.
@@ -828,6 +856,7 @@
             function atualizarAvisoEEDescricao() {
               var texto = (info.avisos_espelho || {})[sel.value];
               avisoEspelho.textContent = texto || '';
+              avisoEspelho.hidden = !texto;
               if (campoMeta) {
                 var dinamica = (info.descricoes_dinamicas || {})[sel.value];
                 campoMeta.textContent = dinamica || descricaoOficial;

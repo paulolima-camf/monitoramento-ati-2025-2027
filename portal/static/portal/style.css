@@ -646,6 +646,18 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
 .painel-entrega .field:last-child { margin-bottom: 0; }
 .painel-entrega .field-hint { margin-top: 0; }
 
+/* Painel "Contexto da Entrega" (Fase 1c, 15/10/2026): data prevista precisa se destacar — não é
+   mais um field-hint apagado, é a primeira coisa que a ATI vê ao abrir a meta. */
+.contexto-data-prevista { font-size: 14px; margin-bottom: 8px; }
+.contexto-data-prevista-ausente { color: var(--muted); font-size: 13px; }
+
+/* Aviso de correlação entre metas (ex. 7 ↔ 12/17) — antes era um field-hint cinza de 12px, fácil
+   de ignorar; agora é a informação mais importante da tela quando existe (achado do João). */
+.aviso-correlacao {
+  margin: 8px 0; padding: 10px 12px; border-radius: var(--radius-sm);
+  background: var(--accent-soft); color: var(--accent-strong); font-size: 13px; line-height: 1.5;
+}
+
 /* Botão de ação destrutiva, preenchido — diferente do `.btn-danger`, que é só texto vermelho
    numa listagem. Aqui é o "Excluir" que confirma de verdade. */
 /* `color: #fff` aqui ficaria ilegível no escuro: `--bad` virou salmão claro, e branco sobre
