@@ -39,6 +39,11 @@ from .views import escopo_do_usuario, instituicoes_do_usuario
 CAMPOS_TEXTO = ['justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos',
                 'acomp_camf_descricao']
 
+# Estados de rascunho a partir dos quais dá pra clicar "Enviar" no panorama (Fase 1c, item I,
+# 15/10/2026): enviar incompleto passou a ser permitido, com alerta — deixou de exigir
+# 'rascunho_completo' sozinho.
+RASCUNHO_ENVIAVEL = ('rascunho_completo', 'rascunho_incompleto')
+
 
 _RE_NUM_CODIGO = re.compile(r'(\D*)(\d+)')
 
@@ -153,7 +158,15 @@ def relatorio_lista_view(request):
             return 'validado'
         if registro.status == 'rejeitado':
             return 'rejeitado'
+        if registro.status == 'pendente' and _campos_faltando(registro):
+            # Enviado mesmo incompleto (item I, Fase 1c, 15/10/2026) — ainda sem revisão da CAMF.
+            return 'enviado_incompleto'
         return 'enviado_pendente'
+
+    def faltando_rotulos(registro):
+        """Só os rótulos (sem a chave) — alimenta o `confirm()` do botão Enviar quando incompleto
+        (item I, Fase 1c)."""
+        return [f['rotulo'] for f in _campos_faltando(registro)] if registro else []
 
     ORDEM = ['Anexo I.1', 'Participação Informada']
     planos = {k: [] for k in ORDEM}        # metas do mês, por plano
@@ -170,8 +183,8 @@ def relatorio_lista_view(request):
             if info['ativo']:
                 linha = {'meta': meta, 'regiao': reg, 'entregas': info['prazos'],
                          'registro': registro, 'preenchida': registro is not None,
-                         'estado': estado, 'pode_enviar': estado == 'rascunho_completo',
-                         'disponivel': True}
+                         'estado': estado, 'pode_enviar': estado in RASCUNHO_ENVIAVEL,
+                         'faltando': faltando_rotulos(registro), 'disponivel': True}
                 total += 1
                 feitas += 1 if registro else 0
             else:
@@ -200,7 +213,8 @@ def relatorio_lista_view(request):
             planos['Participação Informada' if eh_pi(meta) else 'Anexo I.1'].append(
                 {'meta': meta, 'regiao': reg, 'entregas': [], 'observacao': observacao,
                  'registro': registro, 'preenchida': registro is not None, 'estado': estado,
-                 'pode_enviar': liberada and estado == 'rascunho_completo', 'disponivel': liberada})
+                 'pode_enviar': liberada and estado in RASCUNHO_ENVIAVEL,
+                 'faltando': faltando_rotulos(registro), 'disponivel': liberada})
             if liberada:
                 total += 1
                 feitas += 1 if registro else 0
@@ -221,7 +235,8 @@ def relatorio_lista_view(request):
                  'observacao': f'Mesmos dados da meta {meta_espelho.espelha_meta.codigo} '
                                f'(entrega {meta_espelho.espelha_n_entrega})',
                  'registro': registro, 'preenchida': True, 'estado': estado,
-                 'pode_enviar': estado == 'rascunho_completo', 'disponivel': True})
+                 'pode_enviar': estado in RASCUNHO_ENVIAVEL,
+                 'faltando': faltando_rotulos(registro), 'disponivel': True})
             total += 1
             feitas += 1
 
@@ -234,7 +249,8 @@ def relatorio_lista_view(request):
             sem_planos['Participação Informada' if eh_pi(meta) else 'Anexo I.1'].append(
                 {'meta': meta, 'regiao': reg, 'liberada': liberada, 'registro': registro,
                  'preenchida': registro is not None, 'estado': estado,
-                 'pode_enviar': estado == 'rascunho_completo'})
+                 'pode_enviar': estado in RASCUNHO_ENVIAVEL,
+                 'faltando': faltando_rotulos(registro)})
 
     # As metas especiais sem data e as espelho (acima) entram na tabela DEPOIS do loop principal,
     # cada uma já ordenada dentro do próprio loop — mas como são laços separados, ficavam em
@@ -281,21 +297,28 @@ def relatorio_enviar_view(request, pk):
     """Ação "Enviar" — PRIORIDADE do João, 08/10: mora no panorama (lista), não no formulário
     individual. Reaproveita a trava e a trilha de auditoria que o Paulo já implementou (achava
     nota 2 no módulo de revisão): grava `enviado_em` + `preenchido_por` e um evento 'enviado' em
-    `registro_entrega_historico`, só quando não falta nenhum campo bloqueante."""
+    `registro_entrega_historico`.
+
+    Enviar incompleto é PERMITIDO desde 15/10/2026 (Fase 1c, item I, pedido do João): na prática a
+    ATI às vezes entrega parcialmente, e travar o envio só forçava "completar" artificialmente ou
+    represava o relatório indefinidamente — mesmo padrão que "Salvar rascunho" já seguia (avisa,
+    não bloqueia). O JS do panorama pede confirmação explícita antes do POST quando está
+    incompleto; aqui só varia a mensagem."""
     insts = instituicoes_do_usuario(request.user)
     registro = get_object_or_404(_registros_da_conta(insts), pk=pk)
     if request.method == 'POST' and registro.enviado_em is None:
         faltando = _campos_faltando(registro)
+        with transaction.atomic():
+            registro.enviado_em = timezone.now()
+            registro.preenchido_por = request.user
+            registro.save(update_fields=['enviado_em', 'preenchido_por'])
+            registro_entrega_historico.objects.create(
+                registro_entrega=registro, tipo_evento='enviado', usuario=request.user)
         if faltando:
-            messages.warning(request, 'Não dá para enviar — ainda falta: '
-                             + ', '.join(f['rotulo'] for f in faltando) + '.')
+            messages.warning(request, 'Relatório enviado — a edição fica travada até a CAMF '
+                             'revisar. Enviado como incompleto (faltava: '
+                             + ', '.join(f['rotulo'] for f in faltando) + '); a CAMF vai ver essa pendência.')
         else:
-            with transaction.atomic():
-                registro.enviado_em = timezone.now()
-                registro.preenchido_por = request.user
-                registro.save(update_fields=['enviado_em', 'preenchido_por'])
-                registro_entrega_historico.objects.create(
-                    registro_entrega=registro, tipo_evento='enviado', usuario=request.user)
             messages.success(request, 'Relatório enviado — a edição fica travada até a CAMF revisar.')
     return redirect(f"{reverse('portal:relatorio')}?mes={registro.periodo_avaliatorio}")
 

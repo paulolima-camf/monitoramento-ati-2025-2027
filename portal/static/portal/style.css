@@ -667,6 +667,10 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
   background: var(--warn-soft);
 }
 
+/* `.form-enviar` (Fase 1c, item I) é só um gancho de JS pro confirm() de envio incompleto — sem
+   estilo próprio além do que `.inline-form` já dá (as duas classes convivem no mesmo elemento). */
+.form-enviar { margin: 0; }
+
 /* Botão de ação destrutiva, preenchido — diferente do `.btn-danger`, que é só texto vermelho
    numa listagem. Aqui é o "Excluir" que confirma de verdade. */
 /* `color: #fff` aqui ficaria ilegível no escuro: `--bad` virou salmão claro, e branco sobre

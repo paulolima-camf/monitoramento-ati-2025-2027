@@ -411,17 +411,22 @@ class EnvioRelatorio(MonitoramentoBase):
         hist = registro_entrega_historico.objects.get(registro_entrega=reg, tipo_evento='enviado')
         self.assertEqual(hist.usuario, self.user_nacab)
 
-    def test_enviar_recusado_com_campo_obrigatorio_faltando(self):
+    def test_enviar_incompleto_e_permitido_com_aviso(self):
+        """Fase 1c, item I (15/10/2026): enviar incompleto deixou de ser bloqueado — vira aviso,
+        igual ao "Salvar rascunho" (achado do João: travar só forçava completar artificialmente
+        ou represava o relatório)."""
         reg = registro_entrega.objects.create(
             id_externo='env2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
             regiao=self.r3, periodo_avaliatorio='2026-09',
             situacao_execucao='nao_iniciada', situacao_prazo='atencao')  # exige justificativa
         r = self.entrar(self.user_nacab).post(
             reverse('portal:relatorio_enviar', args=[reg.pk]), follow=True)
-        self.assertContains(r, 'Não dá para enviar')
+        self.assertContains(r, 'Enviado como incompleto')
+        self.assertContains(r, 'Justificativa')
         reg.refresh_from_db()
-        self.assertIsNone(reg.enviado_em)
-        self.assertFalse(registro_entrega_historico.objects.filter(registro_entrega=reg).exists())
+        self.assertIsNotNone(reg.enviado_em)
+        self.assertTrue(registro_entrega_historico.objects.filter(
+            registro_entrega=reg, tipo_evento='enviado').exists())
 
     def test_enviar_de_outra_ati_recebe_404(self):
         reg = registro_entrega.objects.create(
@@ -612,7 +617,7 @@ class IndicadorPanorama(MonitoramentoBase):
             regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
             situacao_prazo='dentro')  # Concluída sem dt_entrega/evidência/quantidade: incompleto.
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
-        self.assertContains(r, 'Incompleto')
+        self.assertContains(r, 'Em aberto')
         self.assertNotContains(r, '>Completo<')
 
     def test_devolvido_pela_camf_nao_confunde_com_incompleto_de_rascunho(self):
@@ -651,6 +656,32 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertNotContains(r, '>Incompleto<')
         # mas a linha continua clicável, porque o registro já existe (só falta preencher)
         self.assertContains(r, f'data-href="{reverse("portal:relatorio_editar", args=[reg.pk])}"')
+
+    def test_enviado_incompleto_mostra_pilula_propria(self):
+        """Fase 1c, item I (15/10/2026): enviado mesmo faltando campo — pílula própria, distinta
+        de "Enviado em dd/mm" (completo) e de "Em aberto" (rascunho, nunca enviado)."""
+        self._com_entrega_datada()
+        registro_entrega.objects.create(
+            id_externo='ip5', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            situacao_prazo='dentro', enviado_em=timezone.now())  # concluída sem evidência: falta campo
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'incompleto')
+        self.assertContains(r, 'Enviado em')
+
+    def test_colunas_renomeadas_e_prazo_destacado(self):
+        """Fase 1c, item J (15/10/2026): "Status"/"Envio"/"Entrega prevista" viram "Execução"/
+        "Status do envio"/"Prazo", e a coluna Prazo destaca "Vence em dd/mm" pra entrega dentro
+        do mês selecionado."""
+        self._com_entrega_datada()
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, '<th>Execução</th>')
+        self.assertContains(r, '<th>Status do envio</th>')
+        self.assertContains(r, '<th>Prazo</th>')
+        self.assertNotContains(r, '<th>Status</th>')
+        self.assertNotContains(r, '<th>Envio</th>')
+        self.assertNotContains(r, '<th>Entrega prevista</th>')
+        self.assertContains(r, 'Vence em 15/09')
 
 
 class LinhaClicavelPanorama(MonitoramentoBase):

@@ -48,7 +48,7 @@
     {% if bloco.linhas %}
     <table class="data">
       <thead>
-        <tr><th>Meta</th><th>Descrição</th><th>Região</th><th>Entrega prevista</th><th>Envio</th><th>Status</th><th></th></tr>
+        <tr><th>Meta</th><th>Descrição</th><th>Região</th><th>Prazo</th><th>Status do envio</th><th>Execução</th><th></th></tr>
       </thead>
       <tbody>
         {% for l in bloco.linhas %}
@@ -62,14 +62,12 @@
           <td>{{ l.meta.codigo }}</td>
           <td class="col-desc">{{ l.meta.descricao }}</td>
           <td>{{ l.regiao.codigo }}</td>
-          <td>
-            {% for e in l.entregas %}nº{{ e.n_entrega }}{% if e.data_prevista %} · {{ e.data_prevista|date:"d/m/Y" }}{% endif %}{% if not forloop.last %}<br>{% endif %}{% empty %}{{ l.observacao|default:"—" }}{% endfor %}
-          </td>
+          <td>{% include 'portal/_relatorio_prazo.html' with l=l %}</td>
           <td>{% include 'portal/_relatorio_estado_pill.html' with estado=l.estado l=l %}</td>
           <td>{% if l.registro %}{{ l.registro.get_situacao_execucao_display|default:"—" }}{% else %}—{% endif %}</td>
           <td class="acoes">
             {% if l.pode_enviar %}
-            <form method="post" action="{% url 'portal:relatorio_enviar' l.registro.pk %}" class="inline-form">
+            <form method="post" action="{% url 'portal:relatorio_enviar' l.registro.pk %}" class="inline-form form-enviar" data-faltando="{{ l.faltando|join:', ' }}">
               {% csrf_token %}<button type="submit" class="btn btn-primary btn-sm">Enviar</button>
             </form>
             {% endif %}
@@ -90,7 +88,7 @@
       após o ciclo") — a ATI pode registrá-las em qualquer mês.</p>
     <div class="table-wrap">
       <table class="data">
-        <thead><tr><th>Meta</th><th>Descrição</th><th>Região</th><th>Envio</th><th></th></tr></thead>
+        <thead><tr><th>Meta</th><th>Descrição</th><th>Região</th><th>Status do envio</th><th></th></tr></thead>
         <tbody>
           {% for l in bloco.sem_data %}
           {% if l.registro %}
@@ -106,7 +104,7 @@
             <td>{% include 'portal/_relatorio_estado_pill.html' with estado=l.estado l=l %}</td>
             <td class="acoes">
               {% if l.pode_enviar %}
-              <form method="post" action="{% url 'portal:relatorio_enviar' l.registro.pk %}" class="inline-form">
+              <form method="post" action="{% url 'portal:relatorio_enviar' l.registro.pk %}" class="inline-form form-enviar" data-faltando="{{ l.faltando|join:', ' }}">
                 {% csrf_token %}<button type="submit" class="btn btn-primary btn-sm">Enviar</button>
               </form>
               {% elif not l.liberada %}<span class="field-hint">Só no último mês do trimestre</span>{% endif %}
@@ -138,6 +136,18 @@
       if (ev.key === 'Enter' || ev.key === ' ') {
         ev.preventDefault();
         window.location = tr.dataset.href;
+      }
+    });
+  });
+
+  // Enviar mesmo incompleto (Fase 1c, item I, 15/10/2026): antes o botão só aparecia quando o
+  // rascunho estava 100% completo; agora aparece também incompleto, com confirmação explícita
+  // aqui — cancelar não envia nada. `data-faltando` vem vazio quando já está completo (sem popup).
+  document.querySelectorAll('form.form-enviar').forEach(function (form) {
+    form.addEventListener('submit', function (ev) {
+      var faltando = form.dataset.faltando;
+      if (faltando && !window.confirm('Este relatório está incompleto: faltam ' + faltando + '. Enviar assim mesmo?')) {
+        ev.preventDefault();
       }
     });
   });
