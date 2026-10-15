@@ -452,6 +452,51 @@ class EnvioRelatorio(MonitoramentoBase):
         self.assertEqual(hist.usuario, self.user_nacab)
 
 
+class NotaSoQuandoConcluida(MonitoramentoBase):
+    """Fase 1c, item H (15/10/2026): nota só é calculada/gravada quando a situação é "Concluída" —
+    "Não iniciada"/"Em andamento" não abrem os campos de prazo/qualidade/quantidade
+    (campos_visiveis), então não há nada real a avaliar; antes disso as notas eram forçadas a 0
+    silenciosamente e a mensagem sempre dizia "Nota recalculada.", mesmo sem nada pra recalcular."""
+
+    def test_em_andamento_grava_notas_none_sem_mencionar_nota(self):
+        reg = registro_entrega.objects.create(
+            id_externo='notah1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'situacao_execucao': 'em_andamento', 'situacao_prazo': 'dentro'}, follow=True)
+        self.assertContains(r, 'Relatório salvo.')
+        self.assertNotContains(r, 'Nota recalculada')
+        reg.refresh_from_db()
+        self.assertIsNone(reg.nota_item)
+        self.assertIsNone(reg.nota_prazo)
+        self.assertIsNone(reg.nota_qualidade)
+        self.assertIsNone(reg.nota_quantidade)
+
+    def test_concluida_continua_gravando_nota_e_mensagem_normal(self):
+        reg = registro_entrega.objects.create(
+            id_externo='notah2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'situacao_execucao': 'concluida', 'situacao_prazo': 'dentro',
+            'dt_entrega': '2026-09-15', 'qtd_metas_aplicadas': '150'}, follow=True)
+        self.assertContains(r, 'Relatório salvo. Nota recalculada.')
+        reg.refresh_from_db()
+        self.assertIsNotNone(reg.nota_item)
+        self.assertEqual(reg.nota_quantidade, Decimal('6'))
+
+    def test_sai_de_concluida_zera_notas_tambem(self):
+        reg = registro_entrega.objects.create(
+            id_externo='notah3', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            situacao_prazo='dentro', dt_entrega='2026-09-15', qtd_metas_aplicadas=150,
+            nota_item=Decimal('5'), nota_quantidade=Decimal('4'))
+        self.entrar(self.user_nacab).post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'situacao_execucao': 'em_andamento', 'situacao_prazo': 'dentro'})
+        reg.refresh_from_db()
+        self.assertIsNone(reg.nota_item)
+        self.assertIsNone(reg.nota_quantidade)
+
+
 class MetasSemData(MonitoramentoBase):
     """Fase 1b (08/10/2026) — metas 100% sem data fixa (catalogo_datas.metas_sem_data): a ATI
     registra em qualquer mês por padrão ('livre'); periodicidade especial

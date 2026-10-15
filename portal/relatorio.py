@@ -414,10 +414,13 @@ def relatorio_novo_view(request):
                     r.n_entrega = int(dados['entrega_rotulo'])
                 _aplicar_campos(r, dados)
                 r.save()
-                notas = regras.calcular_notas(r)
-                for campo, valor in notas.items():
-                    setattr(r, campo, valor)
-                r.save()
+                # Nota só faz sentido quando a meta está Concluída (item H, Fase 1c) — mesma régua
+                # do editar_view, pro caso raro de já nascer Concluída na criação.
+                if r.situacao_execucao == 'concluida':
+                    notas = regras.calcular_notas(r)
+                    for campo, valor in notas.items():
+                        setattr(r, campo, valor)
+                    r.save()
                 registro_entrega_historico.objects.create(
                     registro_entrega=r, tipo_evento='criado', usuario=request.user)
                 _sincronizar_vinculos(r, inst, dados)
@@ -592,17 +595,29 @@ def relatorio_editar_view(request, pk):
                     registro.dt_entrega = None
                     registro.qtd_metas_aplicadas = None
                     limpou = True
-                notas = regras.calcular_notas(registro)
-                for campo, valor in notas.items():
-                    setattr(registro, campo, valor)
+                # Nota só faz sentido quando a meta está Concluída (item H, Fase 1c, achado do
+                # João 14/10/2026): "Não iniciada"/"Em andamento" nem abrem os campos de
+                # prazo/qualidade/quantidade (campos_visiveis), então não há nada real a avaliar —
+                # grava None (não 0) nesses casos, igual já acontece quando a meta DEIXA de ser
+                # Concluída (limpeza acima).
+                if registro.situacao_execucao == 'concluida':
+                    notas = regras.calcular_notas(registro)
+                    for campo, valor in notas.items():
+                        setattr(registro, campo, valor)
+                else:
+                    for campo in ('nota_prazo', 'nota_qualidade', 'nota_quantidade',
+                                  'nota_item', 'nota_item_sem_pesquisa'):
+                        setattr(registro, campo, None)
                 registro.save()
                 _sincronizar_vinculos(registro, inst, request.POST)
             if limpou:
                 messages.success(request, 'Relatório salvo — como a situação deixou de ser '
                                           '"Concluída", as evidências, a data de entrega e a '
                                           'quantidade foram apagadas.')
-            else:
+            elif registro.situacao_execucao == 'concluida':
                 messages.success(request, 'Relatório salvo. Nota recalculada.')
+            else:
+                messages.success(request, 'Relatório salvo.')
             faltando = _campos_faltando(registro)
             if faltando:
                 messages.warning(request, 'Ainda falta preencher: ' + ', '.join(faltando) + '.')
