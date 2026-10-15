@@ -98,8 +98,14 @@ def nota_prazo(registro):
     no prazo = 10; até 10 dias de atraso = 9; até 20 = 8; até 30 = 7; mais de 30 dias mas ainda
     dentro do período avaliatório (trimestre de `dt_prevista`) = 6; fora do período = 0.
 
-    `None` quando falta `dt_entrega` ou `dt_prevista` — ex. metas "sob demanda", sem data fixa no
-    catálogo (tratamento específico ainda pendente, ver o plano da Fase 1)."""
+    `None` quando falta `dt_entrega` — nada foi relatado ainda, nada a avaliar.
+
+    Meta sem `dt_prevista` cadastrada (sem cronograma próprio, ex. depende de calendário de
+    terceiros) mas já com `dt_entrega`: nota automática **10**, igual ao sistema legado — fica
+    documentado nas evidências (espaços participativos preparatórios/decisórios/devolutivos
+    dentro do ciclo da Entidade Gestora), sujeito a ajuste manual pela CAMF no módulo de revisão
+    se a data não for considerada válida (achado do João, 14/10/2026 — vale pra qualquer meta sem
+    data prevista, não só Anexo I.1/Cáritas)."""
     from datetime import date as _date
     from django.utils.dateparse import parse_date
 
@@ -110,8 +116,10 @@ def nota_prazo(registro):
 
     dt_entrega = _as_date(registro.dt_entrega)
     dt_prevista = _as_date(registro.dt_prevista)
-    if dt_entrega is None or dt_prevista is None:
+    if dt_entrega is None:
         return None
+    if dt_prevista is None:
+        return Decimal('10')
     atraso = (dt_entrega - dt_prevista).days
     if atraso <= 0:
         return Decimal('10')

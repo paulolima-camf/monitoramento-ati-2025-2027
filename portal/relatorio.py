@@ -783,20 +783,37 @@ def _avisos_espelho(meta):
     correlacionada: "espelha" (ver `espelha_meta`) copia TUDO automaticamente (ex. meta 7 entrega
     4 → meta 12); "sugere" (ver `sugere_processo_de`) só pré-seleciona o MESMO processo quando
     essa outra meta for aberta, o conteúdo dela continua independente (ex. meta 7 entrega 1-3 →
-    meta 17/14). Mostrado no painel "Informações da Entrega", achado do João 14/10/2026."""
+    meta 17/14). Mostrado no painel "Contexto da Entrega", achado do João 14/10/2026.
+
+    Bidirecional desde 15/10/2026 (Fase 1c, item B): antes só o lado APONTADO (7/4) recebia aviso
+    — a 17/14 (lado que aponta, via `sugere_processo_de`) ficava sem nada daqui, só com o
+    `nota_redundancia` estático e desatualizado. Agora os dois lados recebem aviso desta função,
+    com o mesmo padrão de frase (o `nota_redundancia` continua existindo no banco como fallback
+    pra meta que tenha correlação mas não se encaixe nos dois mecanismos abaixo)."""
     avisos = {}
+    # Lado apontado: a própria `meta` espelha/é sugerida por outra — quem a referencia.
     for espelho in meta.espelhada_por.all():
         avisos[espelho.espelha_n_entrega] = (
-            f'Ao escolher este processo, o registro da meta {espelho.codigo} é gerado '
-            f'automaticamente (mesmos dados) — não precisa preencher de novo.')
+            f'Ao selecionar esse processo decisório, o registro da meta {espelho.codigo} é criado '
+            f'automaticamente com os mesmos dados — não precisa preencher nada nela.')
     for sugerida in meta.sugerida_por.all():
         ns = meta_prazo.objects.filter(
             meta_padrao_monitoramento=sugerida, rotulo__isnull=False).values_list('n_entrega', flat=True)
         for n in ns:
             avisos[n] = (
-                f'Esse processo também deixa o seletor da meta {sugerida.codigo} pré-selecionado '
-                f'quando você abrir ela (só o seletor — o conteúdo da {sugerida.codigo} continua '
-                f'independente).')
+                f'Ao selecionar esse processo decisório, o mesmo já vem pré-selecionado quando '
+                f'você abrir a meta {sugerida.codigo} — o conteúdo dela continua independente.')
+    # Lado que aponta: a própria `meta` sugere processo de outra — suas entregas rotuladas
+    # (1-3, ex. 17/14) recebem o aviso referenciando a meta de origem (ex. 7/4).
+    if meta.sugere_processo_de_id:
+        ns = meta_prazo.objects.filter(
+            meta_padrao_monitoramento=meta, rotulo__isnull=False).values_list('n_entrega', flat=True)
+        origem = meta.sugere_processo_de.codigo
+        for n in ns:
+            avisos[n] = (
+                f'Ao selecionar esse processo decisório, o mesmo já vem pré-selecionado quando '
+                f'você abrir a meta {origem} — o conteúdo desta entrega (evidências, descrição) '
+                f'continua independente.')
     return avisos
 
 
