@@ -20,6 +20,8 @@ from django.db import transaction
 from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
 
 from ati_camf.models import instituicao, instituicao_regiao
 from camf.models import registro_entrega, registro_entrega_evidencia, registro_entrega_historico
@@ -41,41 +43,94 @@ def _registros_enviados():
             .order_by('-enviado_em'))
 
 
-@login_required(login_url='portal:login')
-def revisao_lista_view(request):
-    _exigir_staff(request)
-    qs = _registros_enviados()
-
-    status_sel = request.GET.get('status', '')
-    if status_sel:
-        qs = qs.filter(status=status_sel)
-
-    ati_sel = request.GET.get('ati', '')
-    periodo_sel = request.GET.get('periodo', '')
-    if periodo_sel:
-        qs = qs.filter(periodo_avaliatorio=periodo_sel)
-
-    # Instituição não é FK direta do registro (sai da região) — filtra em Python, lista é pequena
-    # (um relatório mensal por meta/região/mês, não por lançamento financeiro).
+def _filtrar_por_ati(qs, ati_sel):
+    """Instituição não é FK direta do registro (sai da região) — filtra em Python, lista é pequena
+    (um relatório mensal por meta/região/mês, não por lançamento financeiro)."""
     linhas = []
     for reg in qs:
         inst = _instituicao_do_registro(reg)
         if ati_sel and (inst is None or inst.nome.lower() != ati_sel.lower()):
             continue
         linhas.append({'reg': reg, 'inst': inst})
+    return linhas
+
+
+ABAS_REVISAO = ('pendentes', 'alertas')
+
+
+@login_required(login_url='portal:login')
+def revisao_lista_view(request):
+    """Fila separada por situação (Fase 5, item A, 15/10/2026): só meta Concluída (há evidência)
+    entra como "Pendente" de verdade — "Em andamento"/"Não iniciada" não tem nota pra validar; o
+    que importa ali é `necessita_acomp_camf`, que vira um alerta separado (pedido de apoio, não
+    revisão). A 3ª aba "Geral do mês" (item F2) ainda não existe — fica para quando a página
+    "Relatório do Mês" (ATI × mês) estiver implementada."""
+    _exigir_staff(request)
+    aba = request.GET.get('aba', 'pendentes')
+    if aba not in ABAS_REVISAO:
+        aba = 'pendentes'
+
+    ati_sel = request.GET.get('ati', '')
+    periodo_sel = request.GET.get('periodo', '')
+
+    qs_pendentes = _registros_enviados().filter(situacao_execucao='concluida')
+    qs_alertas = (_registros_enviados()
+                  .filter(necessita_acomp_camf=True)
+                  .exclude(situacao_execucao='concluida'))
+    if periodo_sel:
+        qs_pendentes = qs_pendentes.filter(periodo_avaliatorio=periodo_sel)
+        qs_alertas = qs_alertas.filter(periodo_avaliatorio=periodo_sel)
+
+    status_sel = request.GET.get('status', '')
+    if status_sel and aba == 'pendentes':
+        qs_pendentes = qs_pendentes.filter(status=status_sel)
+
+    linhas_pendentes = _filtrar_por_ati(qs_pendentes, ati_sel)
+    linhas_alertas = _filtrar_por_ati(qs_alertas, ati_sel)
 
     atis = instituicao.objects.filter(instituicao_regiao__dt_fim__isnull=True).distinct().order_by('nome')
     periodos = (_registros_enviados().values_list('periodo_avaliatorio', flat=True)
                 .distinct().order_by('-periodo_avaliatorio'))
 
-    pendentes = sum(1 for l in linhas if l['reg'].status == 'pendente')
+    pendentes_count = sum(1 for l in linhas_pendentes if l['reg'].status == 'pendente')
+    # Alerta respondido não soma mais na contagem "aberta" da aba (item A) — mas continua
+    # listado, com a pílula "Respondido em dd/mm".
+    alertas_abertos_count = sum(1 for l in linhas_alertas if l['reg'].resposta_acomp_camf is None)
     return render(request, 'portal/revisao_lista.html', {
         'pagina_ativa': 'revisao',
-        'linhas': linhas, 'total': len(linhas), 'pendentes': pendentes,
+        'aba': aba,
+        'linhas_pendentes': linhas_pendentes, 'linhas_alertas': linhas_alertas,
+        'total_pendentes': len(linhas_pendentes), 'total_alertas': len(linhas_alertas),
+        'pendentes': pendentes_count, 'alertas_abertos': alertas_abertos_count,
         'atis': atis, 'periodos': periodos,
         'status_choices': registro_entrega._meta.get_field('status').choices,
         'status_sel': status_sel, 'ati_sel': ati_sel, 'periodo_sel': periodo_sel,
     })
+
+
+@login_required(login_url='portal:login')
+def revisao_responder_acomp_view(request, pk):
+    """Fase 5, item A (achado 15/10/2026): sem isso, o alerta de acompanhamento nunca "resolve" e
+    a ATI nunca vê retorno. Cada mês é um registro novo — não existe "reabrir", só responder ou
+    não. A resposta fica visível à ATI no painel "Contexto da Entrega" daquele mês/meta."""
+    _exigir_staff(request)
+    reg = get_object_or_404(registro_entrega, pk=pk, necessita_acomp_camf=True)
+    if request.method != 'POST':
+        return redirect('portal:revisao')
+    resposta = (request.POST.get('resposta_acomp_camf') or '').strip()
+    if not resposta:
+        messages.error(request, 'Escreva uma resposta antes de salvar.')
+        return redirect(f"{reverse('portal:revisao')}?aba=alertas")
+    with transaction.atomic():
+        reg.resposta_acomp_camf = resposta
+        reg.dt_resposta_acomp_camf = timezone.now()
+        reg.resposta_acomp_por = request.user
+        reg.save()
+        registro_entrega_historico.objects.create(
+            registro_entrega=reg, tipo_evento='resposta_acomp', usuario=request.user,
+            comentario=resposta)
+    messages.success(request, 'Resposta enviada — a ATI vai ver no painel "Contexto da Entrega".')
+    return redirect(f"{reverse('portal:revisao')}?aba=alertas")
 
 
 # Vereditos que fazem sentido como ação humana de revisão — 'pendente' é o estado inicial (não se
@@ -88,6 +143,12 @@ def revisao_detalhe_view(request, pk):
     _exigir_staff(request)
     reg = get_object_or_404(registro_entrega.objects.select_related('meta_padrao_monitoramento', 'regiao'),
                              pk=pk, enviado_em__isnull=False)
+    if reg.situacao_execucao != 'concluida':
+        # Fase 5, item A: só meta Concluída (há evidência) entra como "Pendente" pra revisão de
+        # nota de verdade — "Em andamento"/"Não iniciada" não tem o que validar aqui.
+        messages.info(request, 'Esta meta ainda não está Concluída — não há nota pra revisar. '
+                               'Se precisar responder ao acompanhamento, use a aba "Alertas".')
+        return redirect(f"{reverse('portal:revisao')}?aba=alertas")
 
     if request.method == 'POST':
         novo_status = request.POST.get('status')

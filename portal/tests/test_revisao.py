@@ -15,6 +15,10 @@ from .test_relatorio import MonitoramentoBase
 class AcessoRevisao(MonitoramentoBase):
     def _registro_enviado(self, **extra):
         from django.utils import timezone
+        # Fase 5, item A (15/10/2026): só meta Concluída entra como "Pendente de veredito" — a
+        # revisão de nota desta classe de testes pressupõe isso; quem quiser testar o caso "Em
+        # andamento"/alerta passa situacao_execucao explicitamente.
+        extra.setdefault('situacao_execucao', 'concluida')
         return registro_entrega.objects.create(
             id_externo='rev1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
             regiao=self.r3, periodo_avaliatorio='2026-09', enviado_em=timezone.now(), **extra)
@@ -33,7 +37,7 @@ class AcessoRevisao(MonitoramentoBase):
         r = self.entrar(self.user_camf).get(reverse('portal:revisao'))
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, enviado.meta_padrao_monitoramento.codigo)
-        self.assertEqual(r.context['total'], 1)
+        self.assertEqual(r.context['total_pendentes'], 1)
 
     def test_camf_ve_detalhe_e_evidencia_de_qualquer_ati(self):
         reg = self._registro_enviado()
@@ -94,4 +98,58 @@ class AcessoRevisao(MonitoramentoBase):
             id_externo='rev3', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
             regiao=self.r3, periodo_avaliatorio='2026-10')
         r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[rascunho.pk]))
+        self.assertEqual(r.status_code, 404)
+
+
+class FilaSeparadaPorSituacao(MonitoramentoBase):
+    """Fase 5, item A (redesenho 15/10/2026): só meta Concluída entra como "Pendente de veredito"
+    — "Em andamento"/"Não iniciada" cai na aba "Alertas de acompanhamento" (quando marcou o campo),
+    que é pedido de apoio, não revisão de nota."""
+
+    def _registro_em_andamento_com_alerta(self, **extra):
+        from django.utils import timezone
+        return registro_entrega.objects.create(
+            id_externo='alerta1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', enviado_em=timezone.now(),
+            situacao_execucao='em_andamento', necessita_acomp_camf=True,
+            acomp_camf_descricao='precisamos de orientação', **extra)
+
+    def test_em_andamento_nao_entra_em_pendentes_entra_em_alertas(self):
+        reg = self._registro_em_andamento_com_alerta()
+        c = self.entrar(self.user_camf)
+        r_pend = c.get(reverse('portal:revisao'), {'aba': 'pendentes'})
+        self.assertEqual(r_pend.context['total_pendentes'], 0)
+        r_alert = c.get(reverse('portal:revisao'), {'aba': 'alertas'})
+        self.assertEqual(r_alert.context['total_alertas'], 1)
+        self.assertContains(r_alert, 'precisamos de orientação')
+
+    def test_detalhe_de_meta_nao_concluida_redireciona_pra_alertas(self):
+        reg = self._registro_em_andamento_com_alerta()
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertRedirects(r, reverse('portal:revisao') + '?aba=alertas')
+
+    def test_responder_acompanhamento_grava_e_tira_da_contagem_aberta(self):
+        reg = self._registro_em_andamento_com_alerta()
+        c = self.entrar(self.user_camf)
+        r = c.post(reverse('portal:revisao_responder_acomp', args=[reg.pk]),
+                   {'resposta_acomp_camf': 'Vamos conversar na próxima reunião.'})
+        self.assertRedirects(r, reverse('portal:revisao') + '?aba=alertas')
+        reg.refresh_from_db()
+        self.assertEqual(reg.resposta_acomp_camf, 'Vamos conversar na próxima reunião.')
+        self.assertEqual(reg.resposta_acomp_por, self.user_camf)
+        self.assertIsNotNone(reg.dt_resposta_acomp_camf)
+        hist = registro_entrega_historico.objects.get(registro_entrega=reg, tipo_evento='resposta_acomp')
+        self.assertEqual(hist.usuario, self.user_camf)
+        r_alert = c.get(reverse('portal:revisao'), {'aba': 'alertas'})
+        self.assertEqual(r_alert.context['alertas_abertos'], 0)  # respondido não soma mais
+        self.assertEqual(r_alert.context['total_alertas'], 1)    # mas continua listado
+
+        # A ATI vê a resposta no painel "Contexto da Entrega" ao abrir o registro.
+        r_ati = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r_ati, 'Vamos conversar na próxima reunião.')
+
+    def test_ati_recebe_404_ao_tentar_responder(self):
+        reg = self._registro_em_andamento_com_alerta()
+        r = self.entrar(self.user_nacab).post(
+            reverse('portal:revisao_responder_acomp', args=[reg.pk]), {'resposta_acomp_camf': 'x'})
         self.assertEqual(r.status_code, 404)

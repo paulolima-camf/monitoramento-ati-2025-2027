@@ -763,6 +763,13 @@ def relatorio_editar_view(request, pk):
     if origem_partes:
         entrega_info['origem'] = ' · '.join(origem_partes)
 
+    # Resposta da CAMF ao alerta de acompanhamento (Fase 5, item A) — visível à ATI no painel
+    # "Contexto da Entrega" deste mês/meta, desde que a CAMF já tenha respondido.
+    if registro.resposta_acomp_camf:
+        entrega_info['resposta_acomp'] = (
+            f'CAMF respondeu em {registro.dt_resposta_acomp_camf:%d/%m/%Y}: '
+            f'{registro.resposta_acomp_camf}')
+
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': True, 'registro': registro, 'erros': erros, 'dados': _dados_de(registro),
         'regioes': _regioes_da_conta(inst) if inst else regiao.objects.none(),

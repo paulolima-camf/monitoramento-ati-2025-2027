@@ -46,6 +46,8 @@ urlpatterns = [
     # Módulo de Revisão (CAMF), Fase 1 — ver portal/revisao.py.
     path('revisao/', revisao.revisao_lista_view, name='revisao'),
     path('revisao/<int:pk>/', revisao.revisao_detalhe_view, name='revisao_detalhe'),
+    path('revisao/<int:pk>/responder-acompanhamento/', revisao.revisao_responder_acomp_view,
+        name='revisao_responder_acomp'),
 
     # Revisão de vínculo do espaço participativo (CAMF) — ver portal/revisao_espaco.py.
     path('revisao-espaco/', revisao_espaco.revisao_espaco_lista_view, name='revisao_espaco'),

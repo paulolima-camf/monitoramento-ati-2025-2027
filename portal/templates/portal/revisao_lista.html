@@ -6,12 +6,12 @@
 {% block conteudo %}
 <div class="stat-grid">
   <div class="stat-card">
-    <div class="stat-label">Enviados (filtro atual)</div>
-    <div class="stat-value">{{ total }}</div>
+    <div class="stat-label">Pendentes de veredito</div>
+    <div class="stat-value {% if pendentes %}preench-ruim{% endif %}">{{ pendentes }}</div>
   </div>
   <div class="stat-card">
-    <div class="stat-label">Aguardando revisão</div>
-    <div class="stat-value {% if pendentes %}preench-ruim{% endif %}">{{ pendentes }}</div>
+    <div class="stat-label">Alertas de acompanhamento (abertos)</div>
+    <div class="stat-value {% if alertas_abertos %}preench-ruim{% endif %}">{{ alertas_abertos }}</div>
   </div>
 </div>
 
@@ -19,6 +19,7 @@
   <div class="panel-head"><div><h3>Filtros</h3></div></div>
   <div class="panel-body pad">
     <form method="get" class="form-grid">
+      <input type="hidden" name="aba" value="{{ aba }}">
       <div class="field">
         <label for="f-ati">ATI</label>
         <select id="f-ati" name="ati" onchange="this.form.submit()">
@@ -33,6 +34,7 @@
           {% for p in periodos %}<option value="{{ p }}" {% if periodo_sel == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
         </select>
       </div>
+      {% if aba == 'pendentes' %}
       <div class="field">
         <label for="f-status">Status</label>
         <select id="f-status" name="status" onchange="this.form.submit()">
@@ -40,17 +42,28 @@
           {% for v, l in status_choices %}<option value="{{ v }}" {% if status_sel == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
         </select>
       </div>
+      {% endif %}
     </form>
   </div>
 </div>
 
 <div class="panel">
-  <div class="panel-head"><div><h3>{{ total }} relatório(s)</h3></div></div>
+  <div class="panel-head">
+    <div class="tab-bar tab-bar-simples">
+      <a href="?aba=pendentes{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}"
+         class="tab-link {% if aba == 'pendentes' %}active{% endif %}">Pendentes de veredito ({{ total_pendentes }})</a>
+      <a href="?aba=alertas{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}"
+         class="tab-link {% if aba == 'alertas' %}active{% endif %}">Alertas de acompanhamento ({{ total_alertas }})</a>
+    </div>
+  </div>
+
+  {% if aba == 'pendentes' %}
+  <p class="field-hint" style="padding:0 20px;">Metas <strong>Concluídas</strong>, com evidência enviada, aguardando validação da CAMF.</p>
   <div class="table-wrap">
     <table class="data">
       <thead><tr><th>ATI</th><th>Região</th><th>Meta</th><th>Mês</th><th>Enviado em</th><th>Status</th></tr></thead>
       <tbody>
-        {% for l in linhas %}
+        {% for l in linhas_pendentes %}
         <tr>
           <td><a href="{% url 'portal:revisao_detalhe' l.reg.pk %}">{{ l.inst.nome|default:"—" }}</a></td>
           <td>{{ l.reg.regiao.codigo }}</td>
@@ -64,9 +77,44 @@
             {% else %}<span class="pill pill-muted">Pendente</span>{% endif %}
           </td>
         </tr>
-        {% empty %}<tr class="empty-row"><td colspan="6">Nenhum relatório enviado ainda com este filtro.</td></tr>{% endfor %}
+        {% empty %}<tr class="empty-row"><td colspan="6">Nenhuma meta Concluída aguardando revisão com este filtro.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>
+  {% else %}
+  <p class="field-hint" style="padding:0 20px;">A ATI marcou "necessita acompanhamento da CAMF" numa meta ainda não Concluída —
+    não é revisão de nota, é um pedido de apoio.</p>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>ATI</th><th>Região</th><th>Meta</th><th>Mês</th><th>Situação</th><th>Pedido da ATI</th><th>Resposta da CAMF</th></tr></thead>
+      <tbody>
+        {% for l in linhas_alertas %}
+        <tr>
+          <td>{{ l.inst.nome|default:"—" }}</td>
+          <td>{{ l.reg.regiao.codigo }}</td>
+          <td>{{ l.reg.meta_padrao_monitoramento.codigo }} — {{ l.reg.meta_padrao_monitoramento.descricao|truncatechars:40 }}</td>
+          <td>{{ l.reg.periodo_avaliatorio }}</td>
+          <td>{{ l.reg.get_situacao_execucao_display|default:"—" }}</td>
+          <td class="col-desc">{{ l.reg.acomp_camf_descricao|default:"—" }}</td>
+          <td>
+            {% if l.reg.resposta_acomp_camf %}
+            <span class="pill pill-good">Respondido em {{ l.reg.dt_resposta_acomp_camf|date:"d/m" }}</span>
+            {% else %}
+            <details>
+              <summary class="field-hint" style="cursor:pointer;">Responder</summary>
+              <form method="post" action="{% url 'portal:revisao_responder_acomp' l.reg.pk %}" class="inline-form" style="margin-top:8px;">
+                {% csrf_token %}
+                <textarea name="resposta_acomp_camf" rows="2" style="width:220px;" required></textarea>
+                <button type="submit" class="btn btn-primary btn-sm">Enviar resposta</button>
+              </form>
+            </details>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="7">Nenhum alerta de acompanhamento com este filtro.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
 </div>
 {% endblock %}

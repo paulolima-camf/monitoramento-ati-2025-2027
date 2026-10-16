@@ -522,6 +522,14 @@ class registro_entrega(models.Model):
     proximos_passos = models.TextField(blank=True, null=True, verbose_name='Próximos passos')
     necessita_acomp_camf = models.BooleanField(default=0, db_default=0, verbose_name='Necessita acompanhamento da CAMF')
     acomp_camf_descricao = models.TextField(blank=True, null=True, verbose_name='Acompanhamento CAMF (descrever)')
+    # --- Fase 5 (redesenho 15/10/2026), item A: resposta da CAMF ao alerta de acompanhamento.
+    # Cada mês é um registro novo, então o alerta é sempre daquele mês específico — não existe
+    # "reabrir", só responder ou não. Campo único (mesmo padrão minimalista do `comentario` geral
+    # da revisão, sem thread/múltiplas mensagens nesta rodada).
+    resposta_acomp_camf = models.TextField(blank=True, null=True, verbose_name='Resposta da CAMF ao acompanhamento')
+    dt_resposta_acomp_camf = models.DateTimeField(blank=True, null=True, verbose_name='Resposta ao acompanhamento em')
+    resposta_acomp_por = models.ForeignKey(User, models.PROTECT, blank=True, null=True,
+                                           related_name='respostas_acomp_camf', verbose_name='Resposta ao acompanhamento por')
     # --- Redesenho do relatório mensal, Fase 1 (07/10/2026): a trava deixa de ser "alerta de
     # duplicidade" e passa a ser real. `enviado_em` é gravado só pela ação de ENVIAR no panorama
     # (portal/relatorio.py), nunca pelo salvar-rascunho do formulário — o formulário em si não tem
@@ -649,6 +657,7 @@ TIPO_EVENTO_HISTORICO_CHOICES = [
     ('criado', 'Criado'),
     ('enviado', 'Enviado à CAMF'),
     ('revisado', 'Revisado pela CAMF'),
+    ('resposta_acomp', 'CAMF respondeu acompanhamento'),
 ]
 
 

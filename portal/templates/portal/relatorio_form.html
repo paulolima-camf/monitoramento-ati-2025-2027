@@ -105,7 +105,7 @@
 </div>
 
 {% if editando %}
-{% if entrega_info.rotulos_opcoes or entrega_info.nota_redundancia or entrega_info.periodicidade or registro.dt_prevista or entrega_info.origem %}
+{% if entrega_info.rotulos_opcoes or entrega_info.nota_redundancia or entrega_info.periodicidade or registro.dt_prevista or entrega_info.origem or entrega_info.resposta_acomp %}
 <div class="panel" id="bloco-contexto-entrega">
   <div class="panel-head"><div><h3>Contexto da Entrega</h3></div></div>
   <div class="panel-body pad">
@@ -152,6 +152,7 @@
       {% endif %}
       {% if entrega_info.nota_redundancia %}<div class="field-hint">{{ entrega_info.nota_redundancia }}</div>{% endif %}
       {% if entrega_info.origem %}<div class="field-hint contexto-origem">{{ entrega_info.origem }}</div>{% endif %}
+      {% if entrega_info.resposta_acomp %}<div class="aviso-correlacao">{{ entrega_info.resposta_acomp }}</div>{% endif %}
       {% if entrega_info.periodicidade == 'ultimo_mes_trimestre' %}<div class="field-hint">Só pode ser registrada no último mês do trimestre.</div>{% endif %}
     </div>
   </div>
