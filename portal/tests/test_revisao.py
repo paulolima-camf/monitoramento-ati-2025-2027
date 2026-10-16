@@ -65,7 +65,9 @@ class AcessoRevisao(MonitoramentoBase):
         self.assertIsNone(reg.complementacao_prazo)
         self.assertEqual(reg.status, 'incompleto')
         self.assertEqual(reg.comentario, 'falta a lista de presença')
-        hist = registro_entrega_historico.objects.get(registro_entrega=reg, tipo_evento='revisado')
+        # Fase 5, item F (16/10/2026): salvar na Avaliação da Meta é sempre "rascunho" agora
+        # ('revisao_rascunho') — 'revisado' fica reservado pra devolução de fato (Consolidado).
+        hist = registro_entrega_historico.objects.get(registro_entrega=reg, tipo_evento='revisao_rascunho')
         self.assertEqual(hist.usuario, self.user_camf)
         self.assertEqual(hist.status_anterior, 'pendente')
         self.assertEqual(hist.status_novo, 'incompleto')
@@ -107,6 +109,69 @@ class AcessoRevisao(MonitoramentoBase):
             regiao=self.r3, periodo_avaliatorio='2026-10')
         r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[rascunho.pk]))
         self.assertEqual(r.status_code, 404)
+
+
+class EdicaoOtimistaRascunho(MonitoramentoBase):
+    """Fase 5, item F (16/10/2026): rascunho colaborativo com edição otimista — qualquer analista
+    CAMF edita o rascunho de qualquer outro, mas se dois salvam em sequência, o segundo recebe
+    aviso de conflito em vez de sobrescrever silenciosamente. Usa `dt_atualizacao` (já existe,
+    auto_now) como token de versão, sem schema novo."""
+
+    def _registro_enviado(self, **extra):
+        from django.utils import timezone
+        return registro_entrega.objects.create(
+            id_externo='otim1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', enviado_em=timezone.now(),
+            situacao_execucao='concluida', **extra)
+
+    def test_pagina_traz_token_da_versao_atual(self):
+        reg = self._registro_enviado()
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertContains(r, f'value="{reg.dt_atualizacao.isoformat()}"')
+
+    def test_salvar_com_token_correto_funciona(self):
+        reg = self._registro_enviado()
+        c = self.entrar(self.user_camf)
+        r = c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {
+            'status': 'validado', 'comentario': '',
+            'dt_atualizacao_esperada': reg.dt_atualizacao.isoformat()})
+        reg.refresh_from_db()
+        self.assertEqual(reg.status, 'validado')
+
+    def test_salvar_com_token_desatualizado_nao_sobrescreve(self):
+        """Simula dois analistas: Maria carrega a página (token antigo), João salva primeiro
+        (reg muda), Maria tenta salvar com o token antigo — não deve sobrescrever."""
+        reg = self._registro_enviado()
+        token_da_maria = reg.dt_atualizacao.isoformat()
+        c = self.entrar(self.user_camf)
+        # João salva primeiro — reg.dt_atualizacao avança.
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {
+            'status': 'validado', 'comentario': 'ok, tudo certo',
+            'dt_atualizacao_esperada': token_da_maria})
+        reg.refresh_from_db()
+        self.assertEqual(reg.comentario, 'ok, tudo certo')
+
+        # Maria tenta salvar com o token antigo (desatualizado).
+        r = c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {
+            'status': 'rejeitado', 'comentario': 'na verdade está errado',
+            'dt_atualizacao_esperada': token_da_maria})
+        self.assertRedirects(r, reverse('portal:revisao_detalhe', args=[reg.pk]))
+        reg.refresh_from_db()
+        # Não sobrescreveu — continua com o que o João salvou.
+        self.assertEqual(reg.status, 'validado')
+        self.assertEqual(reg.comentario, 'ok, tudo certo')
+        hist_count = registro_entrega_historico.objects.filter(
+            registro_entrega=reg, tipo_evento='revisao_rascunho').count()
+        self.assertEqual(hist_count, 1)  # só o save do João gerou histórico
+
+    def test_sem_token_no_post_nao_bloqueia(self):
+        """Compatibilidade: um POST sem o campo (ex. chamada direta) não é tratado como conflito —
+        só bloqueia quando o token enviado DIVERGE do atual."""
+        reg = self._registro_enviado()
+        r = self.entrar(self.user_camf).post(reverse('portal:revisao_detalhe', args=[reg.pk]), {
+            'status': 'validado', 'comentario': ''})
+        reg.refresh_from_db()
+        self.assertEqual(reg.status, 'validado')
 
 
 class FilaSeparadaPorSituacao(MonitoramentoBase):

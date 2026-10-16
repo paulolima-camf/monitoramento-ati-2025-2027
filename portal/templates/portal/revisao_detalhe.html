@@ -114,7 +114,7 @@
 </div>
 
 <div class="panel">
-  <div class="panel-head"><div><h3>Linha do tempo</h3></div></div>
+  <div class="panel-head"><div><h3>Histórico de revisão</h3><div class="nome-sql">quem salvou o quê, quando — rascunho colaborativo</div></div></div>
   <div class="panel-body pad">
     <table class="data">
       <thead><tr><th>Quando</th><th>Evento</th><th>Quem</th><th>Detalhe</th></tr></thead>
@@ -125,7 +125,7 @@
           <td>{{ h.get_tipo_evento_display }}</td>
           <td>{{ h.usuario.get_username }}</td>
           <td>
-            {% if h.tipo_evento == 'revisado' %}
+            {% if h.tipo_evento == 'revisado' or h.tipo_evento == 'revisao_rascunho' %}
               {{ h.get_status_anterior_display|default:"—" }} → {{ h.get_status_novo_display }}
               {% if h.comentario %}<div class="sub">"{{ h.comentario }}"</div>{% endif %}
             {% elif h.comentario %}<div class="sub">"{{ h.comentario }}"</div>{% endif %}
@@ -145,6 +145,7 @@
     {% endif %}
     <form method="post">
       {% csrf_token %}
+      <input type="hidden" name="dt_atualizacao_esperada" value="{{ dt_atualizacao_token }}">
       <div class="form-grid">
         <div class="field">
           <label for="status">Veredito sugerido</label>

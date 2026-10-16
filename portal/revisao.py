@@ -233,6 +233,16 @@ def revisao_detalhe_view(request, pk):
         if novo_status not in STATUS_REVISAO_ESCOLHIVEIS:
             messages.error(request, 'Escolha um status de revisão válido.')
             return redirect('portal:revisao_detalhe', pk=pk)
+        # Edição otimista (item F, 16/10/2026): rascunho colaborativo — qualquer analista CAMF
+        # pode continuar o rascunho de qualquer outro, mas sem edição simultânea ao vivo (sem
+        # WebSockets). Usa `dt_atualizacao` (já existe, auto_now) como token de versão — sem
+        # schema novo. Se alguém salvou desde que esta página foi carregada, avisa e NÃO
+        # sobrescreve silenciosamente.
+        token_esperado = request.POST.get('dt_atualizacao_esperada', '')
+        if token_esperado and token_esperado != reg.dt_atualizacao.isoformat():
+            messages.warning(request, 'Outro analista salvou esta revisão enquanto você editava — '
+                                       'confira o que mudou (linha do tempo abaixo) antes de salvar de novo.')
+            return redirect('portal:revisao_detalhe', pk=pk)
         status_anterior = reg.status
         comentario = (request.POST.get('comentario') or '').strip() or None
         with transaction.atomic():
@@ -240,7 +250,7 @@ def revisao_detalhe_view(request, pk):
             reg.comentario = comentario
             reg.save()
             registro_entrega_historico.objects.create(
-                registro_entrega=reg, tipo_evento='revisado', usuario=request.user,
+                registro_entrega=reg, tipo_evento='revisao_rascunho', usuario=request.user,
                 status_anterior=status_anterior, status_novo=novo_status, comentario=comentario)
         messages.success(request, 'Rascunho da revisão salvo. A devolução pra ATI (se for o caso) '
                                    'acontece só no Consolidado Trimestral.')
@@ -278,6 +288,7 @@ def revisao_detalhe_view(request, pk):
         'historico': historico,
         'espacos_trimestre': espacos_trimestre, 'espacos_total': espacos_total,
         'espacos_trimestre_label': espacos_trimestre_label,
+        'dt_atualizacao_token': reg.dt_atualizacao.isoformat(),
     })
 
 

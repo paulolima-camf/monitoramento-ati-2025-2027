@@ -662,7 +662,8 @@ class registro_entrega_espaco(models.Model):
 TIPO_EVENTO_HISTORICO_CHOICES = [
     ('criado', 'Criado'),
     ('enviado', 'Enviado à CAMF'),
-    ('revisado', 'Revisado pela CAMF'),
+    ('revisao_rascunho', 'Rascunho de revisão salvo'),
+    ('revisado', 'Devolvida pela CAMF'),
     ('resposta_acomp', 'CAMF respondeu acompanhamento'),
 ]
 
