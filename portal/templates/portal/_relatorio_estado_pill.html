@@ -1,4 +1,4 @@
-{% if estado == 'devolvido' %}<span class="pill pill-warn">Devolvido pela CAMF</span>
+{% if estado == 'devolvido' %}<span class="pill pill-warn">Devolvido pela CAMF{% if l.registro.complementacao_prazo %} — complementar até {{ l.registro.complementacao_prazo|date:"d/m" }}{% endif %}</span>
 {% elif estado == 'rascunho_completo' %}<span class="pill pill-good">Completo</span>
 {% elif estado == 'rascunho_incompleto' %}<span class="pill pill-warn">Em aberto</span>
 {% elif estado == 'enviado_incompleto' %}<span class="pill pill-warn">Enviado em {{ l.registro.enviado_em|date:"d/m/Y" }} — incompleto</span>

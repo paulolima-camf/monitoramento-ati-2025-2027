@@ -148,7 +148,11 @@ def relatorio_lista_view(request):
         normalmente; aqui é só o rótulo do panorama que trata esse caso específico como vazio)."""
         if registro is None:
             return 'vazio'
-        if registro.status == 'incompleto':
+        # Fase 5, item C/G (16/10/2026): status 'incompleto'/'rejeitado' sozinho NÃO significa mais
+        # devolvida — desde que a Avaliação da Meta parou de zerar `enviado_em` direto (item C), um
+        # veredito pode ficar salvo como rascunho/represado sem nunca ter sido de fato devolvido.
+        # "Devolvido" só quando o Consolidado JÁ reabriu de verdade (enviado_em nulo de novo).
+        if registro.status in ('incompleto', 'rejeitado') and registro.enviado_em is None:
             return 'devolvido'
         if not registro.situacao_execucao or not registro.situacao_prazo:
             return 'vazio'
@@ -757,9 +761,13 @@ def relatorio_editar_view(request, pk):
         origem_partes.append(f'Criado em {historico_criado.dt_evento:%d/%m/%Y} por {quem}')
     if registro.enviado_em:
         origem_partes.append(f'Enviado em {registro.enviado_em:%d/%m/%Y}')
-    if registro.status == 'incompleto' and historico_revisado:
+    if registro.status in ('incompleto', 'rejeitado') and historico_revisado:
         motivo = f' — {historico_revisado.comentario}' if historico_revisado.comentario else ''
         origem_partes.append(f'Devolvido pela CAMF em {historico_revisado.dt_evento:%d/%m/%Y}{motivo}')
+        # Fase 5, item E (16/10/2026): alerta de prazo — a ATI precisa saber até quando pode
+        # complementar, não só que foi devolvida. Só mostra enquanto estiver de fato reaberta.
+        if registro.enviado_em is None and registro.complementacao_prazo:
+            origem_partes.append(f'Prazo pra complementar: até {registro.complementacao_prazo:%d/%m/%Y}')
     if origem_partes:
         entrega_info['origem'] = ' · '.join(origem_partes)
 

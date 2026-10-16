@@ -634,6 +634,21 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertContains(r, 'Devolvido pela CAMF')
         self.assertNotContains(r, '>Incompleto<')
 
+    def test_veredito_incompleto_como_rascunho_nao_mostra_devolvido_ainda(self):
+        """Fase 5, item C/G (16/10/2026): depois que a Avaliação da Meta parou de zerar
+        `enviado_em` direto, um veredito 'incompleto' salvo como rascunho (ainda represado, sem
+        passar pelo Consolidado) NÃO pode aparecer como "Devolvido pela CAMF" — a ATI continua
+        travada e sem aviso nenhum até a CAMF de fato devolver."""
+        self._com_entrega_datada()
+        from django.utils import timezone
+        registro_entrega.objects.create(
+            id_externo='ip3', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            situacao_prazo='dentro', status='incompleto', enviado_em=timezone.now())
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertNotContains(r, 'Devolvido pela CAMF')
+        self.assertContains(r, 'Enviado em')
+
     def test_enviado_pendente_sem_botao_enviar(self):
         self._com_entrega_datada()
         registro_entrega.objects.create(
@@ -1020,3 +1035,43 @@ class AvisoSimetricoEDescricaoDinamica(MonitoramentoBase):
             info['descricoes_dinamicas']['2'],
             'Envolvimento das pessoas atingidas, incluída fase preparatória e devolutiva, no '
             'processo decisório (2) 1ª Onda/Crédito e Microcrédito.')
+
+
+class PrazoComplementacaoVisivel(MonitoramentoBase):
+    """Fase 5, item E (fechamento 16/10/2026): a ATI precisa ver o prazo pra complementar, não só
+    que foi devolvida — tanto no Panorama (pílula) quanto no Contexto da Entrega (painel)."""
+
+    def _registro_devolvido(self, **extra):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        defaults = dict(
+            id_externo='prazo1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            situacao_prazo='dentro', status='incompleto', complementacao_prazo='2026-10-26')
+        defaults.update(extra)
+        reg = registro_entrega.objects.create(**defaults)
+        registro_entrega_historico.objects.create(
+            registro_entrega=reg, tipo_evento='revisado', usuario=self.user_camf,
+            status_anterior='pendente', status_novo='incompleto', comentario='falta uma foto')
+        return reg
+
+    def test_panorama_mostra_prazo_na_pilula(self):
+        reg = self._registro_devolvido()
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'Devolvido pela CAMF')
+        self.assertContains(r, 'complementar até 26/10')
+
+    def test_contexto_da_entrega_mostra_prazo(self):
+        reg = self._registro_devolvido()
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'Devolvido pela CAMF em')
+        self.assertContains(r, 'falta uma foto')
+        self.assertContains(r, 'Prazo pra complementar: até 26/10/2026')
+
+    def test_sem_prazo_nao_mostra_nada_a_mais(self):
+        """Sem `complementacao_prazo` (ex. veredito ainda não devolvido pelo Consolidado, cenário
+        hoje impossível de chegar aqui já que `enviado_em` continuaria preenchido — teste de
+        robustez), o aviso de prazo simplesmente não aparece."""
+        reg = self._registro_devolvido(complementacao_prazo=None)
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertNotContains(r, 'Prazo pra complementar')
