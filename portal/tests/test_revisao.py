@@ -7,7 +7,9 @@ ATI; marcar "validado" mantém a trava.
 """
 from django.urls import reverse
 
-from camf.models import registro_entrega, registro_entrega_evidencia, registro_entrega_historico
+from ati_acomp.models import espaco_participativo
+from camf.models import (registro_entrega, registro_entrega_espaco, registro_entrega_evidencia,
+                         registro_entrega_historico)
 
 from .test_relatorio import MonitoramentoBase
 
@@ -153,3 +155,55 @@ class FilaSeparadaPorSituacao(MonitoramentoBase):
         r = self.entrar(self.user_nacab).post(
             reverse('portal:revisao_responder_acomp', args=[reg.pk]), {'resposta_acomp_camf': 'x'})
         self.assertEqual(r.status_code, 404)
+
+
+class PaginaSplitRegistroEAvaliacao(MonitoramentoBase):
+    """Fase 5, item B (redesenho 15/10/2026): "Avaliação da Meta" (ação da CAMF) e "Registro da
+    ATI" (leitura da narrativa) são páginas distintas que se linkam — a primeira não mostra
+    narrativa, a segunda não mostra nota/evidência."""
+
+    def _registro_concluido(self, **extra):
+        from django.utils import timezone
+        return registro_entrega.objects.create(
+            id_externo='split1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', enviado_em=timezone.now(),
+            situacao_execucao='concluida', dt_entrega='2026-09-29',
+            metodologia='Reunião de prestação de contas realizada no prazo.', **extra)
+
+    def test_individual_mostra_narrativa_e_espacos_do_mes_sem_nota(self):
+        reg = self._registro_concluido()
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_individual', args=[reg.pk]))
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'Reunião de prestação de contas realizada no prazo.')
+        self.assertNotContains(r, 'Nota de prazo')  # nota só na Avaliação da Meta
+
+    def test_avaliacao_nao_mostra_narrativa_direto_so_link(self):
+        reg = self._registro_concluido()
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertEqual(r.status_code, 200)
+        self.assertNotContains(r, 'Reunião de prestação de contas realizada no prazo.')
+        self.assertContains(r, 'Registro da ATI')
+
+    def test_individual_mostra_mes_anterior_quando_existe(self):
+        from django.utils import timezone
+        anterior = registro_entrega.objects.create(
+            id_externo='split0', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-08', enviado_em=timezone.now(),
+            situacao_execucao='em_andamento', metodologia='Reunião marcada pra 29/08, remarcada.')
+        reg = self._registro_concluido()
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_individual', args=[reg.pk]))
+        self.assertContains(r, '2026-08')
+        self.assertContains(r, 'Reunião marcada pra 29/08')
+
+    def test_avaliacao_soma_espacos_do_trimestre_nao_so_do_mes(self):
+        categoria = self.categoria
+        esp_set = espaco_participativo.objects.create(
+            atividade=self.atv, categoria_espaco_participativo=categoria, modalidade='presencial',
+            regiao=self.r3, dt_inicio='2026-09-12 09:00', dt_fim='2026-09-12 12:00',
+            num_participantes=9, num_profissionais_ati=2, pauta='1ª tentativa, sem quórum')
+        reg = self._registro_concluido()
+        registro_entrega_espaco.objects.create(registro_entrega=reg, espaco_participativo=esp_set)
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertContains(r, 'Trimestre de 2026')
+        self.assertContains(r, 'Total de participantes somado')
+        self.assertContains(r, '<strong>9</strong>')

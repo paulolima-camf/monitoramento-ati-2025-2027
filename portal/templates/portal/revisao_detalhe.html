@@ -1,9 +1,18 @@
 {% extends 'portal/_base_app.html' %}
-{% block titulo %}Revisão — {{ registro.meta_padrao_monitoramento.codigo }}{% endblock %}
-{% block titulo_pagina %}Revisão — {{ registro.meta_padrao_monitoramento.codigo }} · {{ registro.regiao.codigo }}{% endblock %}
+{% block titulo %}Avaliação da Meta — {{ registro.meta_padrao_monitoramento.codigo }}{% endblock %}
+{% block titulo_pagina %}Avaliação da Meta — {{ registro.meta_padrao_monitoramento.codigo }} · {{ registro.regiao.codigo }}{% endblock %}
 {% block subtitulo_pagina %}{{ instituicao.nome|default:"—" }} · enviado em {{ registro.enviado_em|date:"d/m/Y H:i" }}{% endblock %}
 
 {% block conteudo %}
+<p><a href="{% url 'portal:revisao_individual' registro.pk %}" class="field-hint">← Ver Registro da ATI desta meta</a></p>
+
+<div class="panel">
+  <div class="panel-body pad" style="display:flex;gap:28px;flex-wrap:wrap;">
+    <div><div class="field-hint">Status do mês</div><strong>{{ registro.get_situacao_execucao_display|default:"—" }}</strong></div>
+    <div><div class="field-hint">Situação em relação ao prazo</div><strong>{{ registro.get_situacao_prazo_display|default:"—" }}</strong></div>
+  </div>
+</div>
+
 <div class="panel">
   <div class="panel-head"><div><h3>Identificação</h3></div></div>
   <div class="panel-body pad">
@@ -14,47 +23,12 @@
         <div class="field"><label>Mês do relatório</label><div class="valor-fixo">{{ registro.periodo_avaliatorio }}</div></div>
       </div>
       <div class="field field-wide"><label>Meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.codigo }} — {{ registro.meta_padrao_monitoramento.descricao }}</div></div>
-      <div class="campo-trio">
-        <div class="field"><label>Status da meta</label><div class="valor-fixo">{{ registro.get_situacao_execucao_display|default:"—" }}</div></div>
-        <div class="field"><label>Situação em relação ao prazo</label><div class="valor-fixo">{{ registro.get_situacao_prazo_display|default:"—" }}</div></div>
-        <div class="field"><label>Data de entrega (real)</label><div class="valor-fixo">{{ registro.dt_entrega|date:"d/m/Y"|default:"—" }}</div></div>
-      </div>
     </div>
   </div>
 </div>
 
 <div class="panel">
-  <div class="panel-head"><div><h3>O que a ATI preencheu</h3></div></div>
-  <div class="panel-body pad">
-    <div class="form-grid">
-      {% if registro.justificativa %}<div class="field field-wide"><label>Justificativa</label><div class="valor-fixo">{{ registro.justificativa|linebreaksbr }}</div></div>{% endif %}
-      {% if registro.metodologia %}<div class="field field-wide"><label>Metodologia</label><div class="valor-fixo">{{ registro.metodologia|linebreaksbr }}</div></div>{% endif %}
-      {% if registro.desafios %}<div class="field field-wide"><label>Desafios e dificuldades</label><div class="valor-fixo">{{ registro.desafios|linebreaksbr }}</div></div>{% endif %}
-      {% if registro.estrategias %}<div class="field field-wide"><label>Estratégias adotadas</label><div class="valor-fixo">{{ registro.estrategias|linebreaksbr }}</div></div>{% endif %}
-      {% if registro.proximos_passos %}<div class="field field-wide"><label>Próximos passos</label><div class="valor-fixo">{{ registro.proximos_passos|linebreaksbr }}</div></div>{% endif %}
-      {% if registro.necessita_acomp_camf %}<div class="field field-wide"><label>Acompanhamento CAMF solicitado</label><div class="valor-fixo">{{ registro.acomp_camf_descricao|default:"(sem descrição)"|linebreaksbr }}</div></div>{% endif %}
-      {% if registro.qtd_metas_aplicadas is not None %}<div class="field"><label>Quantidade aplicada</label><div class="valor-fixo">{{ registro.qtd_metas_aplicadas }}</div></div>{% endif %}
-    </div>
-  </div>
-</div>
-
-<div class="panel">
-  <div class="panel-head"><div><h3>Notas (calculadas)</h3></div></div>
-  <div class="panel-body pad">
-    <table class="data">
-      <tbody>
-        <tr><th>Nota de prazo</th><td>{{ notas.nota_prazo|default:"—" }}</td></tr>
-        <tr><th>Nota de qualidade</th><td>{{ notas.nota_qualidade|default:"—" }}</td></tr>
-        <tr><th>Nota de quantidade</th><td>{{ notas.nota_quantidade|default:"—" }}</td></tr>
-        <tr><th>Nota do item (com pesquisa)</th><td><strong>{{ notas.nota_item|default:"—" }}</strong></td></tr>
-        <tr><th>Nota do item (sem pesquisa)</th><td><strong>{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></td></tr>
-      </tbody>
-    </table>
-  </div>
-</div>
-
-<div class="panel">
-  <div class="panel-head"><div><h3>Evidências</h3><div class="nome-sql">clique para abrir — imagem e PDF abrem dentro da própria tela</div></div></div>
+  <div class="panel-head"><div><h3>Produto principal e critérios de qualidade</h3><div class="nome-sql">clique para abrir — imagem e PDF abrem dentro da própria tela</div></div></div>
   <div class="panel-body pad">
 
     <div class="anexo-slot">
@@ -82,6 +56,60 @@
         {% empty %}<span class="anexo-slot-vazio">nenhum documento extra</span>{% endfor %}
       </div>
     </div>
+
+    <div class="form-grid" style="margin-top:16px;">
+      <div class="field"><label>Data de entrega — declarada pela ATI</label><div class="valor-fixo">{{ registro.dt_entrega|date:"d/m/Y"|default:"—" }}</div></div>
+      {% if registro.qtd_metas_aplicadas is not None %}
+      <div class="field"><label>Quantidade aplicada — declarada pela ATI</label><div class="valor-fixo">{{ registro.qtd_metas_aplicadas }}</div></div>
+      {% endif %}
+    </div>
+    <p class="field-hint">Revisar data/quantidade (recalculando a nota) ainda não está disponível nesta etapa — fica pra próxima.</p>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div><h3>Espaços participativos vinculados{% if espacos_trimestre_label %} — soma do {{ espacos_trimestre_label }}{% endif %}</h3></div></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Mês</th><th>Data</th><th>Local/território</th><th>Nº participantes</th></tr></thead>
+      <tbody>
+        {% for e in espacos_trimestre %}
+        <tr>
+          <td>{{ e.dt_inicio|date:"M/Y" }}</td>
+          <td>{{ e.dt_inicio|date:"d/m" }}</td>
+          <td>{{ e.municipio|default:"—" }}</td>
+          <td>{{ e.num_participantes }}</td>
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="4">Nenhum espaço vinculado neste trimestre — opcional, nem toda meta tem espaço próprio.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if espacos_trimestre %}
+  <p class="field-hint aviso-correlacao" style="margin:0 20px 14px;">Total de participantes somado: <strong>{{ espacos_total }}</strong> —
+    usado pra conferir a Quantidade aplicada declarada e apoiar o critério de qualidade "Dados de Participação".</p>
+  {% endif %}
+</div>
+
+<details class="panel">
+  <summary class="panel-head" style="cursor:pointer;"><div><h3>Campos registrados pela ATI</h3></div></summary>
+  <div class="panel-body pad">
+    <p class="field-hint">Fechado por padrão — abra só se precisar ler a narrativa completa da ATI.</p>
+    <a href="{% url 'portal:revisao_individual' registro.pk %}">Ir para a página Registro da ATI →</a>
+  </div>
+</details>
+
+<div class="panel">
+  <div class="panel-head"><div><h3>Notas (calculadas)</h3></div></div>
+  <div class="panel-body pad">
+    <table class="data">
+      <tbody>
+        <tr><th>Nota de prazo</th><td>{{ notas.nota_prazo|default:"—" }}</td></tr>
+        <tr><th>Nota de qualidade</th><td>{{ notas.nota_qualidade|default:"—" }}</td></tr>
+        <tr><th>Nota de quantidade</th><td>{{ notas.nota_quantidade|default:"—" }}</td></tr>
+        <tr><th>Nota do item (com pesquisa)</th><td><strong>{{ notas.nota_item|default:"—" }}</strong></td></tr>
+        <tr><th>Nota do item (sem pesquisa)</th><td><strong>{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></td></tr>
+      </tbody>
+    </table>
   </div>
 </div>
 
@@ -100,7 +128,7 @@
             {% if h.tipo_evento == 'revisado' %}
               {{ h.get_status_anterior_display|default:"—" }} → {{ h.get_status_novo_display }}
               {% if h.comentario %}<div class="sub">"{{ h.comentario }}"</div>{% endif %}
-            {% endif %}
+            {% elif h.comentario %}<div class="sub">"{{ h.comentario }}"</div>{% endif %}
           </td>
         </tr>
         {% empty %}<tr class="empty-row"><td colspan="4">Sem histórico.</td></tr>{% endfor %}

@@ -24,7 +24,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from ati_camf.models import instituicao, instituicao_regiao
-from camf.models import registro_entrega, registro_entrega_evidencia, registro_entrega_historico
+from camf import catalogo_datas as cat
+from camf.models import (registro_entrega, registro_entrega_espaco, registro_entrega_evidencia,
+                         registro_entrega_historico)
 
 from .preenchimento import _exigir_staff
 
@@ -53,6 +55,46 @@ def _filtrar_por_ati(qs, ati_sel):
             continue
         linhas.append({'reg': reg, 'inst': inst})
     return linhas
+
+
+def _periodos_do_trimestre(dt_referencia, grupo):
+    """Lista de 'AAAA-MM' cobrindo o trimestre (do grupo) que contém `dt_referencia`."""
+    label = cat._rotulo_do_periodo(dt_referencia, grupo)
+    inicio, fim = cat.intervalo_do_periodo(label, grupo)
+    periodos, ano, mes = [], inicio.year, inicio.month
+    while (ano, mes) <= (fim.year, fim.month):
+        periodos.append(cat.mes_valor(ano, mes))
+        mes += 1
+        if mes > 12:
+            mes, ano = 1, ano + 1
+    return periodos, label
+
+
+def _espacos_trimestre(reg):
+    """Soma os espaços participativos vinculados à MESMA meta+região dentro do trimestre em que a
+    conclusão caiu (Fase 5, item B, 15/10/2026) — não a cadeia inteira desde o início "Em
+    andamento" (frágil se houver lacuna no meio). Apoia a conferência da quantidade declarada e o
+    critério de qualidade "Dados de Participação". Nem toda meta tem espaço vinculado — opcional,
+    não é erro quando vem vazio (achado do João, 15/10/2026 — ex. metas de material impresso)."""
+    from datetime import date
+    if reg.dt_entrega:
+        ref = reg.dt_entrega
+    elif reg.periodo_avaliatorio:
+        ano, mes = cat.parse_mes(reg.periodo_avaliatorio)
+        ref = date(ano, mes, 1)
+    else:
+        return [], 0, None
+    grupo = reg.regiao.grupo_plano_trabalho
+    periodos, label = _periodos_do_trimestre(ref, grupo)
+    registros_trimestre = registro_entrega.objects.filter(
+        meta_padrao_monitoramento=reg.meta_padrao_monitoramento, regiao=reg.regiao,
+        periodo_avaliatorio__in=periodos)
+    vinculos = (registro_entrega_espaco.objects
+               .filter(registro_entrega__in=registros_trimestre)
+               .select_related('espaco_participativo').order_by('espaco_participativo__dt_inicio'))
+    espacos = [v.espaco_participativo for v in vinculos]
+    total = sum((e.num_participantes or 0) for e in espacos)
+    return espacos, total, label
 
 
 ABAS_REVISAO = ('pendentes', 'alertas')
@@ -191,6 +233,7 @@ def revisao_detalhe_view(request, pk):
 
     historico = (registro_entrega_historico.objects.filter(registro_entrega=reg)
                 .select_related('usuario').order_by('dt_evento'))
+    espacos_trimestre, espacos_total, espacos_trimestre_label = _espacos_trimestre(reg)
 
     return render(request, 'portal/revisao_detalhe.html', {
         'pagina_ativa': 'revisao',
@@ -201,4 +244,33 @@ def revisao_detalhe_view(request, pk):
         'status_choices': [(v, l) for v, l in registro_entrega._meta.get_field('status').choices
                            if v in STATUS_REVISAO_ESCOLHIVEIS],
         'historico': historico,
+        'espacos_trimestre': espacos_trimestre, 'espacos_total': espacos_total,
+        'espacos_trimestre_label': espacos_trimestre_label,
+    })
+
+
+@login_required(login_url='portal:login')
+def revisao_individual_view(request, pk):
+    """Página "Registro da ATI" (Fase 5, item B, 15/10/2026): só leitura do que a ATI preencheu —
+    narrativa completa, espaços participativos SÓ do mês (a soma do trimestre é exclusiva da
+    página "Avaliação da Meta") e histórico (alerta de revisão pendente + link pro mês anterior
+    da mesma meta). Nunca mostra nota/evidência — isso é só na Avaliação da Meta."""
+    _exigir_staff(request)
+    reg = get_object_or_404(registro_entrega.objects.select_related('meta_padrao_monitoramento', 'regiao'),
+                             pk=pk, enviado_em__isnull=False)
+    inst = _instituicao_do_registro(reg)
+    espacos_mes = (registro_entrega_espaco.objects.filter(registro_entrega=reg)
+                  .select_related('espaco_participativo').order_by('espaco_participativo__dt_inicio'))
+
+    registro_anterior = (registro_entrega.objects
+                         .filter(meta_padrao_monitoramento=reg.meta_padrao_monitoramento,
+                                 regiao=reg.regiao, enviado_em__isnull=False)
+                         .exclude(pk=reg.pk).filter(periodo_avaliatorio__lt=reg.periodo_avaliatorio)
+                         .order_by('-periodo_avaliatorio').first())
+
+    return render(request, 'portal/revisao_individual.html', {
+        'pagina_ativa': 'revisao',
+        'registro': reg, 'instituicao': inst,
+        'espacos_mes': [v.espaco_participativo for v in espacos_mes],
+        'registro_anterior': registro_anterior,
     })

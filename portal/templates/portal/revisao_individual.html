@@ -1,0 +1,73 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Registro da ATI — {{ registro.meta_padrao_monitoramento.codigo }}{% endblock %}
+{% block titulo_pagina %}Registro da ATI — {{ registro.meta_padrao_monitoramento.codigo }} · {{ registro.regiao.codigo }}{% endblock %}
+{% block subtitulo_pagina %}{{ instituicao.nome|default:"—" }} · {{ registro.periodo_avaliatorio }} · só leitura{% endblock %}
+
+{% block conteudo %}
+<p><a href="{% url 'portal:revisao_detalhe' registro.pk %}" class="field-hint">Ir para a página Avaliação da Meta →</a></p>
+
+<div class="panel">
+  <div class="panel-body pad" style="display:flex;gap:28px;flex-wrap:wrap;">
+    <div><div class="field-hint">Status do mês</div><strong>{{ registro.get_situacao_execucao_display|default:"—" }}</strong></div>
+    <div><div class="field-hint">Situação em relação ao prazo</div><strong>{{ registro.get_situacao_prazo_display|default:"—" }}</strong></div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div><h3>Campos registrados pela ATI</h3></div></div>
+  <div class="panel-body pad">
+    <div class="form-grid">
+      <div class="field field-wide"><label>Justificativa</label><div class="valor-fixo">{{ registro.justificativa|default:"—"|linebreaksbr }}</div></div>
+      <div class="field field-wide"><label>Metodologia</label><div class="valor-fixo">{{ registro.metodologia|default:"—"|linebreaksbr }}</div></div>
+      <div class="field field-wide"><label>Desafios e dificuldades</label><div class="valor-fixo">{{ registro.desafios|default:"—"|linebreaksbr }}</div></div>
+      <div class="field field-wide"><label>Estratégias adotadas</label><div class="valor-fixo">{{ registro.estrategias|default:"—"|linebreaksbr }}</div></div>
+      <div class="field field-wide"><label>Próximos passos</label><div class="valor-fixo">{{ registro.proximos_passos|default:"—"|linebreaksbr }}</div></div>
+      <div class="field field-wide">
+        <label>Necessita acompanhamento da CAMF</label>
+        <div class="valor-fixo">{% if registro.necessita_acomp_camf %}Sim — {{ registro.acomp_camf_descricao|default:"(sem descrição)" }}{% else %}Não{% endif %}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div><h3>Espaços participativos — só {{ registro.periodo_avaliatorio }}</h3></div></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Data</th><th>Local/território</th><th>Categoria</th><th>Nº participantes</th></tr></thead>
+      <tbody>
+        {% for e in espacos_mes %}
+        <tr>
+          <td>{{ e.dt_inicio|date:"d/m/Y" }}</td>
+          <td>{{ e.municipio|default:"—" }}</td>
+          <td>{{ e.categoria_espaco_participativo.nome }}</td>
+          <td>{{ e.num_participantes }}</td>
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="4">Nenhum espaço vinculado este mês.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="field-hint" style="padding:0 20px 14px;">A soma do trimestre inteiro (usada pra conferir quantidade e critério de qualidade) só aparece na página Avaliação da Meta.</p>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div><h3>Histórico</h3></div></div>
+  <div class="panel-body pad" style="display:flex;flex-direction:column;gap:12px;">
+    {% if registro.situacao_execucao == 'concluida' %}
+    <div class="aviso-correlacao">
+      {% if registro.status == 'pendente' %}Esta meta está Concluída e aguarda revisão da CAMF.
+      {% else %}Esta meta já foi revisada — status: {{ registro.get_status_display }}.{% endif %}
+      <a href="{% url 'portal:revisao_detalhe' registro.pk %}">Ir para Avaliação da Meta →</a>
+    </div>
+    {% endif %}
+    {% if registro_anterior %}
+    <div class="field-hint">Mês anterior ({{ registro_anterior.periodo_avaliatorio }}, {{ registro_anterior.get_situacao_execucao_display|default:"—" }}):
+      {% if registro_anterior.metodologia %}"{{ registro_anterior.metodologia|truncatechars:160 }}"{% endif %}
+      <a href="{% url 'portal:revisao_individual' registro_anterior.pk %}">Ver registro de {{ registro_anterior.periodo_avaliatorio }} →</a>
+    </div>
+    {% else %}
+    <p class="field-hint">Nenhum registro anterior enviado desta meta/região.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
