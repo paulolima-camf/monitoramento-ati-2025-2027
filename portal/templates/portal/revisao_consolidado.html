@@ -1,0 +1,93 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Consolidado Trimestral{% endblock %}
+{% block titulo_pagina %}Consolidado Trimestral{% endblock %}
+{% block subtitulo_pagina %}{{ regiao_sel.codigo|default:"—" }} · {{ periodo_sel|default:"—" }}{% endblock %}
+
+{% block conteudo %}
+<div class="panel">
+  <div class="panel-head"><div><h3>Filtros</h3></div></div>
+  <div class="panel-body pad">
+    <form method="get" class="form-grid">
+      <div class="field">
+        <label for="f-regiao">Região</label>
+        <select id="f-regiao" name="regiao" onchange="this.form.submit()">
+          {% for r in regioes %}<option value="{{ r.id }}" {% if regiao_sel.id == r.id %}selected{% endif %}>{{ r.codigo }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-periodo">Trimestre</label>
+        <select id="f-periodo" name="periodo" onchange="this.form.submit()">
+          {% for t in trimestres %}<option value="{{ t }}" {% if periodo_sel == t %}selected{% endif %}>{{ t }}</option>{% endfor %}
+        </select>
+      </div>
+    </form>
+  </div>
+</div>
+
+<p class="field-hint" style="background:#FEF3C7;padding:10px 14px;border-radius:8px;">● AO VIVO — recalculado a cada entrega enviada. Ainda não é o resultado oficial
+  (linha "Metas Não Entregues", Pesquisa de Satisfação e os prazos do Termo Aditivo entram numa próxima etapa).</p>
+
+<div class="panel">
+  <div class="panel-head"><div><h3>Metas aguardando devolução — único lugar que devolve pra ATI</h3></div></div>
+  {% if aguardando %}
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="regiao" value="{{ regiao_sel.id }}">
+    <input type="hidden" name="periodo" value="{{ periodo_sel }}">
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th></th><th>Meta</th><th>Mês</th><th>Veredito</th><th>Prazo p/ complementar</th></tr></thead>
+        <tbody>
+          {% for reg in aguardando %}
+          <tr>
+            <td><input type="checkbox" name="devolver" value="{{ reg.pk }}"></td>
+            <td>{{ reg.meta_padrao_monitoramento.codigo }} — {{ reg.meta_padrao_monitoramento.descricao|truncatechars:50 }}</td>
+            <td>{{ reg.periodo_avaliatorio }}</td>
+            <td>
+              {% if reg.status == 'incompleto' %}<span class="pill pill-warn">Incompleto</span>
+              {% else %}<span class="pill pill-bad">Rejeitado</span>{% endif %}
+            </td>
+            <td><input type="number" name="prazo_{{ reg.pk }}" min="{{ prazo_min }}" max="{{ prazo_max }}" value="10" style="width:60px;"> dias</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">Devolver selecionadas para a ATI</button></div>
+  </form>
+  {% else %}
+  <p class="field-hint" style="padding:0 20px 16px;">Nenhuma meta aguardando devolução neste trimestre/região.</p>
+  {% endif %}
+</div>
+
+{% for b in blocos_view %}
+<div class="panel">
+  <div class="panel-head"><div><h3>Plano de Trabalho: {{ b.rotulo }}</h3></div></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Meta</th><th>Mês</th><th>Execução</th><th>Status da revisão</th><th>Nota Item</th><th>Peso</th></tr></thead>
+      <tbody>
+        {% for reg in b.linhas %}
+        <tr>
+          <td>{{ reg.meta_padrao_monitoramento.codigo }}</td>
+          <td>{{ reg.periodo_avaliatorio }}</td>
+          <td>{{ reg.get_situacao_execucao_display }}</td>
+          <td>
+            {% if reg.status == 'validado' %}<span class="pill pill-good">Validado</span>
+            {% elif reg.status == 'incompleto' %}<span class="pill pill-warn">Incompleto</span>
+            {% elif reg.status == 'rejeitado' %}<span class="pill pill-bad">Rejeitado</span>
+            {% else %}<span class="pill pill-muted">Pendente</span>{% endif %}
+          </td>
+          <td>{{ reg.nota_item|default:"—" }}</td>
+          <td>{{ reg.meta_padrao_monitoramento.peso }}</td>
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="6">Nenhuma meta Concluída deste plano no trimestre.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="panel-body pad" style="font-weight:600;">
+    Resultado ponderado: {{ b.resultado|floatformat:2|default:"—" }}
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

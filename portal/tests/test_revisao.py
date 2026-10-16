@@ -5,11 +5,13 @@ Cobre: só `is_staff` acessa; a lista só mostra relatório ENVIADO (rascunho fi
 visualiza evidência de qualquer ATI; marcar "incompleto" zera `enviado_em` e reabre a edição pra
 ATI; marcar "validado" mantém a trava.
 """
+from datetime import date, timedelta
+
 from django.urls import reverse
 
 from ati_acomp.models import espaco_participativo
-from camf.models import (registro_entrega, registro_entrega_espaco, registro_entrega_evidencia,
-                         registro_entrega_historico)
+from camf.models import (meta_prazo, registro_entrega, registro_entrega_espaco,
+                         registro_entrega_evidencia, registro_entrega_historico)
 
 from .test_relatorio import MonitoramentoBase
 
@@ -207,3 +209,90 @@ class PaginaSplitRegistroEAvaliacao(MonitoramentoBase):
         self.assertContains(r, 'Trimestre de 2026')
         self.assertContains(r, 'Total de participantes somado')
         self.assertContains(r, '<strong>9</strong>')
+
+
+class ConsolidadoTrimestral(MonitoramentoBase):
+    """Fase 5, item G (15/10/2026), primeira etapa — a devolução em lote com prazo de
+    complementação, construída ANTES de tirar a devolução direta da Avaliação da Meta (ordem
+    pedida pelo João: Consolidado primeiro, trocar depois)."""
+
+    def setUp(self):
+        super().setUp()
+        # 3º Trimestre de 2026 (padrao) precisa existir no catálogo de datas pra aparecer no
+        # seletor de trimestres (`meses_disponiveis` deriva do que existe de fato).
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+
+    def _registro(self, **extra):
+        from django.utils import timezone
+        defaults = dict(
+            id_externo='cons1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', enviado_em=timezone.now(),
+            situacao_execucao='concluida')
+        defaults.update(extra)
+        return registro_entrega.objects.create(**defaults)
+
+    def test_ati_recebe_404(self):
+        r = self.entrar(self.user_nacab).get(reverse('portal:revisao_consolidado'))
+        self.assertEqual(r.status_code, 404)
+
+    def test_lista_aguardando_devolucao(self):
+        self._registro(status='incompleto', nota_item=5)
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao_consolidado'), {'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026'})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(len(r.context['aguardando']), 1)
+
+    def test_validado_nao_aparece_em_aguardando(self):
+        self._registro(status='validado', nota_item=8)
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao_consolidado'), {'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026'})
+        self.assertEqual(len(r.context['aguardando']), 0)
+
+    def test_devolver_grava_prazo_e_zera_enviado_em(self):
+        reg = self._registro(status='incompleto', nota_item=5)
+        c = self.entrar(self.user_camf)
+        r = c.post(reverse('portal:revisao_consolidado'), {
+            'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026',
+            'devolver': [str(reg.pk)], f'prazo_{reg.pk}': '10'})
+        self.assertRedirects(
+            r, f"{reverse('portal:revisao_consolidado')}?regiao={self.r3.id}&periodo=3º Trimestre de 2026")
+        reg.refresh_from_db()
+        self.assertIsNone(reg.enviado_em)
+        self.assertIsNotNone(reg.complementacao_prazo)
+        from camf import catalogo_datas as cat
+        hoje = timezone_localdate()
+        limite = cat.somar_dias_uteis(date(2026, 9, 30), 15)
+        self.assertEqual(reg.complementacao_prazo, min(hoje + timedelta(days=10), limite))
+
+    def test_prazo_nunca_passa_do_limite_legal(self):
+        """30 dias a partir de hoje passaria do limite de 15 dias úteis após o fim do trimestre
+        revisado (30/09/2026) — tem que ficar cortado nesse limite, não nos 30 dias pedidos."""
+        reg = self._registro(status='rejeitado', nota_item=3)
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_consolidado'), {
+            'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026',
+            'devolver': [str(reg.pk)], f'prazo_{reg.pk}': '30'})
+        reg.refresh_from_db()
+        from camf import catalogo_datas as cat
+        limite = cat.somar_dias_uteis(date(2026, 9, 30), 15)
+        self.assertEqual(reg.complementacao_prazo, limite)
+
+    def test_ja_devolvida_nao_aparece_mais_em_aguardando(self):
+        reg = self._registro(status='incompleto', nota_item=5, complementacao_prazo='2026-10-20')
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao_consolidado'), {'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026'})
+        self.assertEqual(len(r.context['aguardando']), 0)
+
+    def test_notas_do_trimestre_lista_concluidas_e_calcula_resultado(self):
+        self._registro(status='validado', nota_item='8.00')
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao_consolidado'), {'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026'})
+        blocos = {b['rotulo']: b for b in r.context['blocos_view']}
+        self.assertEqual(len(blocos['Anexo I.1']['linhas']), 1)
+        self.assertEqual(blocos['Anexo I.1']['resultado'], 8)
+
+
+def timezone_localdate():
+    from django.utils import timezone
+    return timezone.now().date()

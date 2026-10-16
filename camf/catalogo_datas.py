@@ -95,6 +95,19 @@ def fim_do_trimestre(d, grupo):
     return intervalo_do_periodo(_rotulo_do_periodo(d, grupo), grupo)[1]
 
 
+def somar_dias_uteis(data, n):
+    """`data` + N dias úteis (seg-sex; feriados não entram na conta — fora de escopo por ora).
+    Usado pelo limite legal do Termo Aditivo (Item 3.4: 15 dias úteis após o fim do trimestre) e
+    pela janela de complementação da Fase 5 (item E)."""
+    from datetime import timedelta
+    d, restante = data, n
+    while restante > 0:
+        d += timedelta(days=1)
+        if d.weekday() < 5:
+            restante -= 1
+    return d
+
+
 # ------------------------------------------------------------------ metas por mês
 def _idx(ano, mes):
     """Índice absoluto de mês (1-based mes), para comparar janelas."""

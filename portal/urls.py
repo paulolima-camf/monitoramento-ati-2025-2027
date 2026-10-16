@@ -49,6 +49,7 @@ urlpatterns = [
     path('revisao/<int:pk>/responder-acompanhamento/', revisao.revisao_responder_acomp_view,
         name='revisao_responder_acomp'),
     path('revisao/<int:pk>/individual/', revisao.revisao_individual_view, name='revisao_individual'),
+    path('revisao-consolidado/', revisao.revisao_consolidado_view, name='revisao_consolidado'),
 
     # Revisão de vínculo do espaço participativo (CAMF) — ver portal/revisao_espaco.py.
     path('revisao-espaco/', revisao_espaco.revisao_espaco_lista_view, name='revisao_espaco'),

@@ -23,7 +23,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
-from ati_camf.models import instituicao, instituicao_regiao
+from ati_camf.models import instituicao, instituicao_regiao, regiao
 from camf import catalogo_datas as cat
 from camf.models import (registro_entrega, registro_entrega_espaco, registro_entrega_evidencia,
                          registro_entrega_historico)
@@ -273,4 +273,149 @@ def revisao_individual_view(request, pk):
         'registro': reg, 'instituicao': inst,
         'espacos_mes': [v.espaco_participativo for v in espacos_mes],
         'registro_anterior': registro_anterior,
+    })
+
+
+# =============================================================================================
+# Consolidado Trimestral (Fase 5, item G — 15/10/2026). Começa pela peça que desbloqueia o item C
+# (a Avaliação da Meta parar de devolver direto pra ATI): a devolução em lote com prazo de
+# complementação. A pedido do João: construir o Consolidado primeiro, trocar o Detalhe depois —
+# enquanto isso, as duas vias coexistem (Detalhe ainda zera `enviado_em` direto ao marcar
+# Incompleto/Rejeitado; o Consolidado por ora só ACRESCENTA o prazo de complementação por cima,
+# sem remover o comportamento atual).
+#
+# AINDA NÃO NESTA ETAPA (fica pra próxima): linha sintética "Metas Não Entregues" (precisa cruzar
+# com o catálogo de prazos do panorama, igual `portal/relatorio.py` já faz — integração própria,
+# maior que cabe aqui); Pesquisa de Satisfação (tabela nova); datas manuais do Termo Aditivo
+# (Itens 3.4/3.5); "Fechar avaliação oficial" (liga no `avaliacao_desempenho_ati`).
+
+PRAZO_COMPLEMENTACAO_MIN_DIAS = 1
+PRAZO_COMPLEMENTACAO_MAX_DIAS = 30
+PRAZO_LEGAL_DIAS_UTEIS_POS_TRIMESTRE = 15  # Termo Aditivo, Item 3.4 — limite que a janela de
+                                           # complementação nunca pode passar.
+
+
+def _eh_pi(meta):
+    return meta.codigo.upper().startswith('PI')
+
+
+def _trimestres_disponiveis(grupo):
+    """Rótulos de trimestre ('3º Trimestre de 2026') cobertos pelo catálogo de datas do grupo —
+    do mais recente ao mais antigo, sem repetir."""
+    from datetime import date
+    vistos = []
+    for m in cat.meses_disponiveis(grupo):
+        ano, mes = cat.parse_mes(m['valor'])
+        label = cat._rotulo_do_periodo(date(ano, mes, 1), grupo)
+        if label not in vistos:
+            vistos.append(label)
+    return vistos
+
+
+def _periodos_do_label(label, grupo):
+    inicio, fim = cat.intervalo_do_periodo(label, grupo)
+    periodos, ano, mes = [], inicio.year, inicio.month
+    while (ano, mes) <= (fim.year, fim.month):
+        periodos.append(cat.mes_valor(ano, mes))
+        mes += 1
+        if mes > 12:
+            mes, ano = 1, ano + 1
+    return periodos
+
+
+def _metas_aguardando_devolucao(regiao_obj, periodos):
+    """Vereditos já salvos (Incompleto/Rejeitado) que ainda não foram devolvidos pra ATI com
+    prazo — `complementacao_prazo` é o sinal de "já devolvida pelo Consolidado", independente de
+    `enviado_em` (que o Detalhe pode já ter zerado, nesta etapa de transição)."""
+    return list(registro_entrega.objects
+               .filter(regiao=regiao_obj, situacao_execucao='concluida',
+                       periodo_avaliatorio__in=periodos, status__in=['incompleto', 'rejeitado'],
+                       complementacao_prazo__isnull=True)
+               .select_related('meta_padrao_monitoramento').order_by('meta_padrao_monitoramento__codigo'))
+
+
+def _notas_do_trimestre(regiao_obj, periodos):
+    """Nota Item × Peso → Resultado por Plano de Trabalho — só o que JÁ tem registro Concluído
+    neste trimestre (a linha sintética "Metas Não Entregues" fica pra próxima etapa, ver nota do
+    módulo)."""
+    registros = (registro_entrega.objects
+                .filter(regiao=regiao_obj, situacao_execucao='concluida', periodo_avaliatorio__in=periodos)
+                .select_related('meta_padrao_monitoramento').order_by('meta_padrao_monitoramento__codigo'))
+    blocos = {'anexo_i1': [], 'participacao_informada': []}
+    for reg in registros:
+        blocos['participacao_informada' if _eh_pi(reg.meta_padrao_monitoramento) else 'anexo_i1'].append(reg)
+    resultados = {}
+    for chave, linhas in blocos.items():
+        soma_peso = sum(l.meta_padrao_monitoramento.peso for l in linhas if l.nota_item is not None)
+        soma_ponderada = sum(l.nota_item * l.meta_padrao_monitoramento.peso
+                             for l in linhas if l.nota_item is not None)
+        resultados[chave] = soma_ponderada / soma_peso if soma_peso else None
+    return blocos, resultados
+
+
+@login_required(login_url='portal:login')
+def revisao_consolidado_view(request):
+    _exigir_staff(request)
+    regioes = regiao.objects.filter(instituicao_regiao__dt_fim__isnull=True).distinct().order_by('codigo')
+    regiao_sel_id = request.GET.get('regiao') or (regioes.first().id if regioes else None)
+    reg_obj = regioes.filter(id=regiao_sel_id).first()
+    grupo = reg_obj.grupo_plano_trabalho if reg_obj else 'padrao'
+    trimestres = _trimestres_disponiveis(grupo)
+    periodo_sel = request.GET.get('periodo') or (trimestres[0] if trimestres else None)
+
+    if request.method == 'POST':
+        if reg_obj is None or periodo_sel is None:
+            messages.error(request, 'Escolha região e trimestre antes de devolver.')
+            return redirect('portal:revisao_consolidado')
+        periodos = _periodos_do_label(periodo_sel, grupo)
+        candidatas = {r.pk: r for r in _metas_aguardando_devolucao(reg_obj, periodos)}
+        pks_selecionadas = [int(pk) for pk in request.POST.getlist('devolver')]
+        if not pks_selecionadas:
+            messages.error(request, 'Selecione ao menos uma meta para devolver.')
+        else:
+            from datetime import timedelta
+            hoje = timezone.now().date()
+            qtd = 0
+            # Limite legal (Termo Aditivo, Item 3.4): 15 dias úteis após o fim do TRIMESTRE
+            # REVISADO (não do trimestre de hoje) — é o prazo que a própria ATI já tem.
+            fim_trimestre_revisado = cat.intervalo_do_periodo(periodo_sel, grupo)[1]
+            limite_legal = cat.somar_dias_uteis(fim_trimestre_revisado, PRAZO_LEGAL_DIAS_UTEIS_POS_TRIMESTRE)
+            with transaction.atomic():
+                for pk in pks_selecionadas:
+                    reg = candidatas.get(pk)
+                    if reg is None:
+                        continue
+                    try:
+                        n_dias = int(request.POST.get(f'prazo_{pk}') or 0)
+                    except ValueError:
+                        n_dias = 0
+                    n_dias = max(PRAZO_COMPLEMENTACAO_MIN_DIAS,
+                                min(PRAZO_COMPLEMENTACAO_MAX_DIAS, n_dias or PRAZO_COMPLEMENTACAO_MIN_DIAS))
+                    prazo = min(hoje + timedelta(days=n_dias), limite_legal)
+                    reg.complementacao_prazo = prazo
+                    reg.enviado_em = None
+                    reg.save()
+                    registro_entrega_historico.objects.create(
+                        registro_entrega=reg, tipo_evento='revisado', usuario=request.user,
+                        status_anterior=reg.status, status_novo=reg.status,
+                        comentario=f'Devolvida pelo Consolidado — prazo de complementação até {prazo:%d/%m/%Y}.')
+                    qtd += 1
+            if qtd:
+                messages.success(request, f'{qtd} meta(s) devolvida(s) com prazo de complementação.')
+        return redirect(f"{reverse('portal:revisao_consolidado')}?regiao={regiao_sel_id}&periodo={periodo_sel}")
+
+    periodos = _periodos_do_label(periodo_sel, grupo) if periodo_sel else []
+    aguardando = _metas_aguardando_devolucao(reg_obj, periodos) if reg_obj else []
+    blocos, resultados = _notas_do_trimestre(reg_obj, periodos) if reg_obj else ({}, {})
+    blocos_view = [
+        {'rotulo': 'Anexo I.1', 'linhas': blocos.get('anexo_i1', []), 'resultado': resultados.get('anexo_i1')},
+        {'rotulo': 'Participação Informada', 'linhas': blocos.get('participacao_informada', []),
+         'resultado': resultados.get('participacao_informada')},
+    ]
+
+    return render(request, 'portal/revisao_consolidado.html', {
+        'pagina_ativa': 'revisao',
+        'regioes': regioes, 'regiao_sel': reg_obj, 'trimestres': trimestres, 'periodo_sel': periodo_sel,
+        'aguardando': aguardando, 'blocos_view': blocos_view,
+        'prazo_min': PRAZO_COMPLEMENTACAO_MIN_DIAS, 'prazo_max': PRAZO_COMPLEMENTACAO_MAX_DIAS,
     })

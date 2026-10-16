@@ -530,6 +530,12 @@ class registro_entrega(models.Model):
     dt_resposta_acomp_camf = models.DateTimeField(blank=True, null=True, verbose_name='Resposta ao acompanhamento em')
     resposta_acomp_por = models.ForeignKey(User, models.PROTECT, blank=True, null=True,
                                            related_name='respostas_acomp_camf', verbose_name='Resposta ao acompanhamento por')
+    # --- Fase 5, item E (redesenho 15/10/2026): janela de complementação com prazo — devolvida só
+    # pelo Consolidado Trimestral (item G/C), nunca direto na Avaliação da Meta. Calculado pela
+    # aplicação (CAMF escolhe 1-30 dias corridos no momento de devolver; nunca passa de 15 dias
+    # úteis após o fim do trimestre — Termo Aditivo, Item 3.4), nunca digitado direto.
+    complementacao_prazo = models.DateField(blank=True, null=True, verbose_name='Prazo de complementação',
+        db_comment='Data-limite pra ATI complementar depois de devolvida (Incompleto/Rejeitado) pelo Consolidado Trimestral.')
     # --- Redesenho do relatório mensal, Fase 1 (07/10/2026): a trava deixa de ser "alerta de
     # duplicidade" e passa a ser real. `enviado_em` é gravado só pela ação de ENVIAR no panorama
     # (portal/relatorio.py), nunca pelo salvar-rascunho do formulário — o formulário em si não tem
