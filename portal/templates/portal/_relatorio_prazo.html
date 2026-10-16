@@ -1,6 +1,6 @@
 {% if l.atrasada %}<span class="pill pill-bad">{{ l.observacao }}</span>
 {% elif l.entregas %}
-{% for e in l.entregas %}{% if e.data_prevista %}<span class="pill pill-accent">Vence em {{ e.data_prevista|date:"d/m" }}</span>{% else %}nº{{ e.n_entrega }}{% endif %}{% if not forloop.last %}<br>{% endif %}{% endfor %}
+{% for e in l.entregas %}{% if e.data_prevista %}<span class="pill pill-accent" title="{{ e.data_prevista|date:'d/m/Y' }}">Vence este mês</span>{% else %}nº{{ e.n_entrega }}{% endif %}{% if not forloop.last %}<br>{% endif %}{% endfor %}
 {% elif not l.disponivel %}<span class="pill pill-muted">{{ l.observacao|default:"—" }}</span>
 {% else %}{{ l.observacao|default:"—" }}
 {% endif %}

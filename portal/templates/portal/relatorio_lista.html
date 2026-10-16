@@ -1,4 +1,5 @@
 {% extends 'portal/_base_app.html' %}
+{% load portal_extras %}
 {% block titulo %}Relatório mensal{% endblock %}
 {% block titulo_pagina %}Relatório mensal{% endblock %}
 {% block subtitulo_pagina %}{% if instituicao_atual %}{{ instituicao_atual.nome }}{% endif %}{% endblock %}
@@ -64,7 +65,7 @@
           <td>{{ l.regiao.codigo }}</td>
           <td>{% include 'portal/_relatorio_prazo.html' with l=l %}</td>
           <td>{% include 'portal/_relatorio_estado_pill.html' with estado=l.estado l=l %}</td>
-          <td>{% if l.registro %}{{ l.registro.get_situacao_execucao_display|default:"—" }}{% else %}—{% endif %}</td>
+          <td>{% if l.registro and l.registro.situacao_execucao %}<span class="pill {{ l.registro.situacao_execucao|classe_execucao }}">{{ l.registro.get_situacao_execucao_display }}</span>{% else %}—{% endif %}</td>
           <td class="acoes">
             {% if l.pode_enviar %}
             <form method="post" action="{% url 'portal:relatorio_enviar' l.registro.pk %}" class="inline-form form-enviar" data-faltando="{{ l.faltando|join:', ' }}">
