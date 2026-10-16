@@ -704,6 +704,16 @@ class CarryOverAtrasada(MonitoramentoBase):
     """Fase 4 (redesenhado 14/10/2026, caso real ADAI): entrega vencida sem registro concluído
     reaparece como "Atrasada desde <mês>" em todo mês seguinte — "o sumiço é o bug"."""
 
+    def test_corte_16_10_ignora_vencidas_do_legado_antes_de_setembro_2026(self):
+        """Achado do João, 16/10/2026: sem dado migrado do GAS legado, tudo vencido antes do corte
+        (`cat.INICIO_CARRYOVER`) seria marcado como "nunca entregue" mesmo já tendo sido entregue
+        por lá — confirmado na planilha real (toda linha até o 3º Trimestre de 2026 já tem
+        Data_de_Entrega). Corte único global por ora (01/09/2026), ajustável depois."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2025-10-31')
+        self.assertFalse(any(p.meta_padrao_monitoramento_id == self.meta_pad.id
+                             for p in cat.prazos_vencidos(2026, 10, 'padrao')))
+
     def test_prazos_vencidos_so_depois_do_proprio_mes(self):
         meta_prazo.objects.create(
             meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')

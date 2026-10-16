@@ -206,6 +206,17 @@ def metas_do_mes_com_preview(ano, mes, regiao):
     return resultado
 
 
+# Corte do carry-over (16/10/2026, achado do João): o sistema novo não tem nenhum dado migrado do
+# legado (planilha GAS "Monitoramento Metas - Termo Aditivo") — toda entrega vencida ANTES do
+# corte já foi de fato entregue por lá (confirmado inspecionando a planilha: toda linha até o 3º
+# Trimestre de 2026 já tem Data_de_Entrega preenchida, qualquer que seja o status), mas o carry-over
+# não tem como saber disso sem um `registro_entrega` aqui — sem o corte, aparecia "Atrasada desde"
+# pra entregas de 2025 que a ATI já cumpriu há muito tempo. Constante única e global por ora
+# (decisão do João: não travar o resto do plano nos casos meta a meta) — fácil de ajustar depois,
+# inclusive virar por grupo se precisar.
+INICIO_CARRYOVER = date(2026, 9, 1)
+
+
 def prazos_vencidos(ano, mes, grupo):
     """Entregas datadas cujo mês (o fim da própria janela, `meta_prazo.data_prevista`) já passou em
     relação a (ano, mes) — candidatas a "Atrasada desde `<mês>`" no panorama (Fase 4, carry-over,
@@ -213,10 +224,12 @@ def prazos_vencidos(ano, mes, grupo):
     cumprida só em novembro). Só a parte de DATA: quem chama (`relatorio_lista_view`) decide se cada
     uma é atrasada DE FATO, checando se já existe `registro_entrega` concluído pra aquele período
     específico — esta função não acessa `registro_entrega`, só o catálogo de datas, mesmo padrão de
-    `prazos_do_mes`. Sem limite de quantos meses atrás: uma pendência de 3 meses continua aparecendo
-    até ser resolvida ("o sumiço é o bug" — ver Fase 4 do plano)."""
+    `prazos_do_mes`. Sem limite de quantos meses atrás a partir do corte (`INICIO_CARRYOVER`): uma
+    pendência continua aparecendo até ser resolvida ("o sumiço é o bug" — ver Fase 4 do plano) —
+    mas nunca antes do corte, que é presumido coberto pelo legado."""
     alvo = _idx(ano, mes)
-    return [p for p, _ini, fim in _janelas_todas_entregas(grupo) if fim < alvo]
+    return [p for p, _ini, fim in _janelas_todas_entregas(grupo)
+            if fim < alvo and p.data_prevista >= INICIO_CARRYOVER]
 
 
 def metas_do_mes(ano, mes, regiao):
