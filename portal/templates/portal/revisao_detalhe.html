@@ -147,21 +147,24 @@
       {% csrf_token %}
       <div class="form-grid">
         <div class="field">
-          <label for="status">Status</label>
+          <label for="status">Veredito sugerido</label>
           <select id="status" name="status" required>
             <option value="">— escolha —</option>
             {% for v, l in status_choices %}<option value="{{ v }}">{{ l }}</option>{% endfor %}
           </select>
         </div>
         <div class="field field-wide">
-          <label for="comentario">Comentário</label>
-          <textarea id="comentario" name="comentario" rows="3" placeholder="Visível para a ATI, principalmente em caso de 'Incompleto'.">{{ registro.comentario }}</textarea>
+          <label for="comentario">Comentário geral</label>
+          <textarea id="comentario" name="comentario" rows="3" placeholder="Visível para a ATI quando a meta for de fato devolvida.">{{ registro.comentario }}</textarea>
         </div>
       </div>
-      <div class="field-hint">Marcar como "Incompleto" reabre a edição para a ATI automaticamente.</div>
+      <div class="field-hint" style="background:#FFF8F1;border:1px solid #FDBA74;border-radius:8px;padding:10px 12px;">
+        Se o veredito for Incompleto/Rejeitado, a ATI só é avisada e a edição só reabre quando a
+        CAMF de fato devolver pelo <a href="{% url 'portal:revisao_consolidado' %}">Consolidado Trimestral</a> — salvar aqui não devolve nada.
+      </div>
       <div class="form-actions">
         <a class="btn btn-ghost" href="{% url 'portal:revisao' %}">Voltar à lista</a>
-        <button type="submit" class="btn btn-primary">Registrar revisão</button>
+        <button type="submit" class="btn btn-primary">Salvar rascunho da revisão</button>
       </div>
     </form>
   </div>

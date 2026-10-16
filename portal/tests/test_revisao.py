@@ -52,13 +52,17 @@ class AcessoRevisao(MonitoramentoBase):
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, 'Lista de presença')
 
-    def test_marcar_incompleto_zera_enviado_em_e_reabre_para_ati(self):
+    def test_marcar_incompleto_so_salva_rascunho_nao_devolve(self):
+        """Fase 5, item C (redesenho 15/10/2026): a Avaliação da Meta só salva o veredito como
+        sugestão/rascunho — não zera `enviado_em` mais. A devolução de fato é exclusiva do
+        Consolidado Trimestral (ver ConsolidadoTrimestral, test_devolver_...)."""
         reg = self._registro_enviado()
         r = self.entrar(self.user_camf).post(reverse('portal:revisao_detalhe', args=[reg.pk]), {
             'status': 'incompleto', 'comentario': 'falta a lista de presença'})
-        self.assertRedirects(r, reverse('portal:revisao'))
+        self.assertRedirects(r, reverse('portal:revisao_detalhe', args=[reg.pk]))
         reg.refresh_from_db()
-        self.assertIsNone(reg.enviado_em)
+        self.assertIsNotNone(reg.enviado_em)  # não devolveu — continua travado pra ATI
+        self.assertIsNone(reg.complementacao_prazo)
         self.assertEqual(reg.status, 'incompleto')
         self.assertEqual(reg.comentario, 'falta a lista de presença')
         hist = registro_entrega_historico.objects.get(registro_entrega=reg, tipo_evento='revisado')
@@ -66,9 +70,9 @@ class AcessoRevisao(MonitoramentoBase):
         self.assertEqual(hist.status_anterior, 'pendente')
         self.assertEqual(hist.status_novo, 'incompleto')
         self.assertEqual(hist.comentario, 'falta a lista de presença')
-        # a ATI volta a enxergar o botão de salvar/enviar (pode_editar) e o retorno da CAMF
+        # a ATI continua sem poder editar — a trava é só por `enviado_em`, intocado aqui
         r2 = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
-        self.assertContains(r2, 'falta a lista de presença')
+        self.assertNotContains(r2, 'Salvar rascunho')
 
     def test_marcar_validado_mantem_travado(self):
         reg = self._registro_enviado()

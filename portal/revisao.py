@@ -1,18 +1,19 @@
 # -*- coding: utf-8 -*-
-"""Módulo de Revisão (CAMF) do relatório mensal — Fase 1, 08/10/2026 (ver demandas.md).
+"""Módulo de Revisão (CAMF) do relatório mensal — Fase 1 (08/10/2026), redesenhado na Fase 5
+(15/10/2026, ver demandas.md e o plano).
 
-A CAMF lista os relatórios mensais ENVIADOS pelas ATIs (`registro_entrega.enviado_em` não nulo),
-abre o detalhe de qualquer um (de qualquer ATI — `portal/arquivos.py:servir_arquivo` já libera
-`is_staff`/grupo CAMF pra qualquer evidência, nenhuma mudança necessária lá) e registra um
-veredito: `status` (validado/incompleto/rejeitado) + `comentario`. Marcar como "incompleto" zera
-`enviado_em` — como `relatorio.py:relatorio_editar_view` já trava a edição só por esse campo, a ATI
-recupera a edição automaticamente, sem precisar de "janela de complementação" nem campo novo.
+A CAMF lista os relatórios mensais ENVIADOS pelas ATIs, separados por situação (item A: só meta
+Concluída entra como "Pendente de veredito"; "Em andamento"/"Não iniciada" com
+`necessita_acomp_camf` cai na aba "Alertas de acompanhamento", que é resposta/apoio, não revisão
+de nota). A revisão de uma meta Concluída vira duas páginas que se linkam (item B):
+"Avaliação da Meta" (ação — nota, evidência, veredito) e "Registro da ATI" (só leitura da
+narrativa completa).
 
-Zero tabela nova nesta fase: reaproveita `registro_entrega.status` e `.comentario`, que já existiam
-e não eram usados por nenhuma tela até hoje. A trilha de auditoria completa (quem revisou o quê,
-toda vez) é a Fase 2 — schema novo, fica para depois do aval do Paulo.
-
-SÓ LEITURA quanto aos dados da ATI: a única escrita que esta tela faz é o veredito de revisão.
+Importante (item C): salvar um veredito na Avaliação da Meta NUNCA devolve a meta pra ATI direto
+— só grava `status`/`comentario` como sugestão/rascunho. A devolução de fato (zerar `enviado_em` +
+gravar `complementacao_prazo`, a janela de complementação) é ação exclusiva do Consolidado
+Trimestral (`revisao_consolidado_view`), em lote e consciente, com o limite legal do Termo
+Aditivo (15 dias úteis após o fim do trimestre).
 """
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -193,6 +194,12 @@ def revisao_detalhe_view(request, pk):
         return redirect(f"{reverse('portal:revisao')}?aba=alertas")
 
     if request.method == 'POST':
+        # Fase 5, item C (redesenho 15/10/2026, confirmado pelo João): a Avaliação da Meta NUNCA
+        # mais devolve a meta pra ATI diretamente — só salva o veredito sugerido/ajustado (rascunho
+        # ou definitivo) junto do registro. `enviado_em` não é mais tocado aqui; a devolução de
+        # fato (zerar enviado_em + gravar complementacao_prazo) é ação exclusiva do Consolidado
+        # Trimestral (revisao_consolidado_view), em lote e consciente — nunca efeito colateral de
+        # salvar uma meta isolada.
         novo_status = request.POST.get('status')
         if novo_status not in STATUS_REVISAO_ESCOLHIVEIS:
             messages.error(request, 'Escolha um status de revisão válido.')
@@ -202,16 +209,12 @@ def revisao_detalhe_view(request, pk):
         with transaction.atomic():
             reg.status = novo_status
             reg.comentario = comentario
-            if novo_status == 'incompleto':
-                reg.enviado_em = None
             reg.save()
             registro_entrega_historico.objects.create(
                 registro_entrega=reg, tipo_evento='revisado', usuario=request.user,
                 status_anterior=status_anterior, status_novo=novo_status, comentario=comentario)
-        if novo_status == 'incompleto':
-            messages.success(request, 'Marcado como incompleto — a edição voltou a ficar aberta para a ATI.')
-            return redirect('portal:revisao')
-        messages.success(request, 'Revisão registrada.')
+        messages.success(request, 'Rascunho da revisão salvo. A devolução pra ATI (se for o caso) '
+                                   'acontece só no Consolidado Trimestral.')
         return redirect('portal:revisao_detalhe', pk=pk)
 
     from camf.models import meta_padrao_monitoramento_criterio
