@@ -391,6 +391,75 @@ class AcessoEvidencia(MonitoramentoBase):
         self.assertContains(r, 'vazio')
 
 
+class ProdutoPrincipalAtendeCriterio(MonitoramentoBase):
+    """Achado do João, 16/10/2026: algumas ATIs resolvem mais de um critério dentro do MESMO
+    arquivo do produto principal (ex. o produto já traz uma seção de "Dados de Participação" com
+    listas de presença/fotos) — a ATI declara isso em vez de reanexar o mesmo arquivo no slot do
+    critério. Clona a REFERÊNCIA do arquivo (mesmo caminho em disco), conta pra nota de qualidade
+    sem schema novo."""
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_declarar_clona_referencia_e_conta_pra_nota(self):
+        reg = registro_entrega.objects.create(
+            id_externo='clone1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida')
+        c = self.entrar(self.user_nacab)
+        c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'acao': 'evidencia', 'tipo': 'produto_principal',
+            'arquivo': SimpleUploadedFile('produto.pdf', b'conteudo-unico', 'application/pdf')})
+        self.assertEqual(regras.nota_qualidade(reg), Decimal('0'))  # ainda não atendido — só o produto, sem o critério
+
+        r = c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'acao': 'declarar_atendido_por_produto', 'criterio': self.criterio.id})
+        self.assertRedirects(
+            r, f"{reverse('portal:relatorio_editar', args=[reg.pk])}#criterio-{self.criterio.id}")
+
+        ev_produto = registro_entrega_evidencia.objects.get(tipo='produto_principal')
+        ev_criterio = registro_entrega_evidencia.objects.get(tipo='criterio')
+        self.assertEqual(ev_criterio.criterio_qualidade_meta_id, self.criterio.id)
+        self.assertEqual(ev_criterio.arquivo.name, ev_produto.arquivo.name)  # mesmo arquivo, sem duplicar upload
+        self.assertIn('produto principal', ev_criterio.descricao)
+        self.assertEqual(regras.nota_qualidade(reg), Decimal('10'))  # agora conta como atendido
+
+        # A CAMF vê a declaração explicitamente na revisão (não é um upload "misterioso").
+        from django.utils import timezone
+        reg.enviado_em = timezone.now()
+        reg.save()
+        r2 = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertContains(r2, 'declarado pela ATI')
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_sem_produto_principal_ainda_recusa(self):
+        reg = registro_entrega.objects.create(
+            id_externo='clone2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida')
+        r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'acao': 'declarar_atendido_por_produto', 'criterio': self.criterio.id})
+        self.assertFalse(registro_entrega_evidencia.objects.filter(tipo='criterio').exists())
+        self.assertRedirects(
+            r, f"{reverse('portal:relatorio_editar', args=[reg.pk])}#criterio-{self.criterio.id}")
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_botao_so_aparece_quando_tem_produto_e_falta_o_criterio(self):
+        reg = registro_entrega.objects.create(
+            id_externo='clone3', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida')
+        c = self.entrar(self.user_nacab)
+        r1 = c.get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertNotContains(r1, 'declarar_atendido_por_produto')  # sem produto principal ainda
+
+        c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'acao': 'evidencia', 'tipo': 'produto_principal',
+            'arquivo': SimpleUploadedFile('produto.pdf', b'x', 'application/pdf')})
+        r2 = c.get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r2, 'declarar_atendido_por_produto')  # agora pode declarar
+
+        c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'acao': 'declarar_atendido_por_produto', 'criterio': self.criterio.id})
+        r3 = c.get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertNotContains(r3, 'declarar_atendido_por_produto')  # já atendido, some o botão
+
+
 class EnvioRelatorio(MonitoramentoBase):
     """"Enviar" (08/10/2026, ajustado 13/10): o Paulo implementou a trava `enviado_em` + trilha de
     auditoria dentro do formulário individual; o João pediu pra mover a ação pro panorama (decisão

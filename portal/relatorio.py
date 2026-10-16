@@ -643,6 +643,28 @@ def relatorio_editar_view(request, pk):
                 registro_entrega=registro, id=request.POST.get('evidencia_id')).delete()
             messages.success(request, 'Evidência removida.')
             return redirect('portal:relatorio_editar', pk=pk)
+        elif acao == 'declarar_atendido_por_produto':
+            # Achado do João, 16/10/2026: algumas ATIs resolvem mais de um critério dentro do
+            # MESMO arquivo do produto principal (ex. o próprio produto já traz uma seção com
+            # listas de presença/fotos — "Dados de Participação"). Em vez de obrigar reanexar o
+            # mesmo arquivo no slot do critério, a ATI declara que o produto principal já atende
+            # — clona a REFERÊNCIA do arquivo (mesmo caminho em disco, sem duplicar upload) pro
+            # slot do critério, com descrição explicando a origem pra CAMF não estranhar na
+            # revisão. Conta pra nota de qualidade automaticamente (mesma query de sempre).
+            criterio_id = request.POST.get('criterio')
+            criterio = criterio_qualidade_meta.objects.filter(id=criterio_id).first()
+            produto_evidencias = registro_entrega_evidencia.objects.filter(
+                registro_entrega=registro, tipo='produto_principal')
+            if criterio is None or not produto_evidencias.exists():
+                messages.error(request, 'Não foi possível declarar — anexe o produto principal primeiro.')
+            else:
+                for ev in produto_evidencias:
+                    registro_entrega_evidencia.objects.create(
+                        registro_entrega=registro, tipo='criterio', criterio_qualidade_meta=criterio,
+                        arquivo=ev.arquivo.name,
+                        descricao='Mesmo arquivo do produto principal — declarado pela ATI que já atende este critério.')
+                messages.success(request, 'Critério marcado como atendido pelo produto principal.')
+            return redirect(f"{reverse('portal:relatorio_editar', args=[pk])}#criterio-{criterio_id}")
         else:
             situacao_antiga = registro.situacao_execucao
             limpou = False

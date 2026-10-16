@@ -363,6 +363,14 @@
           <input type="text" name="descricao" maxlength="200" placeholder="Descrição (opcional)" class="anexo-desc-input" hidden>
           <button type="submit" class="btn btn-secondary btn-sm">Anexar</button>
         </form>
+        {% if not info.evidencias and evidencias_produto_principal %}
+        <form method="post" class="anexo-slot-form">
+          {% csrf_token %}
+          <input type="hidden" name="acao" value="declarar_atendido_por_produto">
+          <input type="hidden" name="criterio" value="{{ info.criterio_qualidade.id }}">
+          <button type="submit" class="btn btn-ghost btn-sm">✓ O produto principal já atende este critério</button>
+        </form>
+        {% endif %}
         {% endif %}
       </div>
       {% empty %}<p class="field-hint">Esta meta não exige critério de qualidade.</p>{% endfor %}
