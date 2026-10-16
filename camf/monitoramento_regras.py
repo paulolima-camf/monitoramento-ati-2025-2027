@@ -24,16 +24,22 @@ from decimal import Decimal, ROUND_HALF_UP
 def campos_visiveis(execucao, prazo):
     """Conjunto de blocos que abrem para (execucao, prazo). Blocos possíveis:
     justificativa, espaco, metodologia, desafios, estrategias, proximos_passos, acomp_camf,
-    data_entrega, criterios_qualidade, quantidade, documentacao, avaliacao.
+    data_entrega, criterios_qualidade, quantidade, documentacao, avaliacao,
+    declaracao_sem_demanda.
 
     `avaliacao` (prévia da nota + nota de prazo) e os campos de avaliação só abrem em "Concluída":
     meta em andamento não é avaliada (regra do João, 01/10). `quantidade` abre em "Concluída" mas o
     formulário ainda a esconde quando a meta não é quantitativa (JS, por `indica_quantitativa`).
 
+    "Sem demanda no mês" (Fase 5, item D, 16/10/2026) é uma situação própria, sem narrativa nem
+    prazo — só o anexo obrigatório da declaração. `prazo` é ignorado nesse caso (nunca pedido).
+
     Fonte: reflexões.csv. Duas combinações não constam da planilha e foram inferidas de forma
     conservadora (abrem o mesmo que a variante "Atenção"/"Em atraso"): "Não iniciada + Em atraso"
     e "Em andamento/Concluída + Atenção". A inferência só ADICIONA campo, nunca esconde."""
     v = set()
+    if execucao == 'sem_demanda':
+        return {'declaracao_sem_demanda'}
     if execucao == 'nao_iniciada':
         if prazo in ('atencao', 'atraso'):
             v |= {'justificativa', 'acomp_camf'}
@@ -54,10 +60,16 @@ def campos_visiveis(execucao, prazo):
 
 def mapa_visibilidade():
     """Todas as combinações → lista de blocos, para o JavaScript do formulário mostrar/esconder sem
-    ida ao servidor. Chave 'execucao|prazo'."""
+    ida ao servidor. Chave 'execucao|prazo'. "Sem demanda no mês" ignora o prazo (item D) — cobre
+    as 3 opções de prazo MAIS a vazia ('sem_demanda|'), porque o campo de prazo fica escondido
+    nessa situação e o JS nunca chega a preenchê-lo."""
     execs = ['nao_iniciada', 'em_andamento', 'concluida']
     prazos = ['dentro', 'atencao', 'atraso']
-    return {f'{e}|{p}': sorted(campos_visiveis(e, p)) for e in execs for p in prazos}
+    mapa = {f'{e}|{p}': sorted(campos_visiveis(e, p)) for e in execs for p in prazos}
+    sem_demanda = sorted(campos_visiveis('sem_demanda', ''))
+    for p in prazos + ['']:
+        mapa[f'sem_demanda|{p}'] = sem_demanda
+    return mapa
 
 
 # --------------------------------------------------------------------------- nota

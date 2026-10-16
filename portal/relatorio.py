@@ -154,7 +154,9 @@ def relatorio_lista_view(request):
         # "Devolvido" só quando o Consolidado JÁ reabriu de verdade (enviado_em nulo de novo).
         if registro.status in ('incompleto', 'rejeitado') and registro.enviado_em is None:
             return 'devolvido'
-        if not registro.situacao_execucao or not registro.situacao_prazo:
+        # "Sem demanda no mês" (item D) nunca tem situacao_prazo — não se aplica a essa situação.
+        if not registro.situacao_execucao or (
+                registro.situacao_execucao != 'sem_demanda' and not registro.situacao_prazo):
             return 'vazio'
         if registro.enviado_em is None:
             return 'rascunho_completo' if not _campos_faltando(registro) else 'rascunho_incompleto'
@@ -570,6 +572,10 @@ def relatorio_novo_view(request):
                        .values_list('tipo_plano', flat=True).distinct())
     tipos_plano = [{'value': t, 'label': rotulo_tipo.get(t, t)}
                    for t in ('anexo_i1', 'participacao_informada') if t in tipos_presentes]
+    # Fase 5, item D (16/10/2026): "Sem demanda no mês" só aparece no dropdown pras metas
+    # elegíveis (hoje: 5 padrão/4 r1r2, PI-3) — o JS filtra a opção ao trocar a meta escolhida.
+    metas_permite_sem_demanda = list(metas_padrao.filter(permite_sem_demanda=True)
+                                     .values_list('id', flat=True))
 
     # Carry-over (Fase 4): quem chega pelo link "Registrar" de uma pendência atrasada (panorama,
     # `?atrasada=1&mes=<período original>`) não escolhe mais o mês — ele é fixo no período
@@ -603,6 +609,7 @@ def relatorio_novo_view(request):
         'mapa_visibilidade': regras.mapa_visibilidade(),
         'metas_quantitativas': list(meta_padrao_monitoramento.objects
                                     .filter(indica_quantitativa=True).values_list('id', flat=True)),
+        'metas_permite_sem_demanda': metas_permite_sem_demanda,
     }))
 
 
@@ -624,7 +631,12 @@ def relatorio_editar_view(request, pk):
             if not erros:
                 messages.success(request, 'Evidência anexada.')
                 tipo = request.POST.get('tipo') or 'produto_principal'
-                ancora = 'produto-principal' if tipo != 'criterio' else f"criterio-{request.POST.get('criterio')}"
+                if tipo == 'criterio':
+                    ancora = f"criterio-{request.POST.get('criterio')}"
+                elif tipo == 'declaracao_sem_demanda':
+                    ancora = 'declaracao-sem-demanda'
+                else:
+                    ancora = 'produto-principal'
                 return redirect(f"{reverse('portal:relatorio_editar', args=[pk])}#{ancora}")
         elif acao == 'remover_evidencia':
             registro_entrega_evidencia.objects.filter(
@@ -805,6 +817,7 @@ def relatorio_editar_view(request, pk):
         'evidencias': evidencias,
         'evidencias_produto_principal': [e for e in evidencias if e.tipo == 'produto_principal'],
         'evidencias_outras': [e for e in evidencias if e.tipo in ('relatorio', 'outro')],
+        'evidencias_declaracao_sem_demanda': [e for e in evidencias if e.tipo == 'declaracao_sem_demanda'],
         'notas': notas,
         'pode_editar': pode_editar,
         'faixas_quantidade': faixas_quantidade,
@@ -816,6 +829,10 @@ def relatorio_editar_view(request, pk):
         # Destaque visual dos campos faltantes (Fase 1c, item G) — só as chaves; o JS usa pra
         # marcar o campo certo na tela e rolar até o primeiro, em vez de só listar em texto.
         'campos_faltando_chaves': [f['chave'] for f in _campos_faltando(registro)],
+        # Fase 5, item D (16/10/2026): meta fixa na edição, então decide no servidor mesmo —
+        # sem JS pra filtrar a opção "Sem demanda no mês".
+        'permite_sem_demanda': registro.meta_padrao_monitoramento.permite_sem_demanda,
+        'modelo_declaracao_sem_demanda': registro.meta_padrao_monitoramento.modelo_declaracao_sem_demanda,
     }))
 
 
@@ -857,10 +874,18 @@ def _campos_faltando(registro):
     com o `id`/`data-bloco` real do campo no template, pra o JS destacar visualmente cada campo
     pendente, não só listar em texto no topo da página. Quem só precisa do texto (mensagens) usa
     `rotulo`."""
-    if not registro.situacao_execucao or not registro.situacao_prazo:
+    # "Sem demanda no mês" (item D) nunca pede situacao_prazo — não se aplica a essa situação.
+    if not registro.situacao_execucao or (
+            registro.situacao_execucao != 'sem_demanda' and not registro.situacao_prazo):
         return [{'chave': 'situacao_execucao', 'rotulo': 'Situação de execução/prazo'}]
-    visiveis = regras.campos_visiveis(registro.situacao_execucao, registro.situacao_prazo)
+    visiveis = regras.campos_visiveis(registro.situacao_execucao, registro.situacao_prazo or '')
     faltando = []
+    if 'declaracao_sem_demanda' in visiveis:
+        tem_declaracao = registro_entrega_evidencia.objects.filter(
+            registro_entrega=registro, tipo='declaracao_sem_demanda').exists()
+        if not tem_declaracao:
+            faltando.append({'chave': 'declaracao-sem-demanda', 'rotulo': 'Declaração de sem demanda (anexo)'})
+        return faltando
     for bloco, rotulo in _ROTULO_TEXTO.items():
         if bloco in visiveis and not getattr(registro, bloco):
             faltando.append({'chave': bloco, 'rotulo': rotulo})

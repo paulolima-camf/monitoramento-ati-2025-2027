@@ -387,6 +387,12 @@ class meta_padrao_monitoramento(models.Model):
     espelha_n_entrega = models.IntegerField(blank=True, null=True, verbose_name='Entrega espelhada', db_comment='O n_entrega de `espelha_meta` cujo conteúdo é copiado. Só tem sentido junto de `espelha_meta`.')
     janela_mes_exato = models.BooleanField(default=False, db_default=False, verbose_name='Janela só no mês exato da entrega', db_comment='Decisão da Irla, 14/10/2026: metas de Prestação de Contas e a PI-2 não devem aparecer antes — nem no início do trimestre (regra padrão), nem no ajuste de ciclo longo (GAP_CICLO_LONGO). Quando True, a janela da entrega é só o próprio mês dela, ignorando as duas regras de antecipação.')
     sugere_processo_de = models.ForeignKey('self', models.PROTECT, blank=True, null=True, related_name='sugerida_por', verbose_name='Sugere processo decisório de', db_comment='Diferente de espelha_meta: aqui só o SELETOR de processo decisório vem pré-preenchido com o mesmo número já escolhido num registro da meta referenciada (mesma região) — evidência/notas continuam preenchidas à parte pela ATI. Ex.: meta 17 sugere o processo da meta 7 (correlação forte, mas conteúdo independente).')
+    # --- Fase 5, item D (16/10/2026): "Sem demanda no mês" — só pras metas com cadência mensal
+    # que dependem de evento externo (hoje: 5 padrão/4 r1r2 "80% dos conselheiros" e PI-3). Não é
+    # mecanismo genérico pra qualquer meta mensal — por isso o flag por meta, não um campo livre.
+    permite_sem_demanda = models.BooleanField(default=False, db_default=False, verbose_name='Permite "Sem demanda no mês"')
+    modelo_declaracao_sem_demanda = models.TextField(blank=True, null=True, verbose_name='Orientação do modelo de declaração',
+        db_comment='Texto de apoio mostrado junto do anexo da declaração de "sem demanda" — em branco até a CAMF enviar o modelo real (mesmo padrão do texto_apoio por critério).')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):
@@ -462,6 +468,9 @@ STATUS_REGISTRO_ENTREGA_CHOICES = [
     ('rejeitado', 'REJEITADO'),
     ('cancelado', 'CANCELADO'),
     ('excluido_fonte', 'EXCLUIDO_FONTE'),
+    # Fase 5, item D (16/10/2026): veredito da CAMF ao aceitar "Sem demanda no mês" — termo novo
+    # de propósito, não reaproveita 'cancelado' (decisão explícita do João).
+    ('confirmado_sem_demanda', 'CONFIRMADO SEM DEMANDA'),
 ]
 
 # Frente B do finalístico (30/09/2026). Os dois eixos da "regra da Irla" (reflexões.csv): quais
@@ -473,6 +482,10 @@ SITUACAO_EXECUCAO_CHOICES = [
     ('nao_iniciada', 'Não iniciada'),
     ('em_andamento', 'Em andamento'),
     ('concluida', 'Concluída'),
+    # Fase 5, item D (16/10/2026): só liberada pra metas com
+    # `meta_padrao_monitoramento.permite_sem_demanda=True` (hoje: 5 padrão/4 r1r2 "80% dos
+    # conselheiros" e PI-3) — situação nova, não reaproveita nenhuma das 3 acima.
+    ('sem_demanda', 'Sem demanda no mês'),
 ]
 SITUACAO_PRAZO_CHOICES = [
     ('dentro', 'Dentro do prazo'),
@@ -508,7 +521,7 @@ class registro_entrega(models.Model):
     link_url = models.CharField(max_length=500, blank=True, null=True, verbose_name='Link da evidência')
     responsavel = models.CharField(max_length=150, blank=True, null=True, verbose_name='Responsável')
     cpf = models.CharField(max_length=14, blank=True, null=True, verbose_name='CPF do responsável')
-    status = models.CharField(max_length=20, choices=STATUS_REGISTRO_ENTREGA_CHOICES, default='pendente', db_default='pendente', verbose_name='Status')
+    status = models.CharField(max_length=25, choices=STATUS_REGISTRO_ENTREGA_CHOICES, default='pendente', db_default='pendente', verbose_name='Status')
     comentario = models.TextField(blank=True, null=True, verbose_name='Comentário')
     # --- Frente B (30/09/2026): campos do relatório mensal por status × prazo (regra da Irla).
     # Todos nuláveis: a matriz de visibilidade (reflexões.csv) decide quais são preenchidos em cada
@@ -569,6 +582,7 @@ TIPO_EVIDENCIA_CHOICES = [
     ('criterio', 'Critério de qualidade'),
     ('relatorio', 'Relatório'),
     ('outro', 'Outro'),
+    ('declaracao_sem_demanda', 'Declaração de sem demanda'),
 ]
 
 # Limites do upload (item 12/13 do plano): recusa arquivo grande ou de formato inesperado ANTES de
@@ -609,7 +623,7 @@ class registro_entrega_evidencia(models.Model):
     `tipo='criterio'`, `criterio_qualidade_meta` diz qual critério esta evidência atende."""
     id = models.AutoField(primary_key=True)
     registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
-    tipo = models.CharField(max_length=20, choices=TIPO_EVIDENCIA_CHOICES, default='produto_principal', db_default='produto_principal', verbose_name='Tipo de documento')
+    tipo = models.CharField(max_length=25, choices=TIPO_EVIDENCIA_CHOICES, default='produto_principal', db_default='produto_principal', verbose_name='Tipo de documento')
     criterio_qualidade_meta = models.ForeignKey(criterio_qualidade_meta, models.PROTECT, blank=True, null=True, verbose_name='Critério de qualidade', db_comment='Só quando tipo=criterio: qual critério esta evidência atende.')
     arquivo = models.FileField(upload_to=registro_entrega_evidencia_path, validators=[validar_arquivo_evidencia], verbose_name='Arquivo')
     descricao = models.CharField(max_length=200, blank=True, null=True, verbose_name='Descrição')
@@ -682,8 +696,8 @@ class registro_entrega_historico(models.Model):
     registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
     tipo_evento = models.CharField(max_length=20, choices=TIPO_EVENTO_HISTORICO_CHOICES, verbose_name='Evento')
     usuario = models.ForeignKey(User, models.PROTECT, verbose_name='Usuário')
-    status_anterior = models.CharField(max_length=20, blank=True, null=True, choices=STATUS_REGISTRO_ENTREGA_CHOICES, verbose_name='Status anterior')
-    status_novo = models.CharField(max_length=20, blank=True, null=True, choices=STATUS_REGISTRO_ENTREGA_CHOICES, verbose_name='Status novo')
+    status_anterior = models.CharField(max_length=25, blank=True, null=True, choices=STATUS_REGISTRO_ENTREGA_CHOICES, verbose_name='Status anterior')
+    status_novo = models.CharField(max_length=25, blank=True, null=True, choices=STATUS_REGISTRO_ENTREGA_CHOICES, verbose_name='Status novo')
     comentario = models.TextField(blank=True, null=True, verbose_name='Comentário')
     dt_evento = models.DateTimeField(auto_now_add=True, verbose_name='Quando')
     def __str__(self):

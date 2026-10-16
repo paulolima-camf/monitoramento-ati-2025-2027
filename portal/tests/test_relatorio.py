@@ -77,6 +77,12 @@ class NotaEVisibilidade(MonitoramentoBase):
         self.assertIn('data_entrega', concl)
         self.assertNotIn('proximos_passos', concl)  # dentro do prazo fecha próximos passos
 
+    def test_sem_demanda_no_mes_ignora_prazo_fase5_item_d(self):
+        """Fase 5, item D (16/10/2026): "Sem demanda no mês" não tem narrativa nem prazo — só o
+        anexo da declaração, independente do valor de `prazo` (que nem deveria ser perguntado)."""
+        self.assertEqual(regras.campos_visiveis('sem_demanda', ''), {'declaracao_sem_demanda'})
+        self.assertEqual(regras.campos_visiveis('sem_demanda', 'atraso'), {'declaracao_sem_demanda'})
+
     def test_nota_item_composta(self):
         # nota_prazo agora é calculada (dt_entrega × dt_prevista) — "10" aqui vem de entrega no
         # prazo, não mais de um valor digitado direto no campo.
@@ -1085,3 +1091,84 @@ class PrazoComplementacaoVisivel(MonitoramentoBase):
         reg = self._registro_devolvido(complementacao_prazo=None)
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
         self.assertNotContains(r, 'Prazo pra complementar')
+
+
+class SemDemandaNoMes(MonitoramentoBase):
+    """Fase 5, item D (16/10/2026): mecanismo liberado sem o modelo real do documento ainda (só
+    placeholder "a definir") — escopo restrito por `meta_padrao_monitoramento.permite_sem_demanda`
+    (hoje: 5 padrão/4 r1r2, PI-3; aqui simulado com uma meta dedicada, já que esses códigos não são
+    seedados em migração — só existem no banco de produção)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.meta_elegivel = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='5t', descricao='80% dos conselheiros (teste)',
+            produto_principal='x', peso=1, permite_sem_demanda=True)
+
+    def _registro_sem_demanda(self, **extra):
+        defaults = dict(
+            id_externo='sd1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_elegivel,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='sem_demanda')
+        defaults.update(extra)
+        return registro_entrega.objects.create(**defaults)
+
+    def test_opcao_so_aparece_pro_novo_relatorio_na_meta_elegivel(self):
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_novo'))
+        self.assertIn(self.meta_elegivel.id, r.context['metas_permite_sem_demanda'])
+        self.assertNotIn(self.meta_pad.id, r.context['metas_permite_sem_demanda'])
+
+    def test_opcao_aparece_na_edicao_so_se_meta_elegivel(self):
+        reg_elegivel = self._registro_sem_demanda()
+        r1 = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg_elegivel.pk]))
+        self.assertContains(r1, 'value="sem_demanda"')
+
+        reg_nao_elegivel = registro_entrega.objects.create(
+            id_externo='sd2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        r2 = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg_nao_elegivel.pk]))
+        self.assertNotContains(r2, 'value="sem_demanda"')
+
+    def test_declaracao_obrigatoria_falta_e_depois_completa(self):
+        reg = self._registro_sem_demanda()
+        faltando = _campos_faltando(reg)
+        self.assertEqual(len(faltando), 1)
+        self.assertEqual(faltando[0]['chave'], 'declaracao-sem-demanda')
+
+        registro_entrega_evidencia.objects.create(
+            registro_entrega=reg, tipo='declaracao_sem_demanda', arquivo='atis/monitoramento/d.pdf')
+        self.assertEqual(_campos_faltando(reg), [])
+
+    def test_placeholder_aparece_sem_modelo_e_texto_real_quando_preenchido(self):
+        reg = self._registro_sem_demanda()
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'Modelo a definir — a CAMF vai enviar.')
+
+        self.meta_elegivel.modelo_declaracao_sem_demanda = 'Anexe a ata da reunião de conselho.'
+        self.meta_elegivel.save()
+        r2 = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r2, 'Anexe a ata da reunião de conselho.')
+        self.assertNotContains(r2, 'Modelo a definir')
+
+    def test_nota_fica_none_sem_demanda_ao_salvar_pela_view(self):
+        """Confirma que o gate de nota (item H, Fase 1c — só calcula quando Concluída) também
+        cobre 'sem_demanda': salvar pela view nunca deixa uma nota residual."""
+        reg = self._registro_sem_demanda(nota_item=Decimal('5.00'))  # nota "velha" de outra situação
+        self.entrar(self.user_nacab).post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'regiao': self.r3.id, 'periodo_avaliatorio': '2026-09',
+            'situacao_execucao': 'sem_demanda'})
+        reg.refresh_from_db()
+        self.assertIsNone(reg.nota_item)
+        self.assertIsNone(reg.nota_prazo)
+
+    def test_pilula_panorama_em_aberto_depois_completo(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_elegivel, n_entrega=1, data_prevista='2026-09-15')
+        reg = self._registro_sem_demanda()
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'Em aberto')
+
+        registro_entrega_evidencia.objects.create(
+            registro_entrega=reg, tipo='declaracao_sem_demanda', arquivo='atis/monitoramento/d.pdf')
+        r2 = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r2, '>Completo<')

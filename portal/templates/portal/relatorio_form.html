@@ -175,10 +175,17 @@
           <label for="situacao_execucao">Status da meta</label>
           <select id="situacao_execucao" name="situacao_execucao" {% if editando %}data-original="{{ registro.situacao_execucao|default:'' }}"{% endif %}>
             <option value="">— escolha —</option>
-            {% for val, label in situacao_execucao_choices %}<option value="{{ val }}" {% if dados.situacao_execucao == val %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            {% for val, label in situacao_execucao_choices %}
+            {% if val == 'sem_demanda' %}
+            {% if editando %}{% if permite_sem_demanda %}<option value="sem_demanda" {% if dados.situacao_execucao == 'sem_demanda' %}selected{% endif %}>{{ label }}</option>{% endif %}
+            {% else %}<option value="sem_demanda" id="opcao-sem-demanda" disabled hidden {% if dados.situacao_execucao == 'sem_demanda' %}selected{% endif %}>{{ label }}</option>{% endif %}
+            {% else %}
+            <option value="{{ val }}" {% if dados.situacao_execucao == val %}selected{% endif %}>{{ label }}</option>
+            {% endif %}
+            {% endfor %}
           </select>
         </div>
-        <div class="field">
+        <div class="field" id="bloco-situacao-prazo">
           <label for="situacao_prazo">Situação em relação ao prazo</label>
           <select id="situacao_prazo" name="situacao_prazo">
             <option value="">— escolha —</option>
@@ -238,6 +245,42 @@
      data de entrega e quantidade usam `form="form-relatorio"` porque, visualmente, ficam fora da
      tag <form> (não dá pra aninhar <form> dentro de <form>, e os uploads de evidência abaixo
      precisam do próprio <form multipart>). -->
+{% if editando %}
+<div class="panel" data-bloco="declaracao_sem_demanda" id="bloco-sem-demanda">
+  <div class="panel-head"><div><h3>Declaração de sem demanda</h3></div></div>
+  <div class="panel-body pad">
+    <div class="anexo-slot" id="declaracao-sem-demanda">
+      <div class="anexo-slot-info">Documento de declaração
+        {% if modelo_declaracao_sem_demanda %}<div class="anexo-slot-apoio">{{ modelo_declaracao_sem_demanda }}</div>
+        {% else %}<div class="anexo-slot-apoio anexo-slot-apoio-pendente">Modelo a definir — a CAMF vai enviar.</div>{% endif %}
+      </div>
+      <div class="anexo-slot-arquivos">
+        {% for ev in evidencias_declaracao_sem_demanda %}
+        <span class="chip">
+          <a href="{{ ev.arquivo.url }}" title="{{ ev.descricao|default:'' }}">{{ ev.nome_arquivo }}</a>
+          {% if pode_editar %}
+          <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
+            {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
+            <button type="submit" aria-label="Remover">✕</button>
+          </form>
+          {% endif %}
+        </span>
+        {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
+      </div>
+      {% if pode_editar %}
+      <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
+        {% csrf_token %}
+        <input type="hidden" name="acao" value="evidencia">
+        <input type="hidden" name="tipo" value="declaracao_sem_demanda">
+        <input type="file" name="arquivo" required multiple class="anexo-slot-arquivo">
+        <button type="submit" class="btn btn-secondary btn-sm">Anexar</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
 {% if editando %}
 <div class="panel" data-bloco="documentacao" id="bloco-entrega-evidencias">
   <div class="panel-head"><div><h3>3. Entrega e evidências</h3><div class="nome-sql">produto principal · critérios de qualidade · quantidade</div></div></div>
@@ -589,6 +632,7 @@
 {% endif %}
 
 {{ metas_quantitativas|json_script:"metas-quantitativas" }}
+{% if not editando %}{{ metas_permite_sem_demanda|json_script:"metas-permite-sem-demanda" }}{% endif %}
 <script>
   // Mostra/esconde os blocos do formulário conforme STATUS DA META × PRAZO (regra da Irla). Sem
   // ida ao servidor: o mapa vem embutido. Blocos sem regra ativa ficam escondidos; o que o usuário
@@ -598,6 +642,9 @@
     var mapa = JSON.parse(document.getElementById('mapa-visibilidade').textContent);
     var qNode = document.getElementById('metas-quantitativas');
     var quantitativas = qNode ? JSON.parse(qNode.textContent) : [];
+    var sdNode = document.getElementById('metas-permite-sem-demanda');
+    var permiteSemDemanda = sdNode ? JSON.parse(sdNode.textContent) : [];
+    var opcaoSemDemanda = document.getElementById('opcao-sem-demanda');
     var exec = document.getElementById('situacao_execucao');
     var prazo = document.getElementById('situacao_prazo');
     var selM = document.getElementById('meta_padrao_monitoramento');
@@ -616,6 +663,19 @@
       document.querySelectorAll('[data-bloco]').forEach(function (el) {
         el.style.display = visiveis.indexOf(el.getAttribute('data-bloco')) >= 0 ? '' : 'none';
       });
+      // "Sem demanda no mês" (item D, Fase 5, 16/10/2026) não tem situação de prazo — esconde o
+      // campo por completo (não é só não exigir, é não fazer sentido perguntar).
+      var blocoPrazo = document.getElementById('bloco-situacao-prazo');
+      if (blocoPrazo) { blocoPrazo.style.display = exec.value === 'sem_demanda' ? 'none' : ''; }
+      // A opção "Sem demanda no mês" só existe pras metas elegíveis (item D) — ao trocar de meta,
+      // habilita/desabilita a opção; se a meta não é elegível e a opção estava escolhida, volta
+      // pro "— escolha —" pra não deixar um valor inválido selecionado escondido.
+      if (opcaoSemDemanda) {
+        var elegivel = permiteSemDemanda.indexOf(metaAtual()) >= 0;
+        opcaoSemDemanda.disabled = !elegivel;
+        opcaoSemDemanda.hidden = !elegivel;
+        if (!elegivel && exec.value === 'sem_demanda') { exec.value = ''; }
+      }
       // Botão do "novo": só quando Concluída está selecionada é que salvar abre mais coisa
       // (entrega, anexos, nota) — daí "Continuar" em vez de "Salvar" (pedido do João, 07/10/2026).
       if (botaoSalvarNovo) {
