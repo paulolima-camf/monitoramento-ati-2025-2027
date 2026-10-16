@@ -725,6 +725,24 @@ class CarryOverAtrasada(MonitoramentoBase):
         self.assertEqual(reg.periodo_avaliatorio, '2026-09')
         self.assertEqual(regras.nota_prazo(reg), Decimal('0'))  # bem fora do período avaliatório
 
+    def test_registrar_atrasada_mostra_mes_fixo_e_grava_no_original(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        cliente = self.entrar(self.user_nacab)
+        url = (reverse('portal:relatorio_novo')
+               + f'?regiao={self.r3.id}&mes=2026-09&meta={self.meta_pad.id}&atrasada=1')
+        r = cliente.get(url)
+        self.assertContains(r, 'Referente a')
+        self.assertContains(r, 'Setembro de 2026')
+        self.assertNotContains(r, '<select id="periodo_avaliatorio"')  # mês não é mais escolhível
+
+        r = cliente.post(reverse('portal:relatorio_novo'), {
+            'regiao': self.r3.id, 'meta_padrao_monitoramento': self.meta_pad.id,
+            'periodo_avaliatorio': '2026-09', 'atrasada': '1', 'situacao_execucao': 'nao_iniciada'})
+        reg = registro_entrega.objects.get(
+            meta_padrao_monitoramento=self.meta_pad, regiao=self.r3, periodo_avaliatorio='2026-09')
+        self.assertEqual(reg.periodo_avaliatorio, '2026-09')
+
 
 class LinhaClicavelPanorama(MonitoramentoBase):
     """A linha inteira abre o relatório (achado do João, 13/10) — inclusive quando ainda não existe

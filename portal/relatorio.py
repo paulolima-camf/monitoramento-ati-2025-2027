@@ -406,6 +406,8 @@ def relatorio_novo_view(request):
             dados['meta_padrao_monitoramento'] = int(g['meta'])
         if g.get('mes'):
             dados['periodo_avaliatorio'] = g['mes']
+        if g.get('atrasada') == '1':
+            dados['atrasada'] = '1'
     if request.method == 'POST':
         dados = request.POST
         reg = regioes.filter(id=dados.get('regiao')).first()
@@ -564,8 +566,19 @@ def relatorio_novo_view(request):
                        .values_list('tipo_plano', flat=True).distinct())
     tipos_plano = [{'value': t, 'label': rotulo_tipo.get(t, t)}
                    for t in ('anexo_i1', 'participacao_informada') if t in tipos_presentes]
+
+    # Carry-over (Fase 4): quem chega pelo link "Registrar" de uma pendência atrasada (panorama,
+    # `?atrasada=1&mes=<período original>`) não escolhe mais o mês — ele é fixo no período
+    # original da obrigação, pra não ser trocado por engano pro mês corrente sendo visualizado.
+    referente_mes_original = None
+    if dados.get('atrasada') == '1' and dados.get('periodo_avaliatorio'):
+        mes_ref = cat.parse_mes(dados['periodo_avaliatorio'])
+        if mes_ref:
+            referente_mes_original = cat.mes_display(*mes_ref)
+
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': False, 'erros': erros, 'dados': dados,
+        'referente_mes_original': referente_mes_original,
         'regioes': regioes,
         'tipos_plano': tipos_plano,
         'meses': meses,

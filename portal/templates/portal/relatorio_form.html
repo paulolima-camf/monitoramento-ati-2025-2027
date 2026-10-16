@@ -37,12 +37,20 @@
             </select>
           </div>
           <div class="field">
+            {% if referente_mes_original %}
+            <label>Mês do relatório</label>
+            <div class="valor-fixo contexto-data-prevista">Referente a <strong>{{ referente_mes_original }}</strong></div>
+            <input type="hidden" id="periodo_avaliatorio" name="periodo_avaliatorio" value="{{ dados.periodo_avaliatorio }}">
+            <input type="hidden" name="atrasada" value="1">
+            <div class="field-hint">Pendência atrasada — grava no mês original da obrigação, não no mês de hoje.</div>
+            {% else %}
             <label for="periodo_avaliatorio">Mês do relatório</label>
             <select id="periodo_avaliatorio" name="periodo_avaliatorio" required>
               <option value="">— escolha —</option>
               {% for m in meses %}<option value="{{ m.valor }}" {% if dados.periodo_avaliatorio == m.valor %}selected{% endif %}>{{ m.display }}</option>{% endfor %}
             </select>
             <div class="field-hint">Só as metas relevantes ao mês.</div>
+            {% endif %}
           </div>
         </div>
         {% endif %}
