@@ -300,3 +300,54 @@ class ConsolidadoTrimestral(MonitoramentoBase):
 def timezone_localdate():
     from django.utils import timezone
     return timezone.now().date()
+
+
+class RelatorioMensal(MonitoramentoBase):
+    """Fase 5, item F2 (16/10/2026) — aba "Relatório Mensal" (1ª aba): lista ATI × mês, abre a
+    subpágina "Relatório do Mês" reaproveitando a mesma ficha de meta do "Registro da ATI"."""
+
+    def _registro(self, **extra):
+        from django.utils import timezone
+        defaults = dict(
+            id_externo='fm1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', enviado_em=timezone.now(),
+            metodologia='Reunião realizada dentro do prazo.')
+        defaults.update(extra)
+        return registro_entrega.objects.create(**defaults)
+
+    def test_aba_geral_e_padrao_e_lista_ati_mes(self):
+        self._registro(situacao_execucao='concluida')
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao'))
+        self.assertEqual(r.context['aba'], 'geral')
+        self.assertEqual(len(r.context['relatorios_mensais']), 1)
+        grupo = r.context['relatorios_mensais'][0]
+        self.assertEqual(grupo['inst'], self.nacab)
+        self.assertEqual(grupo['periodo'], '2026-09')
+        self.assertEqual(grupo['qtd'], 1)
+        self.assertContains(r, 'NACAB')
+
+    def test_relatorio_mes_mostra_quadro_resumo_e_ficha(self):
+        reg = self._registro(situacao_execucao='concluida', status='validado')
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao_relatorio_mes', args=[self.nacab.id, '2026-09']))
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'Quadro Resumo')
+        self.assertContains(r, 'Reunião realizada dentro do prazo.')  # ficha completa, inline
+        self.assertContains(r, 'Validado')
+
+    def test_relatorio_mes_inclui_nao_concluida_como_nao_aplicavel(self):
+        self._registro(situacao_execucao='em_andamento', id_externo='fm2')
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao_relatorio_mes', args=[self.nacab.id, '2026-09']))
+        self.assertContains(r, 'Não aplicável')
+
+    def test_relatorio_mes_sem_registros_404(self):
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao_relatorio_mes', args=[self.nacab.id, '2026-12']))
+        self.assertEqual(r.status_code, 404)
+
+    def test_ati_recebe_404_no_relatorio_mes(self):
+        self._registro(situacao_execucao='concluida')
+        r = self.entrar(self.user_nacab).get(
+            reverse('portal:revisao_relatorio_mes', args=[self.nacab.id, '2026-09']))
+        self.assertEqual(r.status_code, 404)

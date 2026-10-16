@@ -98,7 +98,33 @@ def _espacos_trimestre(reg):
     return espacos, total, label
 
 
-ABAS_REVISAO = ('pendentes', 'alertas')
+def _espacos_do_mes(reg):
+    """Espaços vinculados a ESTE registro específico (não a cadeia do trimestre) — usado pela
+    ficha de meta reutilizável (item F2/B): "Registro da ATI" e "Relatório do Mês"."""
+    vinculos = (registro_entrega_espaco.objects.filter(registro_entrega=reg)
+               .select_related('espaco_participativo').order_by('espaco_participativo__dt_inicio'))
+    return [v.espaco_participativo for v in vinculos]
+
+
+ABAS_REVISAO = ('geral', 'pendentes', 'alertas')
+
+
+def _relatorios_mensais(ati_sel='', periodo_sel=''):
+    """Fase 5, item F2 (16/10/2026) — aba "Relatório Mensal" (1ª aba): uma linha por ATI × mês,
+    não por meta. Só relatórios com pelo menos uma meta já enviada aparecem (mesmo escopo de
+    `enviado_em` do resto da Revisão)."""
+    qs = _registros_enviados()
+    if periodo_sel:
+        qs = qs.filter(periodo_avaliatorio=periodo_sel)
+    grupos = {}
+    for reg in qs:
+        inst = _instituicao_do_registro(reg)
+        if inst is None or (ati_sel and inst.nome.lower() != ati_sel.lower()):
+            continue
+        chave = (inst.id, reg.periodo_avaliatorio)
+        grupos.setdefault(chave, {'inst': inst, 'periodo': reg.periodo_avaliatorio, 'qtd': 0})
+        grupos[chave]['qtd'] += 1
+    return sorted(grupos.values(), key=lambda g: (g['periodo'], g['inst'].nome), reverse=True)
 
 
 @login_required(login_url='portal:login')
@@ -106,12 +132,12 @@ def revisao_lista_view(request):
     """Fila separada por situação (Fase 5, item A, 15/10/2026): só meta Concluída (há evidência)
     entra como "Pendente" de verdade — "Em andamento"/"Não iniciada" não tem nota pra validar; o
     que importa ali é `necessita_acomp_camf`, que vira um alerta separado (pedido de apoio, não
-    revisão). A 3ª aba "Geral do mês" (item F2) ainda não existe — fica para quando a página
-    "Relatório do Mês" (ATI × mês) estiver implementada."""
+    revisão). 1ª aba "Relatório Mensal" (item F2, renomeada/reordenada 16/10/2026, era "Geral do
+    mês" em 3º lugar) — uma linha por ATI × mês, abre a subpágina "Relatório do Mês"."""
     _exigir_staff(request)
-    aba = request.GET.get('aba', 'pendentes')
+    aba = request.GET.get('aba', 'geral')
     if aba not in ABAS_REVISAO:
-        aba = 'pendentes'
+        aba = 'geral'
 
     ati_sel = request.GET.get('ati', '')
     periodo_sel = request.GET.get('periodo', '')
@@ -130,6 +156,7 @@ def revisao_lista_view(request):
 
     linhas_pendentes = _filtrar_por_ati(qs_pendentes, ati_sel)
     linhas_alertas = _filtrar_por_ati(qs_alertas, ati_sel)
+    relatorios_mensais = _relatorios_mensais(ati_sel, periodo_sel)
 
     atis = instituicao.objects.filter(instituicao_regiao__dt_fim__isnull=True).distinct().order_by('nome')
     periodos = (_registros_enviados().values_list('periodo_avaliatorio', flat=True)
@@ -143,7 +170,9 @@ def revisao_lista_view(request):
         'pagina_ativa': 'revisao',
         'aba': aba,
         'linhas_pendentes': linhas_pendentes, 'linhas_alertas': linhas_alertas,
+        'relatorios_mensais': relatorios_mensais,
         'total_pendentes': len(linhas_pendentes), 'total_alertas': len(linhas_alertas),
+        'total_relatorios': len(relatorios_mensais),
         'pendentes': pendentes_count, 'alertas_abertos': alertas_abertos_count,
         'atis': atis, 'periodos': periodos,
         'status_choices': registro_entrega._meta.get_field('status').choices,
@@ -262,8 +291,7 @@ def revisao_individual_view(request, pk):
     reg = get_object_or_404(registro_entrega.objects.select_related('meta_padrao_monitoramento', 'regiao'),
                              pk=pk, enviado_em__isnull=False)
     inst = _instituicao_do_registro(reg)
-    espacos_mes = (registro_entrega_espaco.objects.filter(registro_entrega=reg)
-                  .select_related('espaco_participativo').order_by('espaco_participativo__dt_inicio'))
+    reg.espacos_mes = _espacos_do_mes(reg)   # consumido pela ficha reutilizável (_revisao_ficha_meta.html)
 
     registro_anterior = (registro_entrega.objects
                          .filter(meta_padrao_monitoramento=reg.meta_padrao_monitoramento,
@@ -274,8 +302,34 @@ def revisao_individual_view(request, pk):
     return render(request, 'portal/revisao_individual.html', {
         'pagina_ativa': 'revisao',
         'registro': reg, 'instituicao': inst,
-        'espacos_mes': [v.espaco_participativo for v in espacos_mes],
         'registro_anterior': registro_anterior,
+    })
+
+
+@login_required(login_url='portal:login')
+def revisao_relatorio_mes_view(request, instituicao_id, periodo):
+    """Página "Relatório do Mês" (Fase 5, item F2, 16/10/2026) — ATI × mês: Quadro Resumo de
+    todas as metas já enviadas naquele mês (qualquer situação) seguido de TODAS as fichas por
+    extenso, inline, reaproveitando a MESMA ficha da página "Registro da ATI"
+    (_revisao_ficha_meta.html) — monta uma vez, usa nos dois lugares (e no PDF/3b, quando existir).
+    """
+    _exigir_staff(request)
+    inst = get_object_or_404(instituicao, pk=instituicao_id)
+    regioes_ids = (instituicao_regiao.objects
+                  .filter(instituicao=inst, dt_fim__isnull=True).values_list('regiao_id', flat=True))
+    registros = list(registro_entrega.objects
+                     .filter(regiao_id__in=regioes_ids, periodo_avaliatorio=periodo, enviado_em__isnull=False)
+                     .select_related('meta_padrao_monitoramento', 'regiao')
+                     .order_by('meta_padrao_monitoramento__codigo'))
+    if not registros:
+        raise Http404
+    for reg in registros:
+        reg.espacos_mes = _espacos_do_mes(reg)
+        reg.n_evidencias = registro_entrega_evidencia.objects.filter(registro_entrega=reg).count()
+
+    return render(request, 'portal/revisao_relatorio_mes.html', {
+        'pagina_ativa': 'revisao',
+        'instituicao': inst, 'periodo': periodo, 'registros': registros,
     })
 
 

@@ -6,49 +6,8 @@
 {% block conteudo %}
 <p><a href="{% url 'portal:revisao_detalhe' registro.pk %}" class="field-hint">Ir para a página Avaliação da Meta →</a></p>
 
-<div class="panel">
-  <div class="panel-body pad" style="display:flex;gap:28px;flex-wrap:wrap;">
-    <div><div class="field-hint">Status do mês</div><strong>{{ registro.get_situacao_execucao_display|default:"—" }}</strong></div>
-    <div><div class="field-hint">Situação em relação ao prazo</div><strong>{{ registro.get_situacao_prazo_display|default:"—" }}</strong></div>
-  </div>
-</div>
-
-<div class="panel">
-  <div class="panel-head"><div><h3>Campos registrados pela ATI</h3></div></div>
-  <div class="panel-body pad">
-    <div class="form-grid">
-      <div class="field field-wide"><label>Justificativa</label><div class="valor-fixo">{{ registro.justificativa|default:"—"|linebreaksbr }}</div></div>
-      <div class="field field-wide"><label>Metodologia</label><div class="valor-fixo">{{ registro.metodologia|default:"—"|linebreaksbr }}</div></div>
-      <div class="field field-wide"><label>Desafios e dificuldades</label><div class="valor-fixo">{{ registro.desafios|default:"—"|linebreaksbr }}</div></div>
-      <div class="field field-wide"><label>Estratégias adotadas</label><div class="valor-fixo">{{ registro.estrategias|default:"—"|linebreaksbr }}</div></div>
-      <div class="field field-wide"><label>Próximos passos</label><div class="valor-fixo">{{ registro.proximos_passos|default:"—"|linebreaksbr }}</div></div>
-      <div class="field field-wide">
-        <label>Necessita acompanhamento da CAMF</label>
-        <div class="valor-fixo">{% if registro.necessita_acomp_camf %}Sim — {{ registro.acomp_camf_descricao|default:"(sem descrição)" }}{% else %}Não{% endif %}</div>
-      </div>
-    </div>
-  </div>
-</div>
-
-<div class="panel">
-  <div class="panel-head"><div><h3>Espaços participativos — só {{ registro.periodo_avaliatorio }}</h3></div></div>
-  <div class="table-wrap">
-    <table class="data">
-      <thead><tr><th>Data</th><th>Local/território</th><th>Categoria</th><th>Nº participantes</th></tr></thead>
-      <tbody>
-        {% for e in espacos_mes %}
-        <tr>
-          <td>{{ e.dt_inicio|date:"d/m/Y" }}</td>
-          <td>{{ e.municipio|default:"—" }}</td>
-          <td>{{ e.categoria_espaco_participativo.nome }}</td>
-          <td>{{ e.num_participantes }}</td>
-        </tr>
-        {% empty %}<tr class="empty-row"><td colspan="4">Nenhum espaço vinculado este mês.</td></tr>{% endfor %}
-      </tbody>
-    </table>
-  </div>
-  <p class="field-hint" style="padding:0 20px 14px;">A soma do trimestre inteiro (usada pra conferir quantidade e critério de qualidade) só aparece na página Avaliação da Meta.</p>
-</div>
+{% include 'portal/_revisao_ficha_meta.html' with registro=registro %}
+<p class="field-hint" style="margin:-10px 0 16px;">A soma do trimestre inteiro (usada pra conferir quantidade e critério de qualidade) só aparece na página Avaliação da Meta.</p>
 
 <div class="panel">
   <div class="panel-head"><div><h3>Histórico</h3></div></div>

@@ -51,6 +51,8 @@
 <div class="panel">
   <div class="panel-head">
     <div class="tab-bar tab-bar-simples">
+      <a href="?aba=geral{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}"
+         class="tab-link {% if aba == 'geral' %}active{% endif %}">Relatório Mensal ({{ total_relatorios }})</a>
       <a href="?aba=pendentes{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}"
          class="tab-link {% if aba == 'pendentes' %}active{% endif %}">Pendentes de veredito ({{ total_pendentes }})</a>
       <a href="?aba=alertas{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}"
@@ -58,7 +60,24 @@
     </div>
   </div>
 
-  {% if aba == 'pendentes' %}
+  {% if aba == 'geral' %}
+  <p class="field-hint" style="padding:0 20px;">Uma linha por <strong>ATI × mês</strong> — clique pra abrir o relatório completo daquele mês, com todas as metas já preenchidas por extenso.</p>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>ATI</th><th>Mês</th><th>Metas enviadas</th><th></th></tr></thead>
+      <tbody>
+        {% for g in relatorios_mensais %}
+        <tr>
+          <td>{{ g.inst.nome }}</td>
+          <td>{{ g.periodo }}</td>
+          <td>{{ g.qtd }}</td>
+          <td><a href="{% url 'portal:revisao_relatorio_mes' g.inst.id g.periodo %}">Abrir relatório completo →</a></td>
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="4">Nenhum relatório mensal enviado com este filtro.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% elif aba == 'pendentes' %}
   <p class="field-hint" style="padding:0 20px;">Metas <strong>Concluídas</strong>, com evidência enviada, aguardando validação da CAMF.</p>
   <div class="table-wrap">
     <table class="data">
