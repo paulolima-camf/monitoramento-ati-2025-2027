@@ -303,6 +303,10 @@ STATUS_REVISAO_ESCOLHIVEIS = ['validado', 'incompleto', 'rejeitado']
 @login_required(login_url='portal:login')
 def revisao_detalhe_view(request, pk):
     _exigir_staff(request)
+    from camf.models import meta_padrao_monitoramento_criterio
+    from camf import monitoramento_regras as regras
+    import os
+
     reg = get_object_or_404(registro_entrega.objects.select_related('meta_padrao_monitoramento', 'regiao'),
                              pk=pk, enviado_em__isnull=False)
     if reg.situacao_execucao != 'concluida':
@@ -312,13 +316,18 @@ def revisao_detalhe_view(request, pk):
                                'Se precisar responder ao acompanhamento, use a aba "Alertas".')
         return redirect(f"{reverse('portal:revisao')}?aba=alertas")
 
+    criterios_qs = list(
+        meta_padrao_monitoramento_criterio.objects
+        .filter(meta_padrao_monitoramento=reg.meta_padrao_monitoramento)
+        .select_related('criterio_qualidade').order_by('criterio_qualidade__nome'))
+
     if request.method == 'POST':
         # Fase 5, item C (redesenho 15/10/2026, confirmado pelo João): a Avaliação da Meta NUNCA
         # mais devolve a meta pra ATI diretamente — só salva o veredito sugerido/ajustado (rascunho
         # ou definitivo) junto do registro. `enviado_em` não é mais tocado aqui; a devolução de
-        # fato (zerar enviado_em + gravar complementacao_prazo) é ação exclusiva do Consolidado
-        # Trimestral (revisao_consolidado_view), em lote e consciente — nunca efeito colateral de
-        # salvar uma meta isolada.
+        # fato (zerar enviado_em + gravar complementacao_prazo) é ação em lote e consciente, feita
+        # na aba "Revisão" (revisao_devolver_view) — nunca efeito colateral de salvar uma meta
+        # isolada.
         novo_status = request.POST.get('status')
         if novo_status not in STATUS_REVISAO_ESCOLHIVEIS:
             messages.error(request, 'Escolha um status de revisão válido.')
@@ -336,6 +345,30 @@ def revisao_detalhe_view(request, pk):
         status_anterior = reg.status
         comentario = (request.POST.get('comentario') or '').strip() or None
         with transaction.atomic():
+            # Per-critério aceitar/recusar (Fase 5, item B, 17/10/2026) — a CAMF pode recusar um
+            # critério específico mesmo com evidência anexada. Só grava linha quando RECUSA (o
+            # padrão "aceito" não precisa de registro — ausência de linha já significa aceito).
+            for info in criterios_qs:
+                recusado = request.POST.get(f'recusar_criterio_{info.criterio_qualidade_id}') == '1'
+                if recusado:
+                    registro_entrega_criterio_revisao.objects.update_or_create(
+                        registro_entrega=reg, criterio_qualidade_meta=info.criterio_qualidade,
+                        defaults={'aceito': False, 'usuario': request.user})
+                else:
+                    registro_entrega_criterio_revisao.objects.filter(
+                        registro_entrega=reg, criterio_qualidade_meta=info.criterio_qualidade).delete()
+
+            # "Rejeitado" zera as notas (achado 17/10/2026) — caso drástico, trava a contribuição
+            # do registro em 0 enquanto ESTIVER rejeitado. Reversível: ao sair de Rejeitado, as
+            # notas são recalculadas do zero a partir da evidência real (sem os ajustes por
+            # critério acima, que ficam só na prévia desta tela — ver docstring do módulo).
+            if novo_status == 'rejeitado':
+                reg.nota_prazo = reg.nota_qualidade = reg.nota_quantidade = Decimal('0')
+                reg.nota_item = reg.nota_item_sem_pesquisa = Decimal('0')
+            elif status_anterior == 'rejeitado':
+                for campo, valor in regras.calcular_notas(reg).items():
+                    setattr(reg, campo, valor)
+
             reg.status = novo_status
             reg.comentario = comentario
             reg.save()
@@ -343,25 +376,22 @@ def revisao_detalhe_view(request, pk):
                 registro_entrega=reg, tipo_evento='revisao_rascunho', usuario=request.user,
                 status_anterior=status_anterior, status_novo=novo_status, comentario=comentario)
         messages.success(request, 'Rascunho da revisão salvo. A devolução pra ATI (se for o caso) '
-                                   'acontece só no Consolidado Trimestral.')
+                                   'acontece na aba "Revisão".')
         return redirect('portal:revisao_detalhe', pk=pk)
 
-    from camf.models import meta_padrao_monitoramento_criterio
-    from camf import monitoramento_regras as regras
-    import os
-
     inst = _instituicao_do_registro(reg)
-    notas = regras.calcular_notas(reg)
+    recusados_ids = set(registro_entrega_criterio_revisao.objects
+                        .filter(registro_entrega=reg, aceito=False)
+                        .values_list('criterio_qualidade_meta_id', flat=True))
+    notas = regras.calcular_notas(reg, recusados=recusados_ids)
     evidencias = list(registro_entrega_evidencia.objects.filter(registro_entrega=reg))
     for e in evidencias:
         e.nome_arquivo = os.path.basename(e.arquivo.name)
-    criterios_info = list(
-        meta_padrao_monitoramento_criterio.objects
-        .filter(meta_padrao_monitoramento=reg.meta_padrao_monitoramento)
-        .select_related('criterio_qualidade').order_by('criterio_qualidade__nome'))
+    criterios_info = criterios_qs
     for info in criterios_info:
         info.evidencias = [e for e in evidencias
                            if e.tipo == 'criterio' and e.criterio_qualidade_meta_id == info.criterio_qualidade_id]
+        info.recusado = info.criterio_qualidade_id in recusados_ids
 
     historico = (registro_entrega_historico.objects.filter(registro_entrega=reg)
                 .select_related('usuario').order_by('dt_evento'))

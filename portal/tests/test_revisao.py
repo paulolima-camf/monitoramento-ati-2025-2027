@@ -12,9 +12,10 @@ from django.urls import reverse
 
 from ati_acomp.models import espaco_participativo
 from camf import catalogo_datas as cat
+from camf import monitoramento_regras as regras
 from camf.models import (meta_nao_entregue_desconsiderada, meta_prazo, registro_entrega,
-                         registro_entrega_espaco, registro_entrega_evidencia,
-                         registro_entrega_historico)
+                         registro_entrega_criterio_revisao, registro_entrega_espaco,
+                         registro_entrega_evidencia, registro_entrega_historico)
 from portal.revisao import _metas_nao_entregues, _notas_do_trimestre, _periodos_do_label
 
 from .test_relatorio import MonitoramentoBase
@@ -113,6 +114,84 @@ class AcessoRevisao(MonitoramentoBase):
             regiao=self.r3, periodo_avaliatorio='2026-10')
         r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[rascunho.pk]))
         self.assertEqual(r.status_code, 404)
+
+
+class PerCriterioEVereditoRejeitado(MonitoramentoBase):
+    """Fase 5, item B, per-critério (17/10/2026): a CAMF pode recusar um critério específico
+    mesmo com evidência anexada, recalculando nota_qualidade ao vivo nesta tela (sem alterar as
+    notas do registro, exceto quando o veredito é Rejeitado). Fase 5, item C, achado 17/10/2026:
+    "Rejeitado" zera todas as notas enquanto estiver selecionado, e restaura ao sair dele."""
+
+    def _registro_com_evidencia(self):
+        # Mimetiza o que `portal/relatorio.py` já teria calculado e gravado ao a ATI salvar como
+        # Concluída (a Avaliação da Meta nunca recalcula/persiste sozinha, exceto no caso
+        # Rejeitado/restauração testado abaixo) — sem isso, os campos de nota ficam None.
+        from django.utils import timezone
+        reg = registro_entrega.objects.create(
+            id_externo='pc1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', enviado_em=timezone.now(),
+            situacao_execucao='concluida', dt_prevista='2026-09-15', dt_entrega='2026-09-10',
+            qtd_metas_aplicadas=Decimal('280'))
+        registro_entrega_evidencia.objects.create(
+            registro_entrega=reg, tipo='criterio', criterio_qualidade_meta=self.criterio,
+            arquivo='atis/monitoramento/teste.pdf')
+        for campo, valor in regras.calcular_notas(reg).items():
+            setattr(reg, campo, valor)
+        reg.save()
+        return reg
+
+    def test_recusar_criterio_zera_nota_qualidade_na_previa_sem_alterar_registro(self):
+        reg = self._registro_com_evidencia()
+        nota_qualidade_original = reg.nota_qualidade
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertFalse(r.context['criterios_info'][0].recusado)
+
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {
+            'status': 'incompleto', 'comentario': 'critério não convincente',
+            f'recusar_criterio_{self.criterio.id}': '1'})
+        reg.refresh_from_db()
+        # A recusa por critério NÃO altera as notas persistidas do registro (só a prévia) — o
+        # veredito aqui é 'incompleto', não 'rejeitado'.
+        self.assertEqual(reg.nota_qualidade, nota_qualidade_original)
+
+        r2 = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertTrue(r2.context['criterios_info'][0].recusado)
+        self.assertEqual(r2.context['notas']['nota_qualidade'], 0)  # único critério, recusado -> 0% atendido
+
+    def test_desmarcar_recusa_volta_ao_padrao(self):
+        reg = self._registro_com_evidencia()
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {
+            'status': 'incompleto', f'recusar_criterio_{self.criterio.id}': '1'})
+        self.assertTrue(registro_entrega_criterio_revisao.objects.filter(
+            registro_entrega=reg, criterio_qualidade_meta=self.criterio, aceito=False).exists())
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'status': 'incompleto'})
+        self.assertFalse(registro_entrega_criterio_revisao.objects.filter(
+            registro_entrega=reg, criterio_qualidade_meta=self.criterio).exists())
+
+    def test_rejeitado_zera_todas_as_notas(self):
+        reg = self._registro_com_evidencia()
+        self.assertGreater(reg.nota_item, 0)
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {
+            'status': 'rejeitado', 'comentario': 'registro incoerente'})
+        reg.refresh_from_db()
+        self.assertEqual(reg.status, 'rejeitado')
+        for campo in ('nota_prazo', 'nota_qualidade', 'nota_quantidade', 'nota_item', 'nota_item_sem_pesquisa'):
+            self.assertEqual(getattr(reg, campo), 0, msg=campo)
+
+    def test_sair_de_rejeitado_restaura_notas_reais(self):
+        reg = self._registro_com_evidencia()
+        nota_item_original = reg.nota_item
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'status': 'rejeitado'})
+        reg.refresh_from_db()
+        self.assertEqual(reg.nota_item, 0)
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'status': 'validado'})
+        reg.refresh_from_db()
+        self.assertEqual(reg.status, 'validado')
+        self.assertEqual(reg.nota_item, nota_item_original)
 
 
 class EdicaoOtimistaRascunho(MonitoramentoBase):
