@@ -4,6 +4,7 @@
 {% block subtitulo_pagina %}{{ regiao_sel.codigo|default:"—" }} · {{ periodo_sel|default:"—" }}{% endblock %}
 
 {% block conteudo %}
+<p><a href="{% url 'portal:revisao' %}" class="field-hint">← Voltar pra Monitoramento Metas</a></p>
 <div class="panel">
   <div class="panel-head"><div><h3>Filtros</h3></div></div>
   <div class="panel-body pad">
@@ -84,8 +85,10 @@
       </tbody>
     </table>
   </div>
-  <div class="panel-body pad" style="font-weight:600;">
-    Resultado ponderado: {{ b.resultado|floatformat:2|default:"—" }}
+  <div class="panel-body pad">
+    <div style="font-weight:600;">Nota Final sem Pesquisa de Satisfação: {{ b.resultado_sem_pesquisa|floatformat:2|default:"—" }}</div>
+    <div style="font-weight:600;margin-top:4px;">Resultado (com pesquisa, antes da contribuição da Pesquisa de Satisfação — ainda não implementada): {{ b.resultado|floatformat:2|default:"—" }}</div>
+    <p class="field-hint" style="margin-top:6px;">A "Nota Final com Pesquisa de Satisfação" de verdade (Resultado + contribuição da Pesquisa, peso 0,15) entra quando o campo manual da Pesquisa for implementado — por ora ela ficaria igual ao Resultado acima, sem a parcela da pesquisa.</p>
   </div>
 </div>
 {% endfor %}

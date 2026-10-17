@@ -555,20 +555,26 @@ def _notas_do_trimestre(regiao_obj, periodo_sel, grupo, periodos):
         atrasada_demais = bool(reg.dt_entrega) and reg.dt_entrega > limite
         linha = {'tipo': 'registro', 'reg': reg, 'atrasada_demais': atrasada_demais,
                  'peso': reg.meta_padrao_monitoramento.peso,
-                 'nota_contribuicao': Decimal('0') if atrasada_demais else reg.nota_item}
+                 'nota_contribuicao': Decimal('0') if atrasada_demais else reg.nota_item,
+                 'nota_contribuicao_sem_pesquisa': Decimal('0') if atrasada_demais else reg.nota_item_sem_pesquisa}
         blocos['participacao_informada' if _eh_pi(reg.meta_padrao_monitoramento) else 'anexo_i1'].append(linha)
     for ne in nao_entregues:
         linha = {'tipo': 'nao_entregue', 'meta': ne['meta'], 'periodo': ne['periodo'],
-                 'peso': ne['meta'].peso, 'nota_contribuicao': Decimal('0')}
+                 'peso': ne['meta'].peso, 'nota_contribuicao': Decimal('0'),
+                 'nota_contribuicao_sem_pesquisa': Decimal('0')}
         blocos['participacao_informada' if _eh_pi(ne['meta']) else 'anexo_i1'].append(linha)
 
-    resultados = {}
-    for chave, linhas in blocos.items():
-        validas = [l for l in linhas if l['nota_contribuicao'] is not None]
+    def _media_ponderada(linhas, campo):
+        validas = [l for l in linhas if l[campo] is not None]
         soma_peso = sum(l['peso'] for l in validas)
-        soma_ponderada = sum(l['peso'] * l['nota_contribuicao'] for l in validas)
-        resultados[chave] = soma_ponderada / soma_peso if soma_peso else None
-    return blocos, resultados
+        soma_ponderada = sum(l['peso'] * l[campo] for l in validas)
+        return soma_ponderada / soma_peso if soma_peso else None
+
+    resultados, resultados_sem_pesquisa = {}, {}
+    for chave, linhas in blocos.items():
+        resultados[chave] = _media_ponderada(linhas, 'nota_contribuicao')
+        resultados_sem_pesquisa[chave] = _media_ponderada(linhas, 'nota_contribuicao_sem_pesquisa')
+    return blocos, resultados, resultados_sem_pesquisa
 
 
 @login_required(login_url='portal:login')
@@ -610,11 +616,16 @@ def revisao_consolidado_view(request):
     periodo_sel = request.GET.get('periodo') or (trimestres[0] if trimestres else None)
 
     periodos = _periodos_do_label(periodo_sel, grupo) if periodo_sel else []
-    blocos, resultados = _notas_do_trimestre(reg_obj, periodo_sel, grupo, periodos) if (reg_obj and periodo_sel) else ({}, {})
+    if reg_obj and periodo_sel:
+        blocos, resultados, resultados_sem_pesquisa = _notas_do_trimestre(reg_obj, periodo_sel, grupo, periodos)
+    else:
+        blocos, resultados, resultados_sem_pesquisa = {}, {}, {}
     blocos_view = [
-        {'rotulo': 'Anexo I.1', 'linhas': blocos.get('anexo_i1', []), 'resultado': resultados.get('anexo_i1')},
+        {'rotulo': 'Anexo I.1', 'linhas': blocos.get('anexo_i1', []), 'resultado': resultados.get('anexo_i1'),
+         'resultado_sem_pesquisa': resultados_sem_pesquisa.get('anexo_i1')},
         {'rotulo': 'Participação Informada', 'linhas': blocos.get('participacao_informada', []),
-         'resultado': resultados.get('participacao_informada')},
+         'resultado': resultados.get('participacao_informada'),
+         'resultado_sem_pesquisa': resultados_sem_pesquisa.get('participacao_informada')},
     ]
     trimestre_fim = cat.intervalo_do_periodo(periodo_sel, grupo)[1] if periodo_sel else None
     prazo_limite = cat.prazo_limite_ati(trimestre_fim, grupo) if trimestre_fim else None

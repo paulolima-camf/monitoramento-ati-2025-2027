@@ -513,7 +513,7 @@ class MetasNaoEntreguesFase6(MonitoramentoBase):
         self.assertEqual(_metas_nao_entregues(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1), [])
 
     def test_nao_entregue_entra_na_agregacao_com_nota_zero(self):
-        blocos, resultados = _notas_do_trimestre(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
+        blocos, resultados, _ = _notas_do_trimestre(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
         self.assertEqual(len(blocos['anexo_i1']), 1)
         self.assertEqual(blocos['anexo_i1'][0]['tipo'], 'nao_entregue')
         self.assertEqual(resultados['anexo_i1'], 0)
@@ -527,7 +527,7 @@ class MetasNaoEntreguesFase6(MonitoramentoBase):
             id_externo='ne2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
             regiao=self.r3, periodo_avaliatorio='2026-02', situacao_execucao='concluida',
             dt_entrega=limite + timedelta(days=5), nota_item=Decimal('9.00'))
-        blocos, resultados = _notas_do_trimestre(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
+        blocos, resultados, _ = _notas_do_trimestre(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
         self.assertEqual(len(blocos['anexo_i1']), 1)
         linha = blocos['anexo_i1'][0]
         self.assertEqual(linha['tipo'], 'registro')
@@ -540,7 +540,7 @@ class MetasNaoEntreguesFase6(MonitoramentoBase):
             id_externo='ne3', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
             regiao=self.r3, periodo_avaliatorio='2026-02', situacao_execucao='concluida',
             dt_entrega='2026-02-20', nota_item=Decimal('9.00'))
-        blocos, resultados = _notas_do_trimestre(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
+        blocos, resultados, _ = _notas_do_trimestre(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
         linha = blocos['anexo_i1'][0]
         self.assertFalse(linha['atrasada_demais'])
         self.assertEqual(linha['nota_contribuicao'], Decimal('9.00'))
