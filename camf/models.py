@@ -482,10 +482,6 @@ SITUACAO_EXECUCAO_CHOICES = [
     ('nao_iniciada', 'Não iniciada'),
     ('em_andamento', 'Em andamento'),
     ('concluida', 'Concluída'),
-    # Fase 5, item D (16/10/2026): só liberada pra metas com
-    # `meta_padrao_monitoramento.permite_sem_demanda=True` (hoje: 5 padrão/4 r1r2 "80% dos
-    # conselheiros" e PI-3) — situação nova, não reaproveita nenhuma das 3 acima.
-    ('sem_demanda', 'Sem demanda no mês'),
 ]
 SITUACAO_PRAZO_CHOICES = [
     ('dentro', 'Dentro do prazo'),
@@ -526,7 +522,7 @@ class registro_entrega(models.Model):
     # --- Frente B (30/09/2026): campos do relatório mensal por status × prazo (regra da Irla).
     # Todos nuláveis: a matriz de visibilidade (reflexões.csv) decide quais são preenchidos em cada
     # combinação — ver camf/monitoramento_regras.py. O banco não impõe a matriz (é da aplicação).
-    situacao_execucao = models.CharField(max_length=15, blank=True, null=True, choices=SITUACAO_EXECUCAO_CHOICES, verbose_name='Status da meta', db_comment='O que a ATI reporta sobre a execução (não iniciada/em andamento/concluída). Não confundir com `status`, que é o estado de revisão da CAMF.')
+    situacao_execucao = models.CharField(max_length=15, blank=True, null=True, choices=SITUACAO_EXECUCAO_CHOICES, verbose_name='Execução', db_comment='O que a ATI reporta sobre a execução (não iniciada/em andamento/concluída). Não confundir com `status`, que é o estado de revisão da CAMF.')
     situacao_prazo = models.CharField(max_length=10, blank=True, null=True, choices=SITUACAO_PRAZO_CHOICES, verbose_name='Situação em relação ao prazo')
     justificativa = models.TextField(blank=True, null=True, verbose_name='Justificativa', db_comment='Abre só em "Não iniciada + Atenção" (regra da Irla).')
     metodologia = models.TextField(blank=True, null=True, verbose_name='Metodologia')
@@ -535,6 +531,14 @@ class registro_entrega(models.Model):
     proximos_passos = models.TextField(blank=True, null=True, verbose_name='Próximos passos')
     necessita_acomp_camf = models.BooleanField(default=0, db_default=0, verbose_name='Necessita acompanhamento da CAMF')
     acomp_camf_descricao = models.TextField(blank=True, null=True, verbose_name='Acompanhamento CAMF (descrever)')
+    # --- Fase 5, item D (redesenho 16/10/2026): "Sem demanda no mês" deixou de ser um valor de
+    # `situacao_execucao` (que contaminava o campo da Irla) — vira uma declaração independente,
+    # feita na Seção 3 (Entrega e Evidências), só pras metas elegíveis
+    # (`meta_padrao_monitoramento.permite_sem_demanda=True`). A Execução continua obrigatória e com
+    # os 3 valores normais, qualquer que seja o valor deste campo.
+    sem_demanda_no_mes = models.BooleanField(default=False, db_default=False,
+        verbose_name='Sem demanda/ocorrência no mês',
+        db_comment='Declaração da ATI de que não houve demanda/ocorrência este mês (ex.: reunião de conselho não ocorreu) — exige anexo da declaração (registro_entrega_evidencia, tipo=declaracao_sem_demanda).')
     # --- Fase 5 (redesenho 15/10/2026), item A: resposta da CAMF ao alerta de acompanhamento.
     # Cada mês é um registro novo, então o alerta é sempre daquele mês específico — não existe
     # "reabrir", só responder ou não. Campo único (mesmo padrão minimalista do `comentario` geral

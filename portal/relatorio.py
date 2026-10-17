@@ -154,9 +154,7 @@ def relatorio_lista_view(request):
         # "Devolvido" só quando o Consolidado JÁ reabriu de verdade (enviado_em nulo de novo).
         if registro.status in ('incompleto', 'rejeitado') and registro.enviado_em is None:
             return 'devolvido'
-        # "Sem demanda no mês" (item D) nunca tem situacao_prazo — não se aplica a essa situação.
-        if not registro.situacao_execucao or (
-                registro.situacao_execucao != 'sem_demanda' and not registro.situacao_prazo):
+        if not registro.situacao_execucao or not registro.situacao_prazo:
             return 'vazio'
         if registro.enviado_em is None:
             return 'rascunho_completo' if not _campos_faltando(registro) else 'rascunho_incompleto'
@@ -187,7 +185,16 @@ def relatorio_lista_view(request):
             registro = feitos.get((reg.id, meta.id))
             estado = estado_de(registro)
             if info['ativo']:
-                linha = {'meta': meta, 'regiao': reg, 'entregas': info['prazos'],
+                # Achado do João, 16/10/2026: a janela de uma meta pode abrir ANTES do mês exato
+                # da entrega (início do trimestre, ou pra fechar o "buraco" de ciclo longo —
+                # `_janelas_todas_entregas`), de propósito, pra ATI já ver a obrigação chegando. O
+                # rótulo "Vence este mês" só vale quando a `data_prevista` cai de fato no mês
+                # visualizado — senão é só uma prévia de um mês futuro, com a data literal.
+                entregas = [{'data_prevista': p.data_prevista, 'n_entrega': p.n_entrega,
+                            'vence_neste_mes': bool(p.data_prevista)
+                                               and (p.data_prevista.year, p.data_prevista.month) == (ano, mes)}
+                           for p in info['prazos']]
+                linha = {'meta': meta, 'regiao': reg, 'entregas': entregas,
                          'registro': registro, 'preenchida': registro is not None,
                          'estado': estado, 'pode_enviar': estado in RASCUNHO_ENVIAVEL,
                          'faltando': faltando_rotulos(registro), 'disponivel': True}
@@ -467,9 +474,11 @@ def relatorio_novo_view(request):
                     r.n_entrega = int(dados['entrega_rotulo'])
                 _aplicar_campos(r, dados)
                 r.save()
-                # Nota só faz sentido quando a meta está Concluída (item H, Fase 1c) — mesma régua
-                # do editar_view, pro caso raro de já nascer Concluída na criação.
-                if r.situacao_execucao == 'concluida':
+                # Nota só faz sentido quando a meta está Concluída (item H, Fase 1c) e sem "sem
+                # demanda" marcada (`_vale_nota`) — mesma régua do editar_view, pro caso raro de
+                # já nascer Concluída na criação (o "novo" nem tem o checkbox, então aqui é sempre
+                # False, mas reusa o mesmo helper por consistência).
+                if _vale_nota(r):
                     notas = regras.calcular_notas(r)
                     for campo, valor in notas.items():
                         setattr(r, campo, valor)
@@ -572,10 +581,8 @@ def relatorio_novo_view(request):
                        .values_list('tipo_plano', flat=True).distinct())
     tipos_plano = [{'value': t, 'label': rotulo_tipo.get(t, t)}
                    for t in ('anexo_i1', 'participacao_informada') if t in tipos_presentes]
-    # Fase 5, item D (16/10/2026): "Sem demanda no mês" só aparece no dropdown pras metas
-    # elegíveis (hoje: 5 padrão/4 r1r2, PI-3) — o JS filtra a opção ao trocar a meta escolhida.
-    metas_permite_sem_demanda = list(metas_padrao.filter(permite_sem_demanda=True)
-                                     .values_list('id', flat=True))
+    espacos_novo = list(espaco_participativo.objects.filter(atividade__plano__instituicao=inst)
+                        .select_related('atividade', 'categoria_espaco_participativo')[:500])
 
     # Carry-over (Fase 4): quem chega pelo link "Registrar" de uma pendência atrasada (panorama,
     # `?atrasada=1&mes=<período original>`) não escolhe mais o mês — ele é fixo no período
@@ -601,15 +608,14 @@ def relatorio_novo_view(request):
         'atividades_principais': _mapa_principais(regioes, metas_padrao),
         'secundarias_map': _secundarias_map(regioes, inst),
         'principal_id': None,
-        'espacos': espaco_participativo.objects.filter(atividade__plano__instituicao=inst)
-                   .select_related('atividade')[:500],
+        'espacos': espacos_novo,
+        'espacos_info': _espacos_info(espacos_novo),
         'sel_atividades': set(), 'sel_espacos': set(),
         'situacao_execucao_choices': _choices('situacao_execucao'),
         'situacao_prazo_choices': _choices('situacao_prazo'),
         'mapa_visibilidade': regras.mapa_visibilidade(),
         'metas_quantitativas': list(meta_padrao_monitoramento.objects
                                     .filter(indica_quantitativa=True).values_list('id', flat=True)),
-        'metas_permite_sem_demanda': metas_permite_sem_demanda,
     }))
 
 
@@ -626,6 +632,8 @@ def relatorio_editar_view(request, pk):
     erros = []
     if request.method == 'POST' and pode_editar:
         acao = request.POST.get('acao')
+        if acao in ('evidencia', 'remover_evidencia', 'declarar_atendido_por_produto'):
+            _autosave_execucao_pendente(registro, request.POST)
         if acao == 'evidencia':
             erros = _adicionar_evidencia(request, registro)
             if not erros:
@@ -633,10 +641,10 @@ def relatorio_editar_view(request, pk):
                 tipo = request.POST.get('tipo') or 'produto_principal'
                 if tipo == 'criterio':
                     ancora = f"criterio-{request.POST.get('criterio')}"
-                elif tipo == 'declaracao_sem_demanda':
-                    ancora = 'declaracao-sem-demanda'
-                else:
+                elif tipo == 'produto_principal':
                     ancora = 'produto-principal'
+                else:
+                    ancora = 'outros-documentos'
                 return redirect(f"{reverse('portal:relatorio_editar', args=[pk])}#{ancora}")
         elif acao == 'remover_evidencia':
             registro_entrega_evidencia.objects.filter(
@@ -693,11 +701,11 @@ def relatorio_editar_view(request, pk):
                     registro.qtd_metas_aplicadas = None
                     limpou = True
                 # Nota só faz sentido quando a meta está Concluída (item H, Fase 1c, achado do
-                # João 14/10/2026): "Não iniciada"/"Em andamento" nem abrem os campos de
-                # prazo/qualidade/quantidade (campos_visiveis), então não há nada real a avaliar —
-                # grava None (não 0) nesses casos, igual já acontece quando a meta DEIXA de ser
-                # Concluída (limpeza acima).
-                if registro.situacao_execucao == 'concluida':
+                # João 14/10/2026) E sem a declaração de "sem demanda" marcada (item D, redesenho
+                # 16/10/2026 — ver `_vale_nota`): nesses casos não há nada real a avaliar — grava
+                # None (não 0), igual já acontece quando a meta DEIXA de ser Concluída (limpeza
+                # acima).
+                if _vale_nota(registro):
                     notas = regras.calcular_notas(registro)
                     for campo, valor in notas.items():
                         setattr(registro, campo, valor)
@@ -711,7 +719,7 @@ def relatorio_editar_view(request, pk):
                 messages.success(request, 'Relatório salvo — como a situação deixou de ser '
                                           '"Concluída", as evidências, a data de entrega e a '
                                           'quantidade foram apagadas.')
-            elif registro.situacao_execucao == 'concluida':
+            elif _vale_nota(registro):
                 messages.success(request, 'Relatório salvo. Nota recalculada.')
             else:
                 messages.success(request, 'Relatório salvo.')
@@ -721,7 +729,9 @@ def relatorio_editar_view(request, pk):
                                  + ', '.join(f['rotulo'] for f in faltando) + '.')
             return redirect('portal:relatorio_editar', pk=pk)
 
-    notas = regras.calcular_notas(registro)
+    # Sem cálculo quando a declaração de "sem demanda" está marcada, mesmo com Execução
+    # "Concluída" (achado do João, 16/10/2026 — ver `_vale_nota`): não há nada a avaliar.
+    notas = regras.calcular_notas(registro) if _vale_nota(registro) else {}
     principal = cat_ativ.atividade_principal(registro.meta_padrao_monitoramento, registro.regiao)
     plano_meta = cat_ativ.plano_da_meta(registro.meta_padrao_monitoramento, registro.regiao)
     secundarias = _secundarias_do_plano(
@@ -729,6 +739,9 @@ def relatorio_editar_view(request, pk):
     sel_codigos = set(registro_entrega_atividade.objects
                       .filter(registro_entrega=registro, principal=False)
                       .values_list('atividade__codigo', flat=True))
+    espacos_editar = (list(espaco_participativo.objects.filter(atividade__plano__instituicao=inst)
+                      .select_related('atividade', 'categoria_espaco_participativo')[:500])
+                      if inst else [])
 
     # Entrega e Evidências (Fase 1): um slot por critério, com o texto de apoio desta meta
     # (meta_padrao_monitoramento_criterio.texto_apoio) e as evidências já anexadas àquele critério.
@@ -817,8 +830,8 @@ def relatorio_editar_view(request, pk):
         'regioes': _regioes_da_conta(inst) if inst else regiao.objects.none(),
         'metas_padrao': meta_padrao_monitoramento.objects.filter(
             grupo_plano_trabalho=registro.regiao.grupo_plano_trabalho),
-        'espacos': (espaco_participativo.objects.filter(atividade__plano__instituicao=inst)
-                    .select_related('atividade')[:500] if inst else espaco_participativo.objects.none()),
+        'espacos': espacos_editar,
+        'espacos_info': _espacos_info(espacos_editar),
         'atividade_principal_atual': ({'id': principal.id, 'codigo': principal.codigo,
                                        'descricao': principal.descricao} if principal else None),
         'principal_id': principal.id if principal else None,
@@ -835,11 +848,15 @@ def relatorio_editar_view(request, pk):
         'mapa_visibilidade': regras.mapa_visibilidade(),
         'metas_quantitativas': list(meta_padrao_monitoramento.objects
                                     .filter(indica_quantitativa=True).values_list('id', flat=True)),
+        # Fase 5, item D (redesenho 16/10/2026): o JS de visibilidade (`aplicar()`) decide se
+        # Fase 5, item D (redesenho 16/10/2026): o checkbox/opção de "sem demanda" só aparece pras
+        # metas elegíveis — meta fixa na edição, então decide no servidor mesmo, sem lista JS.
+        'permite_sem_demanda': registro.meta_padrao_monitoramento.permite_sem_demanda,
         'criterios_info': criterios_info,
         'evidencias': evidencias,
         'evidencias_produto_principal': [e for e in evidencias if e.tipo == 'produto_principal'],
-        'evidencias_outras': [e for e in evidencias if e.tipo in ('relatorio', 'outro')],
-        'evidencias_declaracao_sem_demanda': [e for e in evidencias if e.tipo == 'declaracao_sem_demanda'],
+        # A declaração de sem demanda é anexada aqui mesmo, como mais um tipo de "Outros documentos".
+        'evidencias_outras': [e for e in evidencias if e.tipo in ('relatorio', 'outro', 'declaracao_sem_demanda')],
         'notas': notas,
         'pode_editar': pode_editar,
         'faixas_quantidade': faixas_quantidade,
@@ -851,9 +868,6 @@ def relatorio_editar_view(request, pk):
         # Destaque visual dos campos faltantes (Fase 1c, item G) — só as chaves; o JS usa pra
         # marcar o campo certo na tela e rolar até o primeiro, em vez de só listar em texto.
         'campos_faltando_chaves': [f['chave'] for f in _campos_faltando(registro)],
-        # Fase 5, item D (16/10/2026): meta fixa na edição, então decide no servidor mesmo —
-        # sem JS pra filtrar a opção "Sem demanda no mês".
-        'permite_sem_demanda': registro.meta_padrao_monitoramento.permite_sem_demanda,
         'modelo_declaracao_sem_demanda': registro.meta_padrao_monitoramento.modelo_declaracao_sem_demanda,
     }))
 
@@ -864,12 +878,64 @@ def _choices(campo):
     return registro_entrega._meta.get_field(campo).choices
 
 
+def _espacos_info(espacos_qs):
+    """{id: {...}} pro JS montar a tabela dinâmica de espaços participativos selecionados (Frente
+    A, achado do João 16/10/2026) — colunas iguais ao modelo de PDF do relatório mensal
+    (`ref_finalistico/Cópia de Proposta modelo relatorio mensal ATI.docx.pdf`): ID · Data ·
+    Local/território · Categoria da Atividade · Nº de participantes."""
+    return {
+        e.id: {
+            'data': e.dt_inicio.strftime('%d/%m/%Y'),
+            'local': e.municipio or '—',
+            'categoria': e.categoria_espaco_participativo.nome,
+            'participantes': e.num_participantes,
+        }
+        for e in espacos_qs
+    }
+
+
+def _vale_nota(registro):
+    """Se faz sentido calcular/mostrar nota pra este registro — "Concluída" (item H, Fase 1c) E
+    sem a declaração de "sem demanda" marcada (achado do João, 16/10/2026: marcar a declaração
+    não tem nada a avaliar, mesmo com Execução "Concluída" — não é "sem execução", é "sem nota")."""
+    return registro.situacao_execucao == 'concluida' and not registro.sem_demanda_no_mes
+
+
+def _autosave_execucao_pendente(registro, post):
+    """Os mini-formulários da Seção 3 (anexar/remover evidência, declarar critério atendido pelo
+    produto principal) são POSTs separados do formulário principal — o JS do template (ver
+    `relatorio_form.html`) leva junto a Execução/Prazo/"sem demanda" atuais da tela, mesmo que a
+    ATI ainda não tenha clicado "Salvar rascunho". Sem isso, uma mudança feita só no navegador
+    "voltaria" ao valor antigo no recarregamento disparado por qualquer uma dessas ações (achado
+    do João, 16/10/2026) — em vez de travar o usuário até salvar, a própria ação já persiste a
+    mudança pendente."""
+    nova_exec = post.get('situacao_execucao')
+    novo_sem_demanda = bool(post.get('sem_demanda_no_mes'))
+    if not nova_exec or (nova_exec == registro.situacao_execucao
+                         and novo_sem_demanda == registro.sem_demanda_no_mes):
+        return
+    registro.situacao_execucao = nova_exec
+    registro.situacao_prazo = post.get('situacao_prazo') or None
+    registro.sem_demanda_no_mes = novo_sem_demanda
+    if _vale_nota(registro):
+        for campo, valor in regras.calcular_notas(registro).items():
+            setattr(registro, campo, valor)
+    else:
+        for campo in ('nota_prazo', 'nota_qualidade', 'nota_quantidade', 'nota_item', 'nota_item_sem_pesquisa'):
+            setattr(registro, campo, None)
+    registro.save()
+
+
 def _aplicar_campos(registro, dados):
     for campo in CAMPOS_TEXTO:
         setattr(registro, campo, (dados.get(campo) or '').strip() or None)
     registro.situacao_execucao = dados.get('situacao_execucao') or None
     registro.situacao_prazo = dados.get('situacao_prazo') or None
     registro.necessita_acomp_camf = bool(dados.get('necessita_acomp_camf'))
+    # Fase 5, item D (redesenho 16/10/2026): declaração independente da Execução, só pras metas
+    # elegíveis — o checkbox só é renderizado no template quando `permite_sem_demanda`, mas o
+    # atributo do model não impõe isso (é a visão quem decide o que mostra).
+    registro.sem_demanda_no_mes = bool(dados.get('sem_demanda_no_mes'))
     registro.dt_entrega = dados.get('dt_entrega') or None
     # Campo texto (não "number"): "number" com vírgula decimal (comum no Brasil, ex. "150,5")
     # é inválido pro navegador, que silenciosamente reseta o campo pra vazio sem mostrar erro —
@@ -896,18 +962,10 @@ def _campos_faltando(registro):
     com o `id`/`data-bloco` real do campo no template, pra o JS destacar visualmente cada campo
     pendente, não só listar em texto no topo da página. Quem só precisa do texto (mensagens) usa
     `rotulo`."""
-    # "Sem demanda no mês" (item D) nunca pede situacao_prazo — não se aplica a essa situação.
-    if not registro.situacao_execucao or (
-            registro.situacao_execucao != 'sem_demanda' and not registro.situacao_prazo):
+    if not registro.situacao_execucao or not registro.situacao_prazo:
         return [{'chave': 'situacao_execucao', 'rotulo': 'Situação de execução/prazo'}]
     visiveis = regras.campos_visiveis(registro.situacao_execucao, registro.situacao_prazo or '')
     faltando = []
-    if 'declaracao_sem_demanda' in visiveis:
-        tem_declaracao = registro_entrega_evidencia.objects.filter(
-            registro_entrega=registro, tipo='declaracao_sem_demanda').exists()
-        if not tem_declaracao:
-            faltando.append({'chave': 'declaracao-sem-demanda', 'rotulo': 'Declaração de sem demanda (anexo)'})
-        return faltando
     for bloco, rotulo in _ROTULO_TEXTO.items():
         if bloco in visiveis and not getattr(registro, bloco):
             faltando.append({'chave': bloco, 'rotulo': rotulo})
@@ -915,6 +973,17 @@ def _campos_faltando(registro):
         faltando.append({'chave': 'acomp_camf_descricao', 'rotulo': 'Descrição do acompanhamento CAMF'})
     if 'data_entrega' in visiveis and not registro.dt_entrega:
         faltando.append({'chave': 'data_entrega', 'rotulo': 'Data de entrega'})
+    # "Sem demanda no mês" (Fase 5, item D, redesenho 16/10/2026): a declaração (anexada em
+    # "Outros documentos", tipo=declaracao_sem_demanda) dispensa produto principal, critério de
+    # qualidade e quantidade — a CAMF decide na revisão se aceita ou exige o envio normal; aqui só
+    # exige o anexo em si.
+    if registro.sem_demanda_no_mes:
+        tem_declaracao = registro_entrega_evidencia.objects.filter(
+            registro_entrega=registro, tipo='declaracao_sem_demanda').exists()
+        if not tem_declaracao:
+            faltando.append({'chave': 'outros-documentos',
+                             'rotulo': 'Declaração de sem demanda (anexo em Outros documentos)'})
+        return faltando
     if ('quantidade' in visiveis and registro.meta_padrao_monitoramento.indica_quantitativa
             and registro.qtd_metas_aplicadas is None):
         faltando.append({'chave': 'qtd_metas_aplicadas', 'rotulo': 'Quantidade aplicada'})
@@ -1150,6 +1219,7 @@ def _dados_de(registro):
         'situacao_execucao': registro.situacao_execucao or '',
         'situacao_prazo': registro.situacao_prazo or '',
         'necessita_acomp_camf': registro.necessita_acomp_camf,
+        'sem_demanda_no_mes': registro.sem_demanda_no_mes,
         'dt_entrega': registro.dt_entrega.isoformat() if registro.dt_entrega else '',
         'qtd_metas_aplicadas': registro.qtd_metas_aplicadas if registro.qtd_metas_aplicadas is not None else '',
     })
