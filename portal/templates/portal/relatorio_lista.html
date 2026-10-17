@@ -10,10 +10,21 @@
     <h2>Relatório mensal — <strong>{{ mes_display }}</strong></h2>
     <p>Só aparecem as metas relevantes a este mês (do catálogo de datas), separadas por plano de
       trabalho. <strong>{{ feitas }} de {{ total }}</strong> preenchidas.</p>
-    <p class="field-hint">Indicadores provisórios — podem mudar: {{ trimestre_label }} ·
+    <p class="field-hint">Indicadores provisórios — podem mudar:
       nota média do mês: {% if nota_media_mes %}{{ nota_media_mes }}{% else %}—{% endif %} ·
       nota média do trimestre: {% if nota_media_trimestre %}{{ nota_media_trimestre }}{% else %}—{% endif %}</p>
   </div>
+</div>
+
+<div class="prazo-trimestre {% if prazo_dias_restantes < 0 %}atrasado{% elif prazo_dias_restantes <= 5 %}perto{% endif %}">
+  <div><span class="prazo-trimestre-campo">{{ trimestre_label }}</span> fecha em {{ trimestre_fim|date:"d/m" }}</div>
+  <div><span class="prazo-trimestre-campo">Prazo final pra enviar</span> <strong>{{ prazo_limite_ati|date:"d/m/Y" }}</strong></div>
+  <div>
+    {% if prazo_dias_restantes < 0 %}<span class="pill pill-bad">⚠ Atrasado há {{ prazo_dias_atraso }} dia(s)</span>
+    {% elif prazo_dias_restantes == 0 %}<span class="pill pill-bad">⏳ Vence hoje</span>
+    {% else %}<span class="pill {% if prazo_dias_restantes <= 5 %}pill-warn{% else %}pill-muted{% endif %}">⏳ {{ prazo_dias_restantes }} dia(s) restante(s)</span>{% endif %}
+  </div>
+  <div class="field-hint" style="margin:0;">Prazo contratual (Cláusula 3.4) — não trava o envio; metas sem registro depois dele entram como "Não Entregue" (nota 0) na nota do trimestre.</div>
 </div>
 
 <div class="panel">

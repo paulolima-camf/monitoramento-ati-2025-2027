@@ -307,6 +307,13 @@ def relatorio_lista_view(request):
 
     trimestre_label = cat._rotulo_do_periodo(_date(ano, mes, 1), grupo)
     tri_inicio, tri_fim = cat.intervalo_do_periodo(trimestre_label, grupo)
+    # Fase 6, item B (16-17/10/2026): prazo-limite da ATI (Cláusula 3.4), destacado — dinâmico nos
+    # dois sentidos (dias restantes / dias em atraso), igual o template decide pelo sinal de
+    # `prazo_dias_restantes`. Nunca bloqueia o envio (só o "Envio do Relatório Trimestral",
+    # mecanismo próprio, decide isso de fato) — aqui é só exibição + aviso.
+    prazo_limite = cat.prazo_limite_ati(tri_fim, grupo)
+    prazo_dias_restantes = (prazo_limite - timezone.now().date()).days
+    prazo_dias_atraso = -prazo_dias_restantes if prazo_dias_restantes < 0 else 0
     meses_trimestre, ano_t, mes_t = [], tri_inicio.year, tri_inicio.month
     while (ano_t, mes_t) <= (tri_fim.year, tri_fim.month):
         meses_trimestre.append(cat.mes_valor(ano_t, mes_t))
@@ -321,7 +328,9 @@ def relatorio_lista_view(request):
         'regioes': regioes, 'regiao_sel': regiao_sel,
         'blocos': blocos,
         'total': total, 'feitas': feitas,
-        'trimestre_label': trimestre_label,
+        'trimestre_label': trimestre_label, 'trimestre_fim': tri_fim,
+        'prazo_limite_ati': prazo_limite, 'prazo_dias_restantes': prazo_dias_restantes,
+        'prazo_dias_atraso': prazo_dias_atraso,
         'nota_media_mes': nota_media_mes, 'nota_media_trimestre': nota_media_trimestre,
         'pode_registrar': _inst_unica(insts) is not None,
     }))

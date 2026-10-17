@@ -681,6 +681,14 @@ class IndicadorPanorama(MonitoramentoBase):
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
         self.assertContains(r, 'pill-muted')
 
+    def test_prazo_limite_trimestre_destacado(self):
+        """Fase 6, item B (16-17/10/2026) — setembro/2026 (grupo padrao) cai no 3º Trimestre de
+        2026 (jul-set), cujo prazo-limite da ATI (Cláusula 3.4, com feriado) é 22/10/2026."""
+        self._com_entrega_datada()
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, '22/10/2026')
+        self.assertContains(r, 'prazo-trimestre')
+
     def test_rascunho_incompleto_vs_completo(self):
         self._com_entrega_datada()
         registro_entrega.objects.create(

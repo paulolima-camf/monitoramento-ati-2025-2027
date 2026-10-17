@@ -45,11 +45,13 @@ urlpatterns = [
 
     # Módulo de Revisão (CAMF), Fase 1 — ver portal/revisao.py.
     path('revisao/', revisao.revisao_lista_view, name='revisao'),
+    path('revisao/devolver/', revisao.revisao_devolver_view, name='revisao_devolver'),
     path('revisao/<int:pk>/', revisao.revisao_detalhe_view, name='revisao_detalhe'),
     path('revisao/<int:pk>/responder-acompanhamento/', revisao.revisao_responder_acomp_view,
         name='revisao_responder_acomp'),
     path('revisao/<int:pk>/individual/', revisao.revisao_individual_view, name='revisao_individual'),
     path('revisao-consolidado/', revisao.revisao_consolidado_view, name='revisao_consolidado'),
+    path('revisao-consolidado/desconsiderar/', revisao.revisao_desconsiderar_view, name='revisao_desconsiderar'),
     path('revisao-relatorio-mes/<int:instituicao_id>/<str:periodo>/', revisao.revisao_relatorio_mes_view,
         name='revisao_relatorio_mes'),
 

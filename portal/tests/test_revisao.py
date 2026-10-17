@@ -6,12 +6,16 @@ visualiza evidência de qualquer ATI; marcar "incompleto" zera `enviado_em` e re
 ATI; marcar "validado" mantém a trava.
 """
 from datetime import date, timedelta
+from decimal import Decimal
 
 from django.urls import reverse
 
 from ati_acomp.models import espaco_participativo
-from camf.models import (meta_prazo, registro_entrega, registro_entrega_espaco,
-                         registro_entrega_evidencia, registro_entrega_historico)
+from camf import catalogo_datas as cat
+from camf.models import (meta_nao_entregue_desconsiderada, meta_prazo, registro_entrega,
+                         registro_entrega_espaco, registro_entrega_evidencia,
+                         registro_entrega_historico)
+from portal.revisao import _metas_nao_entregues, _notas_do_trimestre, _periodos_do_label
 
 from .test_relatorio import MonitoramentoBase
 
@@ -280,15 +284,90 @@ class PaginaSplitRegistroEAvaliacao(MonitoramentoBase):
         self.assertContains(r, '<strong>9</strong>')
 
 
-class ConsolidadoTrimestral(MonitoramentoBase):
-    """Fase 5, item G (15/10/2026), primeira etapa — a devolução em lote com prazo de
-    complementação, construída ANTES de tirar a devolução direta da Avaliação da Meta (ordem
-    pedida pelo João: Consolidado primeiro, trocar depois)."""
+class DevolucaoNaAbaRevisao(MonitoramentoBase):
+    """Fase 5, "Atualização de implementação — 17/10/2026": a devolução em lote com prazo de
+    complementação saiu do Consolidado Trimestral e passou pra aba "Revisão" (ex-"Pendentes de
+    veredito") — mesma lógica, lugar novo (`revisao_devolver_view`)."""
 
     def setUp(self):
         super().setUp()
-        # 3º Trimestre de 2026 (padrao) precisa existir no catálogo de datas pra aparecer no
-        # seletor de trimestres (`meses_disponiveis` deriva do que existe de fato).
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+
+    def _registro(self, **extra):
+        from django.utils import timezone
+        defaults = dict(
+            id_externo='cons1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', enviado_em=timezone.now(),
+            situacao_execucao='concluida')
+        defaults.update(extra)
+        return registro_entrega.objects.create(**defaults)
+
+    def _pks_aguardando(self, periodo='2026-09'):
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao'), {'aba': 'pendentes', 'periodo': periodo})
+        self.assertEqual(r.status_code, 200)
+        return r.context['pks_aguardando_devolucao']
+
+    def test_lista_aguardando_devolucao(self):
+        reg = self._registro(status='incompleto', nota_item=5)
+        self.assertEqual(self._pks_aguardando(), {reg.pk})
+
+    def test_validado_nao_aparece_em_aguardando(self):
+        self._registro(status='validado', nota_item=8)
+        self.assertEqual(self._pks_aguardando(), set())
+
+    def test_ja_devolvida_nao_aparece_mais_em_aguardando(self):
+        self._registro(status='incompleto', nota_item=5, complementacao_prazo='2026-10-20')
+        self.assertEqual(self._pks_aguardando(), set())
+
+    def test_devolver_selecionadas_grava_prazo_e_zera_enviado_em(self):
+        reg = self._registro(status='incompleto', nota_item=5)
+        c = self.entrar(self.user_camf)
+        r = c.post(reverse('portal:revisao_devolver'), {
+            'periodo': '2026-09', 'devolver': [str(reg.pk)], 'prazo_dias': '10'})
+        self.assertRedirects(r, f"{reverse('portal:revisao')}?aba=pendentes&periodo=2026-09")
+        reg.refresh_from_db()
+        self.assertIsNone(reg.enviado_em)
+        self.assertIsNotNone(reg.complementacao_prazo)
+        from camf import catalogo_datas as cat
+        hoje = timezone_localdate()
+        limite = cat.prazo_limite_ati(date(2026, 9, 1), 'padrao')
+        self.assertEqual(reg.complementacao_prazo, min(hoje + timedelta(days=10), limite))
+
+    def test_devolver_todas_respeita_filtro_aplicado(self):
+        """"Devolver todas" só pega as linhas dentro do filtro (período) já aplicado em cima —
+        uma meta de outro mês/período não entra, mesmo estando igualmente aguardando devolução."""
+        reg_set = self._registro(status='incompleto', nota_item=5)
+        reg_outro_mes = self._registro(id_externo='cons2', periodo_avaliatorio='2026-07',
+                                        status='rejeitado', nota_item=2)
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_devolver'), {
+            'periodo': '2026-09', 'devolver_todas': '1', 'prazo_dias': '10'})
+        reg_set.refresh_from_db()
+        reg_outro_mes.refresh_from_db()
+        self.assertIsNotNone(reg_set.complementacao_prazo)
+        self.assertIsNone(reg_outro_mes.complementacao_prazo)
+
+    def test_prazo_nunca_passa_do_limite_legal(self):
+        """30 dias a partir de hoje passaria do limite de 15 dias úteis após o fim do trimestre
+        (30/09/2026) — tem que ficar cortado nesse limite, não nos 30 dias pedidos."""
+        reg = self._registro(status='rejeitado', nota_item=3)
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_devolver'), {
+            'periodo': '2026-09', 'devolver': [str(reg.pk)], 'prazo_dias': '30'})
+        reg.refresh_from_db()
+        from camf import catalogo_datas as cat
+        limite = cat.prazo_limite_ati(date(2026, 9, 1), 'padrao')
+        self.assertEqual(reg.complementacao_prazo, limite)
+
+
+class ConsolidadoTrimestral(MonitoramentoBase):
+    """Fase 5, item G — agregação/leitura do trimestre (devolução saiu daqui, ver
+    DevolucaoNaAbaRevisao)."""
+
+    def setUp(self):
+        super().setUp()
         meta_prazo.objects.create(
             meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
 
@@ -305,54 +384,6 @@ class ConsolidadoTrimestral(MonitoramentoBase):
         r = self.entrar(self.user_nacab).get(reverse('portal:revisao_consolidado'))
         self.assertEqual(r.status_code, 404)
 
-    def test_lista_aguardando_devolucao(self):
-        self._registro(status='incompleto', nota_item=5)
-        r = self.entrar(self.user_camf).get(
-            reverse('portal:revisao_consolidado'), {'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026'})
-        self.assertEqual(r.status_code, 200)
-        self.assertEqual(len(r.context['aguardando']), 1)
-
-    def test_validado_nao_aparece_em_aguardando(self):
-        self._registro(status='validado', nota_item=8)
-        r = self.entrar(self.user_camf).get(
-            reverse('portal:revisao_consolidado'), {'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026'})
-        self.assertEqual(len(r.context['aguardando']), 0)
-
-    def test_devolver_grava_prazo_e_zera_enviado_em(self):
-        reg = self._registro(status='incompleto', nota_item=5)
-        c = self.entrar(self.user_camf)
-        r = c.post(reverse('portal:revisao_consolidado'), {
-            'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026',
-            'devolver': [str(reg.pk)], f'prazo_{reg.pk}': '10'})
-        self.assertRedirects(
-            r, f"{reverse('portal:revisao_consolidado')}?regiao={self.r3.id}&periodo=3º Trimestre de 2026")
-        reg.refresh_from_db()
-        self.assertIsNone(reg.enviado_em)
-        self.assertIsNotNone(reg.complementacao_prazo)
-        from camf import catalogo_datas as cat
-        hoje = timezone_localdate()
-        limite = cat.somar_dias_uteis(date(2026, 9, 30), 15)
-        self.assertEqual(reg.complementacao_prazo, min(hoje + timedelta(days=10), limite))
-
-    def test_prazo_nunca_passa_do_limite_legal(self):
-        """30 dias a partir de hoje passaria do limite de 15 dias úteis após o fim do trimestre
-        revisado (30/09/2026) — tem que ficar cortado nesse limite, não nos 30 dias pedidos."""
-        reg = self._registro(status='rejeitado', nota_item=3)
-        c = self.entrar(self.user_camf)
-        c.post(reverse('portal:revisao_consolidado'), {
-            'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026',
-            'devolver': [str(reg.pk)], f'prazo_{reg.pk}': '30'})
-        reg.refresh_from_db()
-        from camf import catalogo_datas as cat
-        limite = cat.somar_dias_uteis(date(2026, 9, 30), 15)
-        self.assertEqual(reg.complementacao_prazo, limite)
-
-    def test_ja_devolvida_nao_aparece_mais_em_aguardando(self):
-        reg = self._registro(status='incompleto', nota_item=5, complementacao_prazo='2026-10-20')
-        r = self.entrar(self.user_camf).get(
-            reverse('portal:revisao_consolidado'), {'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026'})
-        self.assertEqual(len(r.context['aguardando']), 0)
-
     def test_notas_do_trimestre_lista_concluidas_e_calcula_resultado(self):
         self._registro(status='validado', nota_item='8.00')
         r = self.entrar(self.user_camf).get(
@@ -360,6 +391,102 @@ class ConsolidadoTrimestral(MonitoramentoBase):
         blocos = {b['rotulo']: b for b in r.context['blocos_view']}
         self.assertEqual(len(blocos['Anexo I.1']['linhas']), 1)
         self.assertEqual(blocos['Anexo I.1']['resultado'], 8)
+
+
+class MetasNaoEntreguesFase6(MonitoramentoBase):
+    """Fase 6, itens C/E/F (16-17/10/2026) — linha sintética "Metas Não Entregues" (nota 0) na
+    agregação do trimestre, só depois do prazo contratual (`cat.prazo_limite_ati`) vencido; trava
+    definitiva (entrega tardia nunca "sobe" a nota do trimestre original); desconsiderar manual.
+    "Hoje" neste ambiente é 17/10/2026 — Q1/2026 (jan-mar) já tem prazo vencido, Q3/2026 (jul-set)
+    ainda não (vence 22/10/2026)."""
+
+    PERIODOS_Q1 = ['2026-01', '2026-02', '2026-03']
+    PERIODOS_Q3 = ['2026-07', '2026-08', '2026-09']
+
+    def setUp(self):
+        super().setUp()
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-02-15')
+
+    def test_nao_aparece_antes_do_prazo_vencer(self):
+        # Mesma meta, mesma ausência de registro, mas no 3º Trimestre de 2026 — prazo ainda não
+        # venceu (22/10/2026, depois de hoje) -> não deveria haver "Não Entregue" ainda.
+        nao_entregues = _metas_nao_entregues(self.r3, '3º Trimestre de 2026', 'padrao', self.PERIODOS_Q3)
+        self.assertEqual(nao_entregues, [])
+
+    def test_aparece_depois_do_prazo_vencido_sem_registro(self):
+        nao_entregues = _metas_nao_entregues(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
+        self.assertEqual(len(nao_entregues), 1)
+        self.assertEqual(nao_entregues[0]['meta'], self.meta_pad)
+        self.assertEqual(nao_entregues[0]['periodo'], '2026-02')
+
+    def test_nao_aparece_se_ja_tem_registro_concluido_no_periodo(self):
+        registro_entrega.objects.create(
+            id_externo='ne1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-02', situacao_execucao='concluida',
+            dt_entrega='2026-02-20', nota_item=Decimal('9.00'))
+        self.assertEqual(_metas_nao_entregues(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1), [])
+
+    def test_desconsiderada_sai_da_lista(self):
+        meta_nao_entregue_desconsiderada.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, regiao=self.r3, periodo_avaliatorio='2026-02',
+            justificativa='Reunião externa adiada por força maior.', usuario=self.user_camf)
+        self.assertEqual(_metas_nao_entregues(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1), [])
+
+    def test_nao_entregue_entra_na_agregacao_com_nota_zero(self):
+        blocos, resultados = _notas_do_trimestre(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
+        self.assertEqual(len(blocos['anexo_i1']), 1)
+        self.assertEqual(blocos['anexo_i1'][0]['tipo'], 'nao_entregue')
+        self.assertEqual(resultados['anexo_i1'], 0)
+
+    def test_entrega_depois_do_prazo_contribui_zero_mesmo_concluida(self):
+        """Item E: a ATI finalmente entrega (carry-over), bem depois do prazo contratual do
+        trimestre ORIGINAL — a nota real calculada (9.00) não deve "subir" a agregação desse
+        trimestre; a contribuição fica travada em 0, mesmo com nota_item real alta."""
+        limite = cat.prazo_limite_ati(date(2026, 3, 1), 'padrao')
+        registro_entrega.objects.create(
+            id_externo='ne2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-02', situacao_execucao='concluida',
+            dt_entrega=limite + timedelta(days=5), nota_item=Decimal('9.00'))
+        blocos, resultados = _notas_do_trimestre(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
+        self.assertEqual(len(blocos['anexo_i1']), 1)
+        linha = blocos['anexo_i1'][0]
+        self.assertEqual(linha['tipo'], 'registro')
+        self.assertTrue(linha['atrasada_demais'])
+        self.assertEqual(linha['nota_contribuicao'], Decimal('0'))
+        self.assertEqual(resultados['anexo_i1'], 0)
+
+    def test_entrega_dentro_do_prazo_contribui_com_nota_real(self):
+        registro_entrega.objects.create(
+            id_externo='ne3', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-02', situacao_execucao='concluida',
+            dt_entrega='2026-02-20', nota_item=Decimal('9.00'))
+        blocos, resultados = _notas_do_trimestre(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
+        linha = blocos['anexo_i1'][0]
+        self.assertFalse(linha['atrasada_demais'])
+        self.assertEqual(linha['nota_contribuicao'], Decimal('9.00'))
+        self.assertEqual(resultados['anexo_i1'], Decimal('9.00'))
+
+    def test_view_consolidado_mostra_nao_entregue_e_desconsiderar_remove(self):
+        c = self.entrar(self.user_camf)
+        r = c.get(reverse('portal:revisao_consolidado'),
+                 {'regiao': self.r3.id, 'periodo': '1º Trimestre de 2026'})
+        self.assertContains(r, 'Não entregue')
+        self.assertContains(r, 'Desconsiderar')
+
+        r2 = c.post(reverse('portal:revisao_desconsiderar'), {
+            'regiao': self.r3.id, 'periodo': '1º Trimestre de 2026',
+            'meta_id': self.meta_pad.id, 'periodo_meta': '2026-02',
+            'justificativa': 'Reunião externa adiada por força maior.'})
+        self.assertRedirects(
+            r2, f"{reverse('portal:revisao_consolidado')}?regiao={self.r3.id}&periodo=1º Trimestre de 2026")
+        self.assertTrue(meta_nao_entregue_desconsiderada.objects.filter(
+            meta_padrao_monitoramento=self.meta_pad, regiao=self.r3, periodo_avaliatorio='2026-02').exists())
+
+        r3 = c.get(reverse('portal:revisao_consolidado'),
+                  {'regiao': self.r3.id, 'periodo': '1º Trimestre de 2026'})
+        blocos = {b['rotulo']: b for b in r3.context['blocos_view']}
+        self.assertEqual(len(blocos['Anexo I.1']['linhas']), 0)
 
 
 def timezone_localdate():
