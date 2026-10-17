@@ -95,17 +95,55 @@ def fim_do_trimestre(d, grupo):
     return intervalo_do_periodo(_rotulo_do_periodo(d, grupo), grupo)[1]
 
 
+# Feriados nacionais 2026/2027 usados no cálculo oficial do Cronograma (achado 16/10/2026, fonte:
+# `ref_finalistico/Cronograma_Prazos_ATIs_Auditoria_CAMF_2026_2027.xlsx`, aba "Premissas e
+# Feriados" — Portaria MGI nº 11.460/2025 + Lei nº 662/1949, com redação da Lei nº 10.607/2002,
+# mais a Lei nº 14.759/2023 para Consciência Negra). Validado contra as 13 datas-limite de ATI
+# (Cláusula 3.4) das duas abas de cronograma (R1R2 e R3R4R5) — todas batem com `somar_dias_uteis`
+# abaixo usando esta lista. **Precisa ganhar os feriados de 2028+ conforme o contrato avança**
+# (vigência vai até 31/05/2027 + fluxo de análise até 26/07/2027 — não deveria precisar de 2028,
+# mas revisar se o Termo Aditivo for prorrogado).
+FERIADOS_NACIONAIS = {
+    date(2026, 4, 3),    # Paixão de Cristo
+    date(2026, 4, 21),   # Tiradentes
+    date(2026, 5, 1),    # Dia Mundial do Trabalho
+    date(2026, 9, 7),    # Independência do Brasil
+    date(2026, 10, 12),  # Nossa Senhora Aparecida
+    date(2026, 11, 2),   # Finados
+    date(2026, 11, 15),  # Proclamação da República (cai num domingo em 2026, listado mesmo assim)
+    date(2026, 11, 20),  # Dia Nacional de Zumbi e da Consciência Negra
+    date(2026, 12, 25),  # Natal
+    date(2027, 1, 1),    # Confraternização Universal
+    date(2027, 3, 26),   # Paixão de Cristo (a confirmar p/ 2027, não impacta os prazos calculados)
+    date(2027, 4, 21),   # Tiradentes
+    date(2027, 5, 1),    # Dia Mundial do Trabalho (cai num sábado em 2027, listado mesmo assim)
+}
+
+PRAZO_ATI_DIAS_UTEIS = 15  # Termo Aditivo, Cláusula 3.4 — dono único da constante (revisao.py
+                           # importa daqui em vez de manter a própria cópia local).
+
+
 def somar_dias_uteis(data, n):
-    """`data` + N dias úteis (seg-sex; feriados não entram na conta — fora de escopo por ora).
-    Usado pelo limite legal do Termo Aditivo (Item 3.4: 15 dias úteis após o fim do trimestre) e
-    pela janela de complementação da Fase 5 (item E)."""
+    """`data` + N dias úteis (seg-sex, pulando `FERIADOS_NACIONAIS`). Usado pelo limite legal do
+    Termo Aditivo (Item 3.4: 15 dias úteis após o fim do trimestre) e pela janela de complementação
+    da Fase 5 (item E). **Corrigido 16/10/2026**: antes só pulava sáb/dom — `prazo_limite_ati`
+    pro 3º Trimestre de 2026 (padrão) dava 21/10, um dia a menos que o 22/10 oficial da planilha,
+    porque 12/10 (Nª Sª Aparecida) caía dentro da janela sem ser descontado."""
     from datetime import timedelta
     d, restante = data, n
     while restante > 0:
         d += timedelta(days=1)
-        if d.weekday() < 5:
+        if d.weekday() < 5 and d not in FERIADOS_NACIONAIS:
             restante -= 1
     return d
+
+
+def prazo_limite_ati(d, grupo):
+    """Prazo-limite da ATI (Cláusula 3.4: 15 dias úteis após o fim do trimestre que contém `d`) —
+    dono único da conta, usado tanto pelo panorama (`relatorio.py`, Fase 6 item B) quanto pelo
+    Consolidado/"Metas Não Entregues" (`revisao.py`, Fase 6 item C), em vez de cada um compor
+    `fim_do_trimestre` + `somar_dias_uteis` por conta própria."""
+    return somar_dias_uteis(fim_do_trimestre(d, grupo), PRAZO_ATI_DIAS_UTEIS)
 
 
 # ------------------------------------------------------------------ metas por mês

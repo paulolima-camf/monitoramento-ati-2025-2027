@@ -141,20 +141,28 @@ def nota_prazo(registro):
     return Decimal('6') if dt_entrega <= fim else Decimal('0')
 
 
-def nota_qualidade(registro):
+def nota_qualidade(registro, recusados=None):
     """Por faixa de critérios atendidos (fonte: Dicionário de Metas, aba "Critérios Gerais",
     confirmado com o João em 07/10/2026 — substitui a fórmula contínua antiga, que estava
     errada): 100% atendidos = 10; no mínimo 50% = 7; abaixo de 50% (mas acima de 0%) = 4;
     nenhum atendido = 0. "Atendido" = tem evidência do tipo 'criterio' apontando para aquele
-    critério. Sem critério exigido, devolve None (não entra na conta)."""
+    critério. Sem critério exigido, devolve None (não entra na conta).
+
+    `recusados` (Fase 5, item B, per-critério — 17/10/2026): conjunto opcional de ids de
+    `criterio_qualidade_meta` que a CAMF recusou nesta revisão (`registro_entrega_criterio_revisao`,
+    aceito=False) mesmo havendo evidência anexada — saem da contagem de "atendidos". `None`
+    (padrão) preserva o comportamento de sempre, usado pelo lado da ATI."""
     from camf.models import registro_entrega_evidencia
     total = registro.meta_padrao_monitoramento.criterios_qualidade.count()
     if total == 0:
         return None
-    atendidos = (registro_entrega_evidencia.objects
-                 .filter(registro_entrega=registro, tipo='criterio',
-                         criterio_qualidade_meta__isnull=False)
-                 .values('criterio_qualidade_meta').distinct().count())
+    ids_atendidos = set(registro_entrega_evidencia.objects
+                        .filter(registro_entrega=registro, tipo='criterio',
+                                criterio_qualidade_meta__isnull=False)
+                        .values_list('criterio_qualidade_meta', flat=True).distinct())
+    if recusados:
+        ids_atendidos -= set(recusados)
+    atendidos = len(ids_atendidos)
     fracao = Decimal(min(atendidos, total)) / Decimal(total)
     if fracao >= 1:
         return Decimal('10')
@@ -165,12 +173,13 @@ def nota_qualidade(registro):
     return Decimal('0')
 
 
-def calcular_notas(registro, com_pesquisa=True):
+def calcular_notas(registro, com_pesquisa=True, recusados=None):
     """Devolve dict com nota_prazo, nota_qualidade, nota_quantidade, nota_item (com pesquisa, teto
-    8,5) e nota_item_sem_pesquisa (teto 10). Não grava nada — quem chama decide persistir."""
+    8,5) e nota_item_sem_pesquisa (teto 10). Não grava nada — quem chama decide persistir.
+    `recusados`: ver `nota_qualidade` (per-critério, Fase 5 item B) — repassado direto."""
     meta = registro.meta_padrao_monitoramento
     n_prazo = nota_prazo(registro)
-    n_qual = nota_qualidade(registro)
+    n_qual = nota_qualidade(registro, recusados=recusados)
     n_quant = nota_quantidade(meta, registro.regiao, registro.qtd_metas_aplicadas)
 
     prazo = Decimal(n_prazo) if n_prazo is not None else Decimal('0')

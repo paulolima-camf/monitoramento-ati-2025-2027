@@ -1,6 +1,6 @@
 {% extends 'portal/_base_app.html' %}
-{% block titulo %}Revisão do relatório mensal{% endblock %}
-{% block titulo_pagina %}Revisão do relatório mensal{% endblock %}
+{% block titulo %}Monitoramento Metas{% endblock %}
+{% block titulo_pagina %}Monitoramento Metas{% endblock %}
 {% block subtitulo_pagina %}<div class="topbar-sub">Relatórios enviados pelas ATIs · aguardando ou já revisados</div>{% endblock %}
 
 {% block conteudo %}
@@ -54,7 +54,7 @@
       <a href="?aba=geral{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}"
          class="tab-link {% if aba == 'geral' %}active{% endif %}">Relatório Mensal ({{ total_relatorios }})</a>
       <a href="?aba=pendentes{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}"
-         class="tab-link {% if aba == 'pendentes' %}active{% endif %}">Pendentes de veredito ({{ total_pendentes }})</a>
+         class="tab-link {% if aba == 'pendentes' %}active{% endif %}">Revisão ({{ total_pendentes }})</a>
       <a href="?aba=alertas{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}"
          class="tab-link {% if aba == 'alertas' %}active{% endif %}">Alertas de acompanhamento ({{ total_alertas }})</a>
     </div>

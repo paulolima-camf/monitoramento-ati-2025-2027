@@ -709,3 +709,50 @@ class registro_entrega_historico(models.Model):
     class Meta:
         managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Histórico da entrega', 'Monitoramento - Histórico das entregas'
         ordering = ['registro_entrega', 'dt_evento']
+
+
+class registro_entrega_criterio_revisao(models.Model):
+    """Fase 5, item B (per-critério, 17/10/2026) — a CAMF pode aceitar/recusar um critério de
+    qualidade específico mesmo que a ATI tenha anexado evidência pra ele (ex.: evidência não
+    convincente). `aceito=False` tira o critério da contagem de `nota_qualidade` nesta revisão,
+    recalculando a nota ao vivo na Avaliação da Meta — sem alterar `registro_entrega.nota_*`
+    (que continua sendo a autodeclaração da ATI; a oficialização de nota revisada é peça maior,
+    ainda não implementada — ver Fase 5, item B, "schema a fechar na implementação"). Comentário
+    por item (texto específico por critério) fica de fora por ora — usa o `comentario` geral do
+    registro enquanto isso não entra (decisão de escopo, 17/10/2026)."""
+    id = models.AutoField(primary_key=True)
+    registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
+    criterio_qualidade_meta = models.ForeignKey(criterio_qualidade_meta, models.PROTECT, verbose_name='Critério de qualidade')
+    aceito = models.BooleanField(verbose_name='Aceito pela CAMF', db_comment='False = CAMF recusa este critério mesmo com evidência anexada pela ATI — sai da contagem de nota_qualidade desta revisão.')
+    usuario = models.ForeignKey(User, models.PROTECT, verbose_name='Decidido por')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.registro_entrega_id} - {self.criterio_qualidade_meta} - {"aceito" if self.aceito else "recusado"}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Revisão de critério', 'Monitoramento - Revisões de critério'
+        unique_together = (('registro_entrega', 'criterio_qualidade_meta'),)
+        ordering = ['registro_entrega', 'criterio_qualidade_meta']
+
+
+class meta_nao_entregue_desconsiderada(models.Model):
+    """Fase 6, item F (16-17/10/2026) — a CAMF pode desconsiderar do cálculo do trimestre uma meta
+    que virou "Não Entregue" (nota 0 sintética, `_metas_nao_entregues` em `portal/revisao.py`) —
+    mecanismo manual já existente no sistema legado, pra evitar que um peso alto distorça a nota
+    do trimestre inteiro quando a CAMF julgar a ausência justificável. Linha SINTÉTICA por
+    natureza (meta, região, período) — não tem `registro_entrega` por trás (nada foi enviado),
+    por isso a tabela própria em vez de um campo no registro. Efeito: a meta sai INTEIRAMENTE do
+    cálculo (nem o peso entra no denominador), não só o 0 é "perdoado"."""
+    id = models.AutoField(primary_key=True)
+    meta_padrao_monitoramento = models.ForeignKey(meta_padrao_monitoramento, models.PROTECT, verbose_name='Meta padrão')
+    regiao = models.ForeignKey(regiao, models.PROTECT, verbose_name='Região')
+    periodo_avaliatorio = models.CharField(max_length=30, verbose_name='Período avaliatório (original da obrigação)')
+    justificativa = models.TextField(verbose_name='Justificativa')
+    usuario = models.ForeignKey(User, models.PROTECT, verbose_name='Decidido por')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    def __str__(self):
+        return f'{self.meta_padrao_monitoramento} - {self.regiao} - {self.periodo_avaliatorio} (desconsiderada)'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Meta não entregue desconsiderada', 'Monitoramento - Metas não entregues desconsideradas'
+        unique_together = (('meta_padrao_monitoramento', 'regiao', 'periodo_avaliatorio'),)
+        ordering = ['-dt_criacao']
