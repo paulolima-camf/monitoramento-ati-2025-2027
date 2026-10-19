@@ -332,6 +332,19 @@ def _aplicar_notas_ao_registro(reg, notas):
         setattr(reg, campo, valor)
 
 
+def _salvar_comentario_item(reg, tipo, texto, usuario, criterio=None):
+    """Comentário por item (Fase 5, item B) — upsert se tem texto, remove se ficou vazio. Mesmo
+    padrão pros 4 tipos possíveis (produto_principal/criterio/prazo/quantidade)."""
+    texto = (texto or '').strip()
+    if texto:
+        registro_entrega_comentario_item.objects.update_or_create(
+            registro_entrega=reg, tipo=tipo, criterio_qualidade_meta=criterio,
+            defaults={'comentario': texto, 'usuario': usuario})
+    else:
+        registro_entrega_comentario_item.objects.filter(
+            registro_entrega=reg, tipo=tipo, criterio_qualidade_meta=criterio).delete()
+
+
 NOTAS_ZERADAS = {'nota_prazo': Decimal('0'), 'nota_qualidade': Decimal('0'), 'nota_quantidade': Decimal('0'),
                  'nota_item': Decimal('0'), 'nota_item_sem_pesquisa': Decimal('0')}
 
@@ -416,14 +429,10 @@ def revisao_detalhe_view(request, pk):
                             registro_entrega=reg, tipo='criterio',
                             criterio_qualidade_meta=info.criterio_qualidade).delete()
 
-                coment_pp = (request.POST.get('comentario_produto_principal') or '').strip()
-                if coment_pp:
-                    registro_entrega_comentario_item.objects.update_or_create(
-                        registro_entrega=reg, tipo='produto_principal', criterio_qualidade_meta=None,
-                        defaults={'comentario': coment_pp, 'usuario': request.user})
-                else:
-                    registro_entrega_comentario_item.objects.filter(
-                        registro_entrega=reg, tipo='produto_principal', criterio_qualidade_meta=None).delete()
+                _salvar_comentario_item(reg, 'produto_principal',
+                                        request.POST.get('comentario_produto_principal'), request.user)
+                _salvar_comentario_item(reg, 'prazo', request.POST.get('comentario_prazo'), request.user)
+                _salvar_comentario_item(reg, 'quantidade', request.POST.get('comentario_quantidade'), request.user)
 
                 from django.utils.dateparse import parse_date
                 dt_rev = (request.POST.get('dt_entrega_revisada') or '').strip()
@@ -517,6 +526,10 @@ def revisao_detalhe_view(request, pk):
         for c in registro_entrega_comentario_item.objects.filter(registro_entrega=reg, tipo='criterio')}
     comentario_pp = (registro_entrega_comentario_item.objects
                      .filter(registro_entrega=reg, tipo='produto_principal').values_list('comentario', flat=True).first())
+    comentario_prazo = (registro_entrega_comentario_item.objects
+                        .filter(registro_entrega=reg, tipo='prazo').values_list('comentario', flat=True).first())
+    comentario_quantidade = (registro_entrega_comentario_item.objects
+                            .filter(registro_entrega=reg, tipo='quantidade').values_list('comentario', flat=True).first())
     criterios_info = criterios_qs
     for info in criterios_info:
         info.evidencias = [e for e in evidencias
@@ -532,6 +545,7 @@ def revisao_detalhe_view(request, pk):
         'pagina_ativa': 'revisao',
         'registro': reg, 'instituicao': inst, 'notas': notas,
         'criterios_info': criterios_info, 'comentario_produto_principal': comentario_pp or '',
+        'comentario_prazo': comentario_prazo or '', 'comentario_quantidade': comentario_quantidade or '',
         'evidencias_produto_principal': [e for e in evidencias if e.tipo == 'produto_principal'],
         'evidencias_outras': [e for e in evidencias if e.tipo in ('relatorio', 'outro')],
         'status_choices': [(v, l) for v, l in registro_entrega._meta.get_field('status').choices

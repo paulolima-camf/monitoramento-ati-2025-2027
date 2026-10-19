@@ -861,6 +861,8 @@ def relatorio_editar_view(request, pk):
             (c.tipo, c.criterio_qualidade_meta_id): c.comentario
             for c in registro_entrega_comentario_item.objects.filter(registro_entrega=registro)}
     comentario_produto_principal_camf = comentarios_item.get(('produto_principal', None), '')
+    comentario_prazo_camf = comentarios_item.get(('prazo', None), '')
+    comentario_quantidade_camf = comentarios_item.get(('quantidade', None), '')
     for info in criterios_info:
         info.evidencias = [e for e in evidencias
                            if e.tipo == 'criterio' and e.criterio_qualidade_meta_id == info.criterio_qualidade_id]
@@ -971,6 +973,7 @@ def relatorio_editar_view(request, pk):
         # metas elegíveis — meta fixa na edição, então decide no servidor mesmo, sem lista JS.
         'permite_sem_demanda': registro.meta_padrao_monitoramento.permite_sem_demanda,
         'criterios_info': criterios_info, 'comentario_produto_principal_camf': comentario_produto_principal_camf,
+        'comentario_prazo_camf': comentario_prazo_camf, 'comentario_quantidade_camf': comentario_quantidade_camf,
         'evidencias': evidencias,
         'evidencias_produto_principal': [e for e in evidencias if e.tipo == 'produto_principal'],
         # A declaração de sem demanda é anexada aqui mesmo, como mais um tipo de "Outros documentos".

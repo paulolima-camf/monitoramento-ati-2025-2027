@@ -294,6 +294,7 @@
       <label for="dt_entrega">Data de entrega (real)</label>
       <input type="date" id="dt_entrega" name="dt_entrega" form="form-relatorio" value="{{ dados.dt_entrega }}">
       <div class="field-hint">A data real da entrega — é contra a data prevista que a nota de prazo é calculada.</div>
+      {% if comentario_prazo_camf %}<div class="field-hint aviso-correlacao">Comentário da CAMF: "{{ comentario_prazo_camf }}"</div>{% endif %}
     </div>
 
     <div class="anexo-slot" id="produto-principal">
@@ -440,6 +441,7 @@
       <label for="qtd_metas_aplicadas">Quantidade aplicada</label>
       <input type="text" inputmode="decimal" id="qtd_metas_aplicadas" name="qtd_metas_aplicadas" form="form-relatorio" value="{{ dados.qtd_metas_aplicadas }}">
       <div class="field-hint">Só para metas quantitativas — define a nota de quantidade pela faixa da região. Use ponto ou vírgula para decimal.{% if permite_sem_demanda %} Dispensada se "Não houve demanda/ocorrência este mês" estiver marcado e aceito pela CAMF.{% endif %}</div>
+      {% if comentario_quantidade_camf %}<div class="field-hint aviso-correlacao">Comentário da CAMF: "{{ comentario_quantidade_camf }}"</div>{% endif %}
     </div>
 
     {% if espacos_trimestre is not None %}

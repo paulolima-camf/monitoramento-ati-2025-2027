@@ -764,7 +764,9 @@ class registro_entrega_comentario_item(models.Model):
     Evidências", não num bloco solto (`relatorio_form.html`)."""
     id = models.AutoField(primary_key=True)
     registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
-    tipo = models.CharField(max_length=25, choices=[('produto_principal', 'Produto principal'), ('criterio', 'Critério de qualidade')], verbose_name='Tipo do item')
+    tipo = models.CharField(max_length=25, choices=[
+        ('produto_principal', 'Produto principal'), ('criterio', 'Critério de qualidade'),
+        ('prazo', 'Data de entrega'), ('quantidade', 'Quantidade aplicada')], verbose_name='Tipo do item')
     criterio_qualidade_meta = models.ForeignKey(criterio_qualidade_meta, models.PROTECT, blank=True, null=True, verbose_name='Critério de qualidade', db_comment='Só quando tipo=criterio: qual critério este comentário aponta.')
     comentario = models.TextField(verbose_name='Comentário')
     usuario = models.ForeignKey(User, models.PROTECT, verbose_name='Escrito por')

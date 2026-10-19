@@ -787,3 +787,15 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
   .preench-campo, .preench-form { width: 100%; }
   .preench-campo select, .preench-busca input { min-width: 0; width: 100%; }
 }
+
+/* Avaliação da Meta (19/10/2026): "Notas (calculadas)" + "Veredito da CAMF" num quadro fixo à
+   direita (mesmo desenho do mockup do artefato) — o resto (produto/critérios/espaços/campos da
+   ATI/histórico) fica na coluna principal, à esquerda. Sticky só a partir de telas largas o
+   bastante pra caber as duas colunas lado a lado; em tela estreita empilha normalmente. */
+.revisao-grid { display: flex; gap: 20px; align-items: flex-start; }
+.revisao-col-principal { flex: 1 1 0; min-width: 0; }
+.revisao-col-lateral { flex: 0 0 360px; position: sticky; top: 16px; }
+@media (max-width: 900px) {
+  .revisao-grid { flex-direction: column; }
+  .revisao-col-lateral { position: static; flex-basis: auto; width: 100%; }
+}

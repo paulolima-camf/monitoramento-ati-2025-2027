@@ -219,6 +219,23 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
         self.assertLess(r.context['notas']['nota_prazo'], Decimal('10.00'))  # prévia reflete a revisão
 
+    def test_comentario_prazo_e_quantidade_salvos_e_recuperados(self):
+        """Achado 19/10/2026: o artefato original já previa comentário por item também pra prazo e
+        quantidade, não só pra critério/produto principal."""
+        reg = self._registro_com_evidencia()
+        c = self.entrar(self.user_camf)
+        self._revisar(c, reg, comentario_prazo='Atrasou sem justificativa.',
+                     comentario_quantidade='Número parece inflado — conferir.')
+        from camf.models import registro_entrega_comentario_item
+        self.assertEqual(registro_entrega_comentario_item.objects.get(
+            registro_entrega=reg, tipo='prazo').comentario, 'Atrasou sem justificativa.')
+        self.assertEqual(registro_entrega_comentario_item.objects.get(
+            registro_entrega=reg, tipo='quantidade').comentario, 'Número parece inflado — conferir.')
+
+        r = c.get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertEqual(r.context['comentario_prazo'], 'Atrasou sem justificativa.')
+        self.assertEqual(r.context['comentario_quantidade'], 'Número parece inflado — conferir.')
+
     def test_revisar_quantidade_so_aparece_na_previa_nao_no_registro(self):
         reg = self._registro_com_evidencia()
         self.assertEqual(reg.nota_quantidade, 10)  # 280 cai na faixa 270+ = 10

@@ -6,6 +6,9 @@
 {% block conteudo %}
 <p><a href="{% url 'portal:revisao_individual' registro.pk %}" class="field-hint">← Ver Registro da ATI desta meta</a></p>
 
+<div class="revisao-grid">
+<div class="revisao-col-principal">
+
 <div class="panel">
   <div class="panel-body pad" style="display:flex;gap:28px;flex-wrap:wrap;">
     <div><div class="field-hint">Status do mês</div><strong>{{ registro.get_situacao_execucao_display|default:"—" }}</strong></div>
@@ -75,19 +78,21 @@
           <input type="date" id="dt_entrega_revisada" name="dt_entrega_revisada" value="{{ registro.dt_entrega_revisada|date:'Y-m-d'|default:'' }}">
         </div>
       </div>
+      <textarea name="comentario_prazo" rows="2" placeholder="Comentário sobre o prazo (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ comentario_prazo }}</textarea>
       {% if registro.qtd_metas_aplicadas is not None %}
-      <div class="campo-trio">
+      <div class="campo-trio" style="margin-top:12px;">
         <div class="field"><label>Quantidade aplicada — declarada pela ATI</label><div class="valor-fixo">{{ registro.qtd_metas_aplicadas }}</div></div>
         <div class="field">
           <label for="qtd_metas_aplicadas_revisada">Revisar quantidade (recalcula nota de quantidade)</label>
           <input type="text" inputmode="decimal" id="qtd_metas_aplicadas_revisada" name="qtd_metas_aplicadas_revisada" value="{{ registro.qtd_metas_aplicadas_revisada|default_if_none:'' }}">
         </div>
       </div>
+      <textarea name="comentario_quantidade" rows="2" placeholder="Comentário sobre a quantidade (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ comentario_quantidade }}</textarea>
       {% endif %}
     </div>
     <p class="field-hint">Deixe em branco pra usar o valor declarado pela ATI. Recusar critério, revisar data/quantidade e os comentários por item
       salvam direto, sem precisar escolher um veredito pra isso — ao salvar, o <strong>veredito é sugerido automaticamente</strong>: sem nenhum
-      ajuste acima vira "Validado"; qualquer ajuste vira "Incompleto" (dá pra trocar manualmente depois, no formulário de Veredito abaixo, se
+      ajuste acima vira "Validado"; qualquer ajuste vira "Incompleto" (dá pra trocar manualmente depois, no painel de Veredito ao lado, se
       discordar da sugestão — "Rejeitado" nunca é automático). A nota em si fica como <strong>prévia interna da CAMF</strong>: a ATI só vê o
       resultado (nota/status/comentário) depois que a meta for de fato devolvida. Exceção: o veredito "Rejeitado" zera a nota de verdade na hora.</p>
     <div class="form-actions">
@@ -128,26 +133,8 @@
   </div>
 </details>
 
-<div class="panel">
-  <div class="panel-head"><div><h3>Notas (calculadas)</h3></div></div>
-  <div class="panel-body pad">
-    <table class="data">
-      <tbody>
-        <tr><th>Nota de prazo</th><td>{{ notas.nota_prazo|default:"—" }}</td></tr>
-        <tr><th>Nota de qualidade</th><td>{{ notas.nota_qualidade|default:"—" }}</td></tr>
-        <tr><th>Nota de quantidade</th><td>{{ notas.nota_quantidade|default:"—" }}</td></tr>
-        <tr><th>Nota do item (com pesquisa)</th><td><strong>{{ notas.nota_item|default:"—" }}</strong></td></tr>
-        <tr><th>Nota do item (sem pesquisa)</th><td><strong>{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></td></tr>
-      </tbody>
-    </table>
-    <p class="field-hint">Prévia — já reflete os critérios recusados e a data/quantidade revisadas acima, mas é só pra conferência da CAMF: não é
-      gravado no registro (a ATI continua vendo a nota que ela mesma declarou), exceto quando o veredito é <strong>Rejeitado</strong>, que zera
-      de verdade todas as notas enquanto estiver selecionado.</p>
-  </div>
-</div>
-
-<div class="panel">
-  <div class="panel-head"><div><h3>Histórico de revisão</h3><div class="nome-sql">quem salvou o quê, quando — rascunho colaborativo</div></div></div>
+<details class="panel">
+  <summary class="panel-head" style="cursor:pointer;"><div><h3>Histórico de revisão</h3><div class="nome-sql">quem salvou o quê, quando — rascunho colaborativo</div></div></summary>
   <div class="panel-body pad">
     <table class="data">
       <thead><tr><th>Quando</th><th>Evento</th><th>Quem</th><th>Detalhe</th></tr></thead>
@@ -168,6 +155,27 @@
       </tbody>
     </table>
   </div>
+</details>
+
+</div>
+<div class="revisao-col-lateral">
+
+<div class="panel">
+  <div class="panel-head"><div><h3>Notas (calculadas)</h3></div></div>
+  <div class="panel-body pad">
+    <table class="data">
+      <tbody>
+        <tr><th>Nota de prazo</th><td>{{ notas.nota_prazo|default:"—" }}</td></tr>
+        <tr><th>Nota de qualidade</th><td>{{ notas.nota_qualidade|default:"—" }}</td></tr>
+        <tr><th>Nota de quantidade</th><td>{{ notas.nota_quantidade|default:"—" }}</td></tr>
+        <tr><th>Nota do item (com pesquisa)</th><td><strong>{{ notas.nota_item|default:"—" }}</strong></td></tr>
+        <tr><th>Nota do item (sem pesquisa)</th><td><strong>{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></td></tr>
+      </tbody>
+    </table>
+    <p class="field-hint">Prévia — já reflete os critérios recusados e a data/quantidade revisadas ao lado, mas é só pra conferência da CAMF: não
+      é gravado no registro (a ATI continua vendo a nota que ela mesma declarou), exceto quando o veredito é <strong>Rejeitado</strong>, que zera
+      de verdade todas as notas enquanto estiver selecionado.</p>
+  </div>
 </div>
 
 <div class="panel" data-bloco="revisao">
@@ -180,18 +188,16 @@
       {% csrf_token %}
       <input type="hidden" name="acao" value="veredito">
       <input type="hidden" name="dt_atualizacao_esperada" value="{{ dt_atualizacao_token }}">
-      <div class="form-grid">
-        <div class="field">
-          <label for="status">Veredito sugerido</label>
-          <select id="status" name="status" required onchange="document.getElementById('aviso-rejeitado').hidden = (this.value !== 'rejeitado')">
-            <option value="">— escolha —</option>
-            {% for v, l in status_choices %}<option value="{{ v }}" {% if registro.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
-          </select>
-        </div>
-        <div class="field field-wide">
-          <label for="comentario">Comentário geral</label>
-          <textarea id="comentario" name="comentario" rows="3" placeholder="Visível para a ATI quando a meta for de fato devolvida.">{{ registro.comentario }}</textarea>
-        </div>
+      <div class="field">
+        <label for="status">Veredito sugerido</label>
+        <select id="status" name="status" required onchange="document.getElementById('aviso-rejeitado').hidden = (this.value !== 'rejeitado')">
+          <option value="">— escolha —</option>
+          {% for v, l in status_choices %}<option value="{{ v }}" {% if registro.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="comentario">Comentário geral</label>
+        <textarea id="comentario" name="comentario" rows="4" placeholder="Visível para a ATI quando a meta for de fato devolvida.">{{ registro.comentario }}</textarea>
       </div>
       <div id="aviso-rejeitado" {% if registro.status != 'rejeitado' %}hidden{% endif %} class="field-hint" style="background:#FEE4E2;border:1px solid #FDA29B;border-radius:8px;padding:10px 12px;">
         <strong>Rejeitado zera todas as notas</strong> enquanto estiver selecionado (caso drástico — registro
@@ -208,5 +214,8 @@
       </div>
     </form>
   </div>
+</div>
+
+</div>
 </div>
 {% endblock %}
