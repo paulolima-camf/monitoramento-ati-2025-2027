@@ -27,6 +27,54 @@
   <div class="field-hint" style="margin:0;">Prazo contratual (Cláusula 3.4) — não trava o envio; metas sem registro depois dele entram como "Não Entregue" (nota 0) na nota do trimestre.</div>
 </div>
 
+<details class="panel">
+  <summary class="panel-head" style="cursor:pointer;"><div><h3>Ver nota do trimestre (autodeclarada) ▾</h3></div></summary>
+  <div class="panel-body pad">
+    <p class="field-hint">{{ trimestre_label }} — nota <strong>autodeclarada por você</strong>, sujeita à revisão da CAMF. Fecha de verdade só quando o
+      Relatório Trimestral for enviado e aceito. Inclui "Não Entregue" (nota 0) pras metas datadas sem registro Concluído depois do prazo contratual acima.</p>
+    {% for b in blocos_trimestre_view %}
+    {% if b.linhas %}
+    <h4 style="margin:16px 0 6px;">{{ b.rotulo }}</h4>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Meta</th><th>Mês</th><th>Execução/Status da revisão</th><th>Nota do item</th><th>Peso</th></tr></thead>
+        <tbody>
+          {% for l in b.linhas %}
+          <tr {% if l.tipo == 'nao_entregue' %}class="linha-alerta"{% endif %}>
+            {% if l.tipo == 'registro' %}
+            <td>{{ l.reg.meta_padrao_monitoramento.codigo }} — {{ l.reg.meta_padrao_monitoramento.descricao|truncatechars:40 }}</td>
+            <td>{{ l.reg.periodo_avaliatorio }}</td>
+            <td>
+              {{ l.reg.get_situacao_execucao_display }} ·
+              {% if l.reg.status == 'validado' %}<span class="pill pill-good">Validado</span>
+              {% elif l.reg.status == 'incompleto' %}<span class="pill pill-warn">Incompleto</span>
+              {% elif l.reg.status == 'rejeitado' %}<span class="pill pill-bad">Rejeitado</span>
+              {% else %}<span class="pill pill-muted">Pendente</span>{% endif %}
+            </td>
+            <td>{% if l.atrasada_demais %}<span class="pill pill-bad" title="Entregue após o prazo contratual">0 — após o prazo</span>{% else %}{{ l.reg.nota_item|default:"—" }}{% endif %}</td>
+            <td>{{ l.peso }}</td>
+            {% else %}
+            <td>{{ l.meta.codigo }} — {{ l.meta.descricao|truncatechars:40 }}</td>
+            <td>{{ l.periodo }}</td>
+            <td><span class="pill pill-bad">Não entregue</span></td>
+            <td>0</td>
+            <td>{{ l.peso }}</td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p style="margin:6px 0 0;font-size:13px;">Nota do trimestre até agora (sem Pesquisa de Satisfação): <strong>{{ b.resultado_sem_pesquisa|floatformat:2|default:"—" }}</strong>
+      <span class="field-hint" style="display:inline;">— com pesquisa (antes da contribuição da Pesquisa de Satisfação, ainda manual): {{ b.resultado|floatformat:2|default:"—" }}</span></p>
+    {% endif %}
+    {% endfor %}
+    {% if not blocos_trimestre_view.0.linhas and not blocos_trimestre_view.1.linhas %}
+    <p class="field-hint">Nenhuma meta Concluída (ou Não Entregue) neste trimestre ainda.</p>
+    {% endif %}
+  </div>
+</details>
+
 <div class="panel">
   <div class="panel-head">
     <div>

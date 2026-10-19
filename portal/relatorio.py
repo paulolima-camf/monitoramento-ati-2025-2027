@@ -101,6 +101,33 @@ def _registros_da_conta(insts):
             .select_related('meta_padrao_monitoramento', 'regiao'))
 
 
+def _nota_trimestre_ati(regioes_mostrar, trimestre_label, grupo, meses_trimestre):
+    """Fase 6, item H (19/10/2026) — "Ver nota do trimestre" do lado da própria ATI: reaproveita o
+    MESMO motor que o Consolidado da CAMF usa (`portal.revisao._notas_do_trimestre`, inclui a
+    linha sintética "Não Entregue" e a trava definitiva de entrega tardia, item E), só agregando
+    por TODAS as regiões da instituição (ex. Guaicuy R4+R5) em vez de uma região escolhida
+    livremente pela CAMF. Sem ações de devolver/desconsiderar — essa visão é só leitura."""
+    from portal.revisao import _notas_do_trimestre
+    combinados = {'anexo_i1': [], 'participacao_informada': []}
+    for reg_obj in regioes_mostrar:
+        blocos, _resultados, _resultados_sem = _notas_do_trimestre(
+            reg_obj, trimestre_label, grupo, meses_trimestre)
+        for chave in combinados:
+            combinados[chave].extend(blocos.get(chave, []))
+
+    def _media_ponderada(linhas, campo):
+        validas = [l for l in linhas if l[campo] is not None]
+        soma_peso = sum(l['peso'] for l in validas)
+        soma_ponderada = sum(l['peso'] * l[campo] for l in validas)
+        return soma_ponderada / soma_peso if soma_peso else None
+
+    resultados, resultados_sem = {}, {}
+    for chave, linhas in combinados.items():
+        resultados[chave] = _media_ponderada(linhas, 'nota_contribuicao')
+        resultados_sem[chave] = _media_ponderada(linhas, 'nota_contribuicao_sem_pesquisa')
+    return combinados, resultados, resultados_sem
+
+
 @login_required(login_url='portal:login')
 def relatorio_lista_view(request):
     """Relatório mensal: as metas do MÊS selecionado (padrão = mês corrente), separadas por Plano de
@@ -323,6 +350,19 @@ def relatorio_lista_view(request):
         situacao_execucao='concluida', nota_item__isnull=False).values_list('nota_item', flat=True))
     nota_media_trimestre = round(sum(notas_tri) / len(notas_tri), 2) if notas_tri else None
 
+    # Fase 6, item H (19/10/2026): "Ver nota do trimestre" — síntese autodeclarada do trimestre
+    # corrente, mesma lógica que a CAMF vê no Consolidado (inclui "Não Entregue" quando o prazo
+    # contratual já passou sem conclusão).
+    blocos_tri, resultados_tri, resultados_tri_sem = _nota_trimestre_ati(
+        regioes_mostrar, trimestre_label, grupo, meses_trimestre)
+    blocos_trimestre_view = [
+        {'rotulo': 'Anexo I.1', 'linhas': blocos_tri.get('anexo_i1', []),
+         'resultado': resultados_tri.get('anexo_i1'), 'resultado_sem_pesquisa': resultados_tri_sem.get('anexo_i1')},
+        {'rotulo': 'Participação Informada', 'linhas': blocos_tri.get('participacao_informada', []),
+         'resultado': resultados_tri.get('participacao_informada'),
+         'resultado_sem_pesquisa': resultados_tri_sem.get('participacao_informada')},
+    ]
+
     return render(request, 'portal/relatorio_lista.html', _contexto(request, insts, {
         'meses': meses, 'mes_valor': mes_sel, 'mes_display': cat.mes_display(ano, mes),
         'regioes': regioes, 'regiao_sel': regiao_sel,
@@ -332,6 +372,7 @@ def relatorio_lista_view(request):
         'prazo_limite_ati': prazo_limite, 'prazo_dias_restantes': prazo_dias_restantes,
         'prazo_dias_atraso': prazo_dias_atraso,
         'nota_media_mes': nota_media_mes, 'nota_media_trimestre': nota_media_trimestre,
+        'blocos_trimestre_view': blocos_trimestre_view,
         'pode_registrar': _inst_unica(insts) is not None,
     }))
 

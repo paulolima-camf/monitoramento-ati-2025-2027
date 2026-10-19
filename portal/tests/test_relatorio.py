@@ -689,6 +689,33 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertContains(r, '22/10/2026')
         self.assertContains(r, 'prazo-trimestre')
 
+    def test_ver_nota_do_trimestre_mostra_meta_concluida(self):
+        """Fase 6, item H (19/10/2026) — a própria ATI vê a síntese do trimestre corrente, mesmo
+        motor que a CAMF usa no Consolidado."""
+        self._com_entrega_datada()
+        registro_entrega.objects.create(
+            id_externo='tri1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            dt_entrega='2026-09-10', nota_item=Decimal('9.00'), nota_item_sem_pesquisa=Decimal('9.00'))
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'Ver nota do trimestre')
+        blocos = {b['rotulo']: b for b in r.context['blocos_trimestre_view']}
+        self.assertEqual(len(blocos['Anexo I.1']['linhas']), 1)
+        self.assertEqual(blocos['Anexo I.1']['resultado_sem_pesquisa'], Decimal('9.00'))
+
+    def test_ver_nota_do_trimestre_mostra_nao_entregue_apos_prazo_vencido(self):
+        """Mesmo cenário de `MetasNaoEntreguesFase6` (test_revisao.py), mas pelo motor exposto do
+        lado da ATI (`_nota_trimestre_ati`) — trimestre já com prazo contratual vencido (1º
+        Trimestre de 2026, bem antes de "hoje") e sem nenhum registro."""
+        from portal.relatorio import _nota_trimestre_ati
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-02-15')
+        blocos, resultados, _ = _nota_trimestre_ati(
+            [self.r3], '1º Trimestre de 2026', 'padrao', ['2026-01', '2026-02', '2026-03'])
+        self.assertEqual(len(blocos['anexo_i1']), 1)
+        self.assertEqual(blocos['anexo_i1'][0]['tipo'], 'nao_entregue')
+        self.assertEqual(resultados['anexo_i1'], 0)
+
     def test_rascunho_incompleto_vs_completo(self):
         self._com_entrega_datada()
         registro_entrega.objects.create(
