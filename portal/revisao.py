@@ -473,10 +473,25 @@ def revisao_detalhe_view(request, pk):
             # do registro em 0 enquanto ESTIVER rejeitado. Reversível: ao sair de Rejeitado, as
             # notas são recalculadas considerando os critérios recusados e data/quantidade
             # revisadas que já estiverem salvos (mesma régua de `revisar_dados`).
+            #
+            # Snapshot pré-rejeição (achado 19/10/2026): o 0 é gravado de verdade na hora, mas
+            # enquanto a meta não for DEVOLVIDA isso ainda é só rascunho interno — a ATI não pode
+            # ver o 0 antes disso (ver `_oculta_status_da_ati`/`_nota_trimestre_ati`). Guarda o
+            # valor de ANTES da rejeição só na PRIMEIRA transição pra Rejeitado (não sobrescreve
+            # se já estava rejeitado); limpa de novo ao sair, pra não ficar sujeira pra próxima vez.
             if novo_status == 'rejeitado':
+                if status_anterior != 'rejeitado':
+                    reg.nota_prazo_pre_rejeicao = reg.nota_prazo
+                    reg.nota_qualidade_pre_rejeicao = reg.nota_qualidade
+                    reg.nota_quantidade_pre_rejeicao = reg.nota_quantidade
+                    reg.nota_item_pre_rejeicao = reg.nota_item
+                    reg.nota_item_sem_pesquisa_pre_rejeicao = reg.nota_item_sem_pesquisa
                 _aplicar_notas_ao_registro(reg, NOTAS_ZERADAS)
             elif status_anterior == 'rejeitado':
                 _aplicar_notas_ao_registro(reg, _notas_revisadas(reg, regras))
+                reg.nota_prazo_pre_rejeicao = reg.nota_qualidade_pre_rejeicao = None
+                reg.nota_quantidade_pre_rejeicao = None
+                reg.nota_item_pre_rejeicao = reg.nota_item_sem_pesquisa_pre_rejeicao = None
 
             reg.status = novo_status
             reg.comentario = comentario

@@ -243,6 +243,30 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         for campo in ('nota_prazo', 'nota_qualidade', 'nota_quantidade', 'nota_item', 'nota_item_sem_pesquisa'):
             self.assertEqual(getattr(reg, campo), 0, msg=campo)
 
+    def test_rejeitado_guarda_snapshot_pre_rejeicao(self):
+        """Achado 19/10/2026: o 0 é gravado de verdade, mas o valor de ANTES da rejeição precisa
+        sobreviver em campo próprio — é o que "Ver nota do trimestre" usa pra não vazar o 0 à ATI
+        antes da devolução (ver test_relatorio.py)."""
+        reg = self._registro_com_evidencia()
+        nota_item_original = reg.nota_item
+        nota_item_sp_original = reg.nota_item_sem_pesquisa
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'acao': 'veredito', 'status': 'rejeitado'})
+        reg.refresh_from_db()
+        self.assertEqual(reg.nota_item_pre_rejeicao, nota_item_original)
+        self.assertEqual(reg.nota_item_sem_pesquisa_pre_rejeicao, nota_item_sp_original)
+
+        # Reentrar em Rejeitado (ex. salvar de novo) não deve sobrescrever o snapshot com 0.
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'acao': 'veredito', 'status': 'rejeitado'})
+        reg.refresh_from_db()
+        self.assertEqual(reg.nota_item_pre_rejeicao, nota_item_original)
+
+        # Sair de Rejeitado limpa o snapshot (não serve mais pra nada).
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'acao': 'veredito', 'status': 'validado'})
+        reg.refresh_from_db()
+        self.assertIsNone(reg.nota_item_pre_rejeicao)
+        self.assertIsNone(reg.nota_item_sem_pesquisa_pre_rejeicao)
+
     def test_revisar_dados_nao_sobrescreve_zero_enquanto_rejeitado(self):
         reg = self._registro_com_evidencia()
         c = self.entrar(self.user_camf)

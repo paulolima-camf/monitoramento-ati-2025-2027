@@ -562,6 +562,16 @@ class registro_entrega(models.Model):
     qtd_metas_aplicadas_revisada = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True,
         verbose_name='Quantidade aplicada (revisada pela CAMF)',
         db_comment='Quando preenchida, substitui qtd_metas_aplicadas no cálculo de nota_quantidade.')
+    # --- Snapshot pré-rejeição (achado 19/10/2026): "Rejeitado" zera nota_* na hora (ver item C),
+    # mas enquanto a meta não for DEVOLVIDA (enviado_em ainda preenchido), isso é só rascunho
+    # interno da CAMF — a ATI não pode ver o 0 ainda. Guarda aqui o valor de ANTES da rejeição,
+    # pra "Ver nota do trimestre" (e sua agregação) mostrarem esse valor até a devolução de fato;
+    # limpo ao sair de Rejeitado (volta a não fazer sentido).
+    nota_prazo_pre_rejeicao = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True, verbose_name='Nota de prazo (antes de Rejeitado)')
+    nota_qualidade_pre_rejeicao = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True, verbose_name='Nota de qualidade (antes de Rejeitado)')
+    nota_quantidade_pre_rejeicao = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True, verbose_name='Nota de quantidade (antes de Rejeitado)')
+    nota_item_pre_rejeicao = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True, verbose_name='Nota do item com pesquisa (antes de Rejeitado)')
+    nota_item_sem_pesquisa_pre_rejeicao = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True, verbose_name='Nota do item sem pesquisa (antes de Rejeitado)')
     # --- Redesenho do relatório mensal, Fase 1 (07/10/2026): a trava deixa de ser "alerta de
     # duplicidade" e passa a ser real. `enviado_em` é gravado só pela ação de ENVIAR no panorama
     # (portal/relatorio.py), nunca pelo salvar-rascunho do formulário — o formulário em si não tem

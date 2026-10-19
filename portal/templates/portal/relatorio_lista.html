@@ -52,7 +52,7 @@
               {% elif l.reg.status == 'rejeitado' %}<span class="pill pill-bad">Rejeitado</span>
               {% else %}<span class="pill pill-muted">Pendente</span>{% endif %}
             </td>
-            <td>{% if l.nota_oculta_tambem %}<span class="field-hint" title="Em revisão pela CAMF, ainda não devolvida.">em revisão</span>{% elif l.oculta_status %}{{ l.reg.nota_item|default:"—" }}{% elif l.atrasada_demais %}<span class="pill pill-bad" title="Entregue após o prazo contratual">0 — após o prazo</span>{% else %}{{ l.reg.nota_item|default:"—" }}{% endif %}</td>
+            <td>{% if l.nota_oculta_tambem %}<span class="field-hint" title="Em revisão pela CAMF, ainda não devolvida.">em revisão</span>{% elif l.atrasada_demais %}<span class="pill pill-bad" title="Entregue após o prazo contratual">0 — após o prazo</span>{% else %}{{ l.nota_contribuicao|default:"—" }}{% endif %}</td>
             <td>{{ l.peso }}</td>
             {% else %}
             <td>{{ l.meta.codigo }} — {{ l.meta.descricao|truncatechars:40 }}</td>

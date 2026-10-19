@@ -720,6 +720,24 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertContains(r, 'Pendente')
         self.assertNotContains(r, 'pill-warn">Incompleto')
 
+    def test_ver_nota_do_trimestre_usa_snapshot_pre_rejeicao_antes_de_devolver(self):
+        """Achado 19/10/2026: "Rejeitado" não devolvido ainda zera nota_item de verdade no banco,
+        mas a ATI não pode ver esse 0 (nem na linha, nem na soma do trimestre) antes da CAMF
+        devolver — usa o snapshot de antes da rejeição."""
+        from datetime import datetime
+        self._com_entrega_datada()
+        reg = registro_entrega.objects.create(
+            id_externo='tri3', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            dt_entrega='2026-09-10', enviado_em=datetime(2026, 10, 1), status='rejeitado',
+            nota_item=Decimal('0.00'), nota_item_sem_pesquisa=Decimal('0.00'),
+            nota_item_pre_rejeicao=Decimal('9.00'), nota_item_sem_pesquisa_pre_rejeicao=Decimal('9.00'))
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        linha = r.context['blocos_trimestre_view'][0]['linhas'][0]
+        self.assertTrue(linha['oculta_status'])
+        self.assertEqual(linha['nota_contribuicao'], Decimal('9.00'))  # snapshot, não o 0 real
+        self.assertEqual(r.context['blocos_trimestre_view'][0]['resultado'], Decimal('9.00'))
+
     def test_ver_nota_do_trimestre_mostra_nao_entregue_apos_prazo_vencido(self):
         """Mesmo cenário de `MetasNaoEntreguesFase6` (test_revisao.py), mas pelo motor exposto do
         lado da ATI (`_nota_trimestre_ati`) — trimestre já com prazo contratual vencido (1º
@@ -1391,6 +1409,20 @@ class ComentarioPorItemGating(MonitoramentoBase):
             comentario='Falta a lista de presença assinada.', usuario=self.user_camf)
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
         self.assertNotContains(r, 'Falta a lista de presença assinada')
+
+    def test_retorno_camf_geral_nao_aparece_antes_de_devolver(self):
+        """Achado 19/10/2026: o template só checava `status == 'incompleto'`, sem olhar
+        `enviado_em` — o comentário geral do veredito vazava assim que a CAMF salvava QUALQUER
+        rascunho (inclusive o status automático de "revisar_dados"), antes de qualquer devolução."""
+        reg = self._registro_enviado(status='incompleto', comentario='Falta foto do produto.')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertNotContains(r, 'Falta foto do produto')
+        self.assertNotContains(r, 'Retorno da CAMF')
+
+    def test_retorno_camf_geral_aparece_depois_de_devolvido(self):
+        reg = self._registro_enviado(status='incompleto', comentario='Falta foto do produto.', enviado_em=None)
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'Falta foto do produto')
 
     def test_comentario_aparece_depois_de_devolver(self):
         from camf.models import registro_entrega_comentario_item

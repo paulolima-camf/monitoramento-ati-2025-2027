@@ -562,7 +562,7 @@
   travada{% if registro.status == 'incompleto' %}; a CAMF marcou como incompleto{% endif %}.
 </div>
 {% endif %}
-{% if registro.status == 'incompleto' and registro.comentario %}
+{% if mostra_retorno_camf %}
 <div class="aviso-provisorio">
   <strong>Retorno da CAMF:</strong> {{ registro.comentario }}
 </div>

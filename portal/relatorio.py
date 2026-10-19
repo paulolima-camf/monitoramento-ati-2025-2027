@@ -121,13 +121,18 @@ def _nota_trimestre_ati(regioes_mostrar, trimestre_label, grupo, meses_trimestre
     # devolução. Marca a linha pra o template mostrar "Pendente" no lugar.
     for linha in combinados['anexo_i1'] + combinados['participacao_informada']:
         if linha['tipo'] == 'registro':
-            oculto = _oculta_status_da_ati(linha['reg'])
+            reg = linha['reg']
+            oculto = _oculta_status_da_ati(reg)
             linha['oculta_status'] = oculto
-            # "Rejeitado" zera nota_item de verdade e na hora (ver portal.revisao, item C) — se
-            # ainda não foi devolvida, mostrar esse 0 junto de "Pendente" seria enganoso (parece
-            # que nada foi decidido, mas o número já caiu). "Incompleto" não toca nota_item, então
-            # mostrar o valor normal continua correto mesmo mascarado.
-            linha['nota_oculta_tambem'] = oculto and linha['reg'].status == 'rejeitado'
+            # "Rejeitado" zera nota_item de verdade e na hora (ver portal.revisao, item C) — mas
+            # enquanto não devolvida, isso ainda é só rascunho interno (achado 19/10/2026): usa o
+            # snapshot de ANTES da rejeição (nota_item_pre_rejeicao e companhia) tanto na linha
+            # quanto na soma do trimestre abaixo, não o 0 oficial — senão a nota do trimestre
+            # inteiro já cairia antes da CAMF decidir de fato devolver.
+            if oculto and reg.status == 'rejeitado':
+                linha['nota_contribuicao'] = reg.nota_item_pre_rejeicao
+                linha['nota_contribuicao_sem_pesquisa'] = reg.nota_item_sem_pesquisa_pre_rejeicao
+            linha['nota_oculta_tambem'] = oculto and reg.status == 'rejeitado' and reg.nota_item_pre_rejeicao is None
 
     def _media_ponderada(linhas, campo):
         validas = [l for l in linhas if l[campo] is not None]
@@ -903,6 +908,12 @@ def relatorio_editar_view(request, pk):
 
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': True, 'registro': registro, 'erros': erros, 'dados': _dados_de(registro),
+        # Achado 19/10/2026: igual ao "Ver nota do trimestre" (item H), o comentário geral do
+        # veredito só pode aparecer pra ATI depois que a meta for DEVOLVIDA de fato — antes disso
+        # é rascunho interno da CAMF. O template antigo só checava `status == 'incompleto'`, sem
+        # olhar `enviado_em` — vazava o comentário assim que a CAMF salvava qualquer rascunho.
+        'mostra_retorno_camf': (registro.status in ('incompleto', 'rejeitado')
+                                and registro.enviado_em is None and bool(registro.comentario)),
         'regioes': _regioes_da_conta(inst) if inst else regiao.objects.none(),
         'metas_padrao': meta_padrao_monitoramento.objects.filter(
             grupo_plano_trabalho=registro.regiao.grupo_plano_trabalho),
