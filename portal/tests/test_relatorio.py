@@ -1262,6 +1262,15 @@ class PrazoComplementacaoVisivel(MonitoramentoBase):
         self.assertContains(r, 'falta uma foto')
         self.assertContains(r, 'Prazo pra complementar: até 26/10/2026')
 
+    def test_secao_3_tambem_mostra_o_prazo_perto_de_onde_a_ati_vai_agir(self):
+        """Achado 19/10/2026, conferindo o plano (item E, "três lugares, não um só"): o prazo de
+        complementação precisa aparecer de novo dentro da Seção 3 (perto de reanexar/editar), não
+        só no topo da página em "Contexto da Entrega"."""
+        reg = self._registro_devolvido(enviado_em=None)  # reaberta de fato, não só com o prazo gravado
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'reanexe/corrija o que')
+        self.assertContains(r, 'até <strong>26/10/2026</strong>')
+
     def test_sem_prazo_nao_mostra_nada_a_mais(self):
         """Sem `complementacao_prazo` (ex. veredito ainda não devolvido pelo Consolidado, cenário
         hoje impossível de chegar aqui já que `enviado_em` continuaria preenchido — teste de

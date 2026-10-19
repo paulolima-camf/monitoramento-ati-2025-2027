@@ -151,7 +151,7 @@
       {% endif %}
       {% endif %}
       {% if entrega_info.nota_redundancia %}<div class="field-hint">{{ entrega_info.nota_redundancia }}</div>{% endif %}
-      {% if entrega_info.origem %}<div class="field-hint contexto-origem">{{ entrega_info.origem }}</div>{% endif %}
+      {% if entrega_info.origem %}<div class="field-hint aviso-correlacao contexto-origem">{{ entrega_info.origem }}</div>{% endif %}
       {% if entrega_info.resposta_acomp %}<div class="aviso-correlacao">{{ entrega_info.resposta_acomp }}</div>{% endif %}
       {% if entrega_info.periodicidade == 'ultimo_mes_trimestre' %}<div class="field-hint">Só pode ser registrada no último mês do trimestre.</div>{% endif %}
     </div>
@@ -288,6 +288,12 @@
 <div class="panel" data-bloco="documentacao" id="bloco-entrega-evidencias">
   <div class="panel-head"><div><h3>3. Entrega e evidências</h3><div class="nome-sql">produto principal · critérios de qualidade · quantidade</div></div></div>
   <div class="panel-body pad">
+
+    {% if registro.complementacao_prazo and not registro.enviado_em %}
+    <div class="field-hint aviso-correlacao" style="margin-bottom:14px;">A CAMF devolveu esta meta pedindo complementação — reanexe/corrija o que
+      faltar aqui embaixo e reenvie até <strong>{{ registro.complementacao_prazo|date:"d/m/Y" }}</strong>.
+      {% if registro.comentario %}Comentário: "{{ registro.comentario }}"{% endif %}</div>
+    {% endif %}
 
     <div class="field field-wide" data-bloco="data_entrega">
       {% if registro.dt_prevista %}<div class="valor-fixo">Data prevista (cronograma): <strong>{{ registro.dt_prevista|date:"d/m/Y" }}</strong></div>{% endif %}
