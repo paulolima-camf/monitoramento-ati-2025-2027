@@ -31,17 +31,17 @@
   <summary class="panel-head" style="cursor:pointer;"><div><h3>Ver nota do trimestre (autodeclarada) ▾</h3></div></summary>
   <div class="panel-body pad">
     <p class="field-hint">{{ trimestre_label }} — nota <strong>autodeclarada por você</strong>, sujeita à revisão da CAMF. Fecha de verdade só quando o
-      Relatório Trimestral for enviado e aceito. Inclui "Não Entregue" (nota 0) pras metas datadas sem registro Concluído depois do prazo contratual acima.</p>
+      Relatório Trimestral for enviado e aceito.</p>
     {% for b in blocos_trimestre_view %}
-    {% if b.linhas %}
+    {% if b.linhas or b.linhas_nao_entregues %}
     <h4 style="margin:16px 0 6px;">{{ b.rotulo }}</h4>
+    {% if b.linhas %}
     <div class="table-wrap">
       <table class="data">
-        <thead><tr><th>Meta</th><th>Mês</th><th>Execução/Status da revisão</th><th>Nota do item</th><th>Peso</th></tr></thead>
+        <thead><tr><th>Meta</th><th>Mês</th><th>Execução/Status da revisão</th><th>Nota (com pesquisa)</th><th>Nota (sem pesquisa)</th><th>Peso</th><th>Complementação</th></tr></thead>
         <tbody>
           {% for l in b.linhas %}
-          <tr {% if l.tipo == 'nao_entregue' %}class="linha-alerta"{% endif %}>
-            {% if l.tipo == 'registro' %}
+          <tr>
             <td>{{ l.reg.meta_padrao_monitoramento.codigo }} — {{ l.reg.meta_padrao_monitoramento.descricao|truncatechars:40 }}</td>
             <td>{{ l.reg.periodo_avaliatorio }}</td>
             <td>
@@ -52,15 +52,22 @@
               {% elif l.reg.status == 'rejeitado' %}<span class="pill pill-bad">Rejeitado</span>
               {% else %}<span class="pill pill-muted">Pendente</span>{% endif %}
             </td>
-            <td>{% if l.nota_oculta_tambem %}<span class="field-hint" title="Em revisão pela CAMF, ainda não devolvida.">em revisão</span>{% elif l.atrasada_demais %}<span class="pill pill-bad" title="Entregue após o prazo contratual">0 — após o prazo</span>{% else %}{{ l.nota_contribuicao|default:"—" }}{% endif %}</td>
-            <td>{{ l.peso }}</td>
+            {% if l.nota_oculta_tambem %}
+            <td colspan="2"><span class="field-hint" title="Em revisão pela CAMF, ainda não devolvida.">em revisão</span></td>
+            {% elif l.atrasada_demais %}
+            <td colspan="2"><span class="pill pill-bad" title="Entregue após o prazo contratual">0 — após o prazo</span></td>
             {% else %}
-            <td>{{ l.meta.codigo }} — {{ l.meta.descricao|truncatechars:40 }}</td>
-            <td>{{ l.periodo }}</td>
-            <td><span class="pill pill-bad">Não entregue</span></td>
-            <td>0</td>
-            <td>{{ l.peso }}</td>
+            <td>{{ l.nota_contribuicao|default:"—" }}</td>
+            <td>{{ l.nota_contribuicao_sem_pesquisa|default:"—" }}</td>
             {% endif %}
+            <td>{{ l.peso }}</td>
+            <td>
+              {% if l.complementacao_prazo %}
+              <span class="pill {% if l.complementacao_dias_restantes < 0 %}pill-bad{% else %}pill-warn{% endif %}" title="A CAMF devolveu esta meta pra complementação">
+                Processo em aberto — complementar até {{ l.complementacao_prazo|date:"d/m" }}
+              </span>
+              {% else %}—{% endif %}
+            </td>
           </tr>
           {% endfor %}
         </tbody>
@@ -68,9 +75,27 @@
     </div>
     <p style="margin:6px 0 0;font-size:13px;">Nota do trimestre até agora (sem Pesquisa de Satisfação): <strong>{{ b.resultado_sem_pesquisa|floatformat:2|default:"—" }}</strong>
       <span class="field-hint" style="display:inline;">— com pesquisa (antes da contribuição da Pesquisa de Satisfação, ainda manual): {{ b.resultado|floatformat:2|default:"—" }}</span></p>
+    <p class="field-hint">"Com pesquisa" tem teto 8,5 (sobram 1,5 pontos pra Pesquisa de Satisfação, ainda manual); "sem pesquisa" tem teto 10.</p>
+    {% endif %}
+    {% if b.linhas_nao_entregues %}
+    <div class="table-wrap" style="margin-top:10px;">
+      <table class="data">
+        <thead><tr><th colspan="3">Metas Não Entregues neste trimestre (nota 0, prazo contratual já vencido)</th></tr></thead>
+        <tbody>
+          {% for l in b.linhas_nao_entregues %}
+          <tr class="linha-alerta">
+            <td>{{ l.meta.codigo }} — {{ l.meta.descricao|truncatechars:50 }}</td>
+            <td>{{ l.periodo }}</td>
+            <td>{{ l.peso }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
     {% endif %}
     {% endfor %}
-    {% if not blocos_trimestre_view.0.linhas and not blocos_trimestre_view.1.linhas %}
+    {% if not blocos_trimestre_view.0.linhas and not blocos_trimestre_view.1.linhas and not blocos_trimestre_view.0.linhas_nao_entregues and not blocos_trimestre_view.1.linhas_nao_entregues %}
     <p class="field-hint">Nenhuma meta Concluída (ou Não Entregue) neste trimestre ainda.</p>
     {% endif %}
   </div>

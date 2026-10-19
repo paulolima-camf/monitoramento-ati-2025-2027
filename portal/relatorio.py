@@ -146,6 +146,14 @@ def _nota_trimestre_ati(regioes_mostrar, trimestre_label, grupo, meses_trimestre
                 linha['nota_contribuicao'] = reg.nota_item_pre_rejeicao
                 linha['nota_contribuicao_sem_pesquisa'] = reg.nota_item_sem_pesquisa_pre_rejeicao
             linha['nota_oculta_tambem'] = oculto and reg.status == 'rejeitado' and reg.nota_item_pre_rejeicao is None
+            # Janela de complementação aberta (Fase 5, item E, confirmado 17/10/2026 — "precisa
+            # aparecer marcada... pra ATI enxergar de relance, sem precisar abrir a meta, que
+            # aquele item do trimestre ainda está pendente de resposta dela"). Só existe depois de
+            # devolvida (`complementacao_prazo` só é gravado na devolução), então não conflita com
+            # o mascaramento de status acima — nesse ponto `oculta_status` já é False.
+            linha['complementacao_prazo'] = reg.complementacao_prazo
+            if reg.complementacao_prazo:
+                linha['complementacao_dias_restantes'] = (reg.complementacao_prazo - timezone.now().date()).days
 
     def _media_ponderada(linhas, campo):
         validas = [l for l in linhas if l[campo] is not None]
@@ -154,10 +162,17 @@ def _nota_trimestre_ati(regioes_mostrar, trimestre_label, grupo, meses_trimestre
         return soma_ponderada / soma_peso if soma_peso else None
 
     resultados, resultados_sem = {}, {}
+    # Carry-over/"Não Entregue" numa lista PRÓPRIA, destacada à parte — nunca na tabela principal
+    # (refinamento por comentário no mockup, 17/10/2026: "isso já estava decidido no plano... mas
+    # eu tinha esquecido de aplicar nesse mockup"). O resultado/média continua somando as duas
+    # (o 0 do "Não Entregue" já pesa na conta), só a EXIBIÇÃO que separa.
+    nao_entregues = {}
     for chave, linhas in combinados.items():
         resultados[chave] = _media_ponderada(linhas, 'nota_contribuicao')
         resultados_sem[chave] = _media_ponderada(linhas, 'nota_contribuicao_sem_pesquisa')
-    return combinados, resultados, resultados_sem
+        nao_entregues[chave] = [l for l in linhas if l['tipo'] == 'nao_entregue']
+        combinados[chave] = [l for l in linhas if l['tipo'] == 'registro']
+    return combinados, resultados, resultados_sem, nao_entregues
 
 
 @login_required(login_url='portal:login')
@@ -385,12 +400,14 @@ def relatorio_lista_view(request):
     # Fase 6, item H (19/10/2026): "Ver nota do trimestre" — síntese autodeclarada do trimestre
     # corrente, mesma lógica que a CAMF vê no Consolidado (inclui "Não Entregue" quando o prazo
     # contratual já passou sem conclusão).
-    blocos_tri, resultados_tri, resultados_tri_sem = _nota_trimestre_ati(
+    blocos_tri, resultados_tri, resultados_tri_sem, nao_entregues_tri = _nota_trimestre_ati(
         regioes_mostrar, trimestre_label, grupo, meses_trimestre)
     blocos_trimestre_view = [
         {'rotulo': 'Anexo I.1', 'linhas': blocos_tri.get('anexo_i1', []),
+         'linhas_nao_entregues': nao_entregues_tri.get('anexo_i1', []),
          'resultado': resultados_tri.get('anexo_i1'), 'resultado_sem_pesquisa': resultados_tri_sem.get('anexo_i1')},
         {'rotulo': 'Participação Informada', 'linhas': blocos_tri.get('participacao_informada', []),
+         'linhas_nao_entregues': nao_entregues_tri.get('participacao_informada', []),
          'resultado': resultados_tri.get('participacao_informada'),
          'resultado_sem_pesquisa': resultados_tri_sem.get('participacao_informada')},
     ]

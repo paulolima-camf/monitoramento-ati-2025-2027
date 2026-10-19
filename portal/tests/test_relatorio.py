@@ -703,6 +703,22 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertEqual(len(blocos['Anexo I.1']['linhas']), 1)
         self.assertEqual(blocos['Anexo I.1']['resultado_sem_pesquisa'], Decimal('9.00'))
 
+    def test_ver_nota_do_trimestre_mostra_janela_de_complementacao(self):
+        """Fase 5, item E (confirmado 17/10/2026): meta devolvida com complementacao_prazo
+        precisa aparecer marcada aqui, pra ATI ver de relance sem abrir a meta."""
+        from datetime import date
+        self._com_entrega_datada()
+        reg = registro_entrega.objects.create(
+            id_externo='tri5', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            dt_entrega='2026-09-10', nota_item=Decimal('6.00'), nota_item_sem_pesquisa=Decimal('6.00'),
+            status='incompleto', complementacao_prazo='2026-11-05')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        linha = r.context['blocos_trimestre_view'][0]['linhas'][0]
+        self.assertEqual(linha['complementacao_prazo'], date(2026, 11, 5))
+        self.assertFalse(linha['oculta_status'])  # já devolvida -> status real aparece
+        self.assertContains(r, 'Processo em aberto — complementar até 05/11')
+
     def test_ver_nota_do_trimestre_mascara_status_de_rascunho_nao_devolvido(self):
         """Achado 19/10/2026: "Incompleto" salvo como rascunho pela CAMF (sem devolver ainda,
         enviado_em continua preenchido) não pode aparecer pra ATI — ela tem que ver "Pendente",
@@ -745,11 +761,13 @@ class IndicadorPanorama(MonitoramentoBase):
         from portal.relatorio import _nota_trimestre_ati
         meta_prazo.objects.create(
             meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-02-15')
-        blocos, resultados, _ = _nota_trimestre_ati(
+        blocos, resultados, _, nao_entregues = _nota_trimestre_ati(
             [self.r3], '1º Trimestre de 2026', 'padrao', ['2026-01', '2026-02', '2026-03'])
-        self.assertEqual(len(blocos['anexo_i1']), 1)
-        self.assertEqual(blocos['anexo_i1'][0]['tipo'], 'nao_entregue')
-        self.assertEqual(resultados['anexo_i1'], 0)
+        # "Não Entregue" fica numa lista PRÓPRIA (refinamento 17/10/2026), nunca na tabela principal.
+        self.assertEqual(blocos['anexo_i1'], [])
+        self.assertEqual(len(nao_entregues['anexo_i1']), 1)
+        self.assertEqual(nao_entregues['anexo_i1'][0]['tipo'], 'nao_entregue')
+        self.assertEqual(resultados['anexo_i1'], 0)  # a média continua somando o 0
 
     def test_rascunho_incompleto_vs_completo(self):
         self._com_entrega_datada()
