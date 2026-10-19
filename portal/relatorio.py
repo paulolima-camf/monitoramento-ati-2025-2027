@@ -120,13 +120,16 @@ def _nota_trimestre_ati(regioes_mostrar, trimestre_label, grupo, meses_trimestre
     linha sintética "Não Entregue" e a trava definitiva de entrega tardia, item E), só agregando
     por TODAS as regiões da instituição (ex. Guaicuy R4+R5) em vez de uma região escolhida
     livremente pela CAMF. Sem ações de devolver/desconsiderar — essa visão é só leitura."""
-    from portal.revisao import _notas_do_trimestre, _oculta_status_da_ati
+    from portal.revisao import _notas_do_trimestre, _oculta_status_da_ati, _entregas_atrasadas_fora_do_trimestre
     combinados = {'anexo_i1': [], 'participacao_informada': []}
+    atrasadas_combinadas = {'anexo_i1': [], 'participacao_informada': []}
     for reg_obj in regioes_mostrar:
         blocos, _resultados, _resultados_sem = _notas_do_trimestre(
             reg_obj, trimestre_label, grupo, meses_trimestre)
+        atrasadas = _entregas_atrasadas_fora_do_trimestre(reg_obj, grupo, meses_trimestre)
         for chave in combinados:
             combinados[chave].extend(blocos.get(chave, []))
+            atrasadas_combinadas[chave].extend(atrasadas.get(chave, []))
 
     # Achado 19/10/2026: "Incompleto"/"Rejeitado" ainda são só um rascunho de veredito enquanto a
     # CAMF não devolver de fato (mesma régua do panorama principal, `estado_de`/
@@ -172,7 +175,7 @@ def _nota_trimestre_ati(regioes_mostrar, trimestre_label, grupo, meses_trimestre
         resultados_sem[chave] = _media_ponderada(linhas, 'nota_contribuicao_sem_pesquisa')
         nao_entregues[chave] = [l for l in linhas if l['tipo'] == 'nao_entregue']
         combinados[chave] = [l for l in linhas if l['tipo'] == 'registro']
-    return combinados, resultados, resultados_sem, nao_entregues
+    return combinados, resultados, resultados_sem, nao_entregues, atrasadas_combinadas
 
 
 @login_required(login_url='portal:login')
@@ -400,16 +403,18 @@ def relatorio_lista_view(request):
     # Fase 6, item H (19/10/2026): "Ver nota do trimestre" — síntese autodeclarada do trimestre
     # corrente, mesma lógica que a CAMF vê no Consolidado (inclui "Não Entregue" quando o prazo
     # contratual já passou sem conclusão).
-    blocos_tri, resultados_tri, resultados_tri_sem, nao_entregues_tri = _nota_trimestre_ati(
+    blocos_tri, resultados_tri, resultados_tri_sem, nao_entregues_tri, atrasadas_tri = _nota_trimestre_ati(
         regioes_mostrar, trimestre_label, grupo, meses_trimestre)
     blocos_trimestre_view = [
         {'rotulo': 'Anexo I.1', 'linhas': blocos_tri.get('anexo_i1', []),
          'linhas_nao_entregues': nao_entregues_tri.get('anexo_i1', []),
-         'resultado': resultados_tri.get('anexo_i1'), 'resultado_sem_pesquisa': resultados_tri_sem.get('anexo_i1')},
+         'resultado': resultados_tri.get('anexo_i1'), 'resultado_sem_pesquisa': resultados_tri_sem.get('anexo_i1'),
+         'atrasadas': atrasadas_tri.get('anexo_i1', [])},
         {'rotulo': 'Participação Informada', 'linhas': blocos_tri.get('participacao_informada', []),
          'linhas_nao_entregues': nao_entregues_tri.get('participacao_informada', []),
          'resultado': resultados_tri.get('participacao_informada'),
-         'resultado_sem_pesquisa': resultados_tri_sem.get('participacao_informada')},
+         'resultado_sem_pesquisa': resultados_tri_sem.get('participacao_informada'),
+         'atrasadas': atrasadas_tri.get('participacao_informada', [])},
     ]
 
     return render(request, 'portal/relatorio_lista.html', _contexto(request, insts, {

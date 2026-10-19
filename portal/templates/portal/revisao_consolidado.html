@@ -33,7 +33,7 @@
 <div class="prazo-trimestre">
   <div><span class="prazo-trimestre-campo">Trimestre revisado</span> fecha em {{ trimestre_fim|date:"d/m/Y" }}</div>
   <div><span class="prazo-trimestre-campo">Prazo contratual da ATI</span> <strong>{{ prazo_limite_ati|date:"d/m/Y" }}</strong></div>
-  <div class="field-hint" style="margin:0;">Depois deste prazo, meta esperada sem registro Concluído entra como "Não entregue" (nota 0) abaixo.</div>
+  <div class="field-hint" style="margin:0;">Mês vencido sem registro Concluído já aparece abaixo como "Em branco"/"Pendente" (provisório, nota 0 ou sem nota) — só vira "Não entregue" definitivo depois deste prazo.</div>
 </div>
 {% endif %}
 
@@ -62,10 +62,15 @@
           {% else %}
           <td>{{ l.meta.codigo }} — {{ l.meta.descricao|truncatechars:40 }}</td>
           <td>{{ l.periodo }}</td>
-          <td colspan="1"><span class="pill pill-bad">Não entregue</span></td>
+          <td colspan="1">
+            {% if l.situacao == 'nao_entregue' %}<span class="pill pill-bad" title="Prazo contratual já vencido — trava a nota em 0 pra sempre neste trimestre.">Não entregue</span>
+            {% elif l.situacao == 'pendente' %}<a href="{% url 'portal:revisao_individual' l.registro.pk %}"><span class="pill pill-warn" title="Já existe rascunho da ATI, ainda não concluído.">Pendente</span></a>
+            {% else %}<span class="pill pill-muted" title="Mês já vencido, nenhum registro da ATI ainda — provisório, dá tempo até o prazo contratual acima.">Em branco/Sem Registro</span>{% endif %}
+          </td>
           <td>0</td>
           <td>{{ l.peso }}</td>
           <td>
+            {% if l.situacao == 'nao_entregue' %}
             <details>
               <summary class="field-hint" style="cursor:pointer;">Desconsiderar</summary>
               <form method="post" action="{% url 'portal:revisao_desconsiderar' %}" class="inline-form" style="margin-top:6px;">
@@ -78,6 +83,7 @@
                 <button type="submit" class="btn btn-ghost btn-sm">Tirar do cálculo deste trimestre</button>
               </form>
             </details>
+            {% endif %}
           </td>
           {% endif %}
         </tr>
@@ -85,6 +91,24 @@
       </tbody>
     </table>
   </div>
+  {% if b.atrasadas %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th colspan="2">Entregas atrasadas de outro trimestre (não contam pra nota deste período)</th></tr></thead>
+      <tbody>
+        {% for l in b.atrasadas %}
+        <tr>
+          <td><a href="{% url 'portal:revisao_detalhe' l.reg.pk %}">{{ l.reg.meta_padrao_monitoramento.codigo }}</a> — {{ l.reg.meta_padrao_monitoramento.descricao|truncatechars:40 }}</td>
+          <td class="field-hint">
+            {% if l.motivo == 'entregue_tarde' %}Prevista pra {{ l.reg.periodo_avaliatorio }}, entregue tardiamente em {{ l.mes_entrega_real }} — não conta pra nota deste trimestre.
+            {% else %}Originalmente prevista pra {{ l.reg.periodo_avaliatorio }} (outro trimestre) — entregue aqui, mas não conta pra nota deste trimestre.{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
   <div class="panel-body pad">
     <div style="font-weight:600;">Nota Final sem Pesquisa de Satisfação: {{ b.resultado_sem_pesquisa|floatformat:2|default:"—" }}</div>
     <div style="font-weight:600;margin-top:4px;">Resultado (com pesquisa, antes da contribuição da Pesquisa de Satisfação — ainda não implementada): {{ b.resultado|floatformat:2|default:"—" }}</div>

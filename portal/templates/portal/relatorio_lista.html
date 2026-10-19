@@ -33,7 +33,7 @@
     <p class="field-hint">{{ trimestre_label }} — nota <strong>autodeclarada por você</strong>, sujeita à revisão da CAMF. Fecha de verdade só quando o
       Relatório Trimestral for enviado e aceito.</p>
     {% for b in blocos_trimestre_view %}
-    {% if b.linhas or b.linhas_nao_entregues %}
+    {% if b.linhas or b.linhas_nao_entregues or b.atrasadas %}
     <h4 style="margin:16px 0 6px;">{{ b.rotulo }}</h4>
     {% if b.linhas %}
     <div class="table-wrap">
@@ -41,7 +41,7 @@
         <thead><tr><th>Meta</th><th>Mês</th><th>Execução/Status da revisão</th><th>Nota (com pesquisa)</th><th>Nota (sem pesquisa)</th><th>Peso</th><th>Complementação</th></tr></thead>
         <tbody>
           {% for l in b.linhas %}
-          <tr>
+          <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_editar' l.reg.pk %}" aria-label="Abrir meta {{ l.reg.meta_padrao_monitoramento.codigo }}">
             <td>{{ l.reg.meta_padrao_monitoramento.codigo }} — {{ l.reg.meta_padrao_monitoramento.descricao|truncatechars:40 }}</td>
             <td>{{ l.reg.periodo_avaliatorio }}</td>
             <td>
@@ -80,13 +80,44 @@
     {% if b.linhas_nao_entregues %}
     <div class="table-wrap" style="margin-top:10px;">
       <table class="data">
-        <thead><tr><th colspan="3">Metas Não Entregues neste trimestre (nota 0, prazo contratual já vencido)</th></tr></thead>
+        <thead><tr><th>Meta</th><th>Mês</th><th>Execução/Status da revisão</th><th>Peso</th></tr></thead>
         <tbody>
           {% for l in b.linhas_nao_entregues %}
-          <tr class="linha-alerta">
+          {% if l.situacao == 'nao_entregue' %}
+          <tr class="linha-alerta linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ l.periodo }}&meta={{ l.meta.id }}" aria-label="Registrar meta {{ l.meta.codigo }}">
+          {% elif l.situacao == 'pendente' %}
+          <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_editar' l.registro.pk %}" aria-label="Abrir meta {{ l.meta.codigo }}">
+          {% else %}
+          <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ l.periodo }}&meta={{ l.meta.id }}" aria-label="Registrar meta {{ l.meta.codigo }}">
+          {% endif %}
             <td>{{ l.meta.codigo }} — {{ l.meta.descricao|truncatechars:50 }}</td>
             <td>{{ l.periodo }}</td>
+            <td>
+              {% if l.situacao == 'nao_entregue' %}<span class="pill pill-bad" title="Prazo contratual do trimestre já vencido — trava a nota em 0 pra sempre neste trimestre.">Não entregue</span>
+              {% elif l.situacao == 'pendente' %}<span class="pill pill-warn" title="Já existe rascunho salvo, mas a meta ainda não foi marcada Concluída.">Pendente</span>
+              {% else %}<span class="pill pill-muted" title="Mês já vencido e nenhum registro foi criado ainda — provisório, ainda dá tempo de preencher antes do prazo contratual do trimestre.">Em branco/Sem Registro</span>{% endif %}
+            </td>
             <td>{{ l.peso }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="field-hint">"Em branco/Sem Registro" e "Pendente" ainda são provisórios (contam 0 ou ficam fora da média por ora, mas dá tempo de corrigir antes do prazo contratual acima) —
+      só "Não entregue" é definitivo. Clique numa linha pra abrir/começar a ficha daquela meta.</p>
+    {% endif %}
+    {% if b.atrasadas %}
+    <div class="table-wrap" style="margin-top:10px;">
+      <table class="data">
+        <thead><tr><th colspan="2">Entregas atrasadas de outro trimestre (não contam pra nota deste período)</th></tr></thead>
+        <tbody>
+          {% for l in b.atrasadas %}
+          <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_editar' l.reg.pk %}" aria-label="Abrir meta {{ l.reg.meta_padrao_monitoramento.codigo }}">
+            <td>{{ l.reg.meta_padrao_monitoramento.codigo }} — {{ l.reg.meta_padrao_monitoramento.descricao|truncatechars:40 }}</td>
+            <td class="field-hint">
+              {% if l.motivo == 'entregue_tarde' %}Prevista pra {{ l.reg.periodo_avaliatorio }}, entregue tardiamente em {{ l.mes_entrega_real }} — não conta pra nota deste trimestre.
+              {% else %}Originalmente prevista pra {{ l.reg.periodo_avaliatorio }} (outro trimestre) — entregue aqui, mas não conta pra nota deste trimestre.{% endif %}
+            </td>
           </tr>
           {% endfor %}
         </tbody>
@@ -96,7 +127,7 @@
     {% endif %}
     {% endfor %}
     {% if not blocos_trimestre_view.0.linhas and not blocos_trimestre_view.1.linhas and not blocos_trimestre_view.0.linhas_nao_entregues and not blocos_trimestre_view.1.linhas_nao_entregues %}
-    <p class="field-hint">Nenhuma meta Concluída (ou Não Entregue) neste trimestre ainda.</p>
+    <p class="field-hint">Nenhuma meta prevista neste trimestre ainda tem algo a mostrar.</p>
     {% endif %}
   </div>
 </details>

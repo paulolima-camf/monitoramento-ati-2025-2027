@@ -650,16 +650,30 @@ def _periodos_do_label(label, grupo):
 
 
 def _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos):
-    """Fase 6, itens C/E (16-17/10/2026): entregas DATADAS devidas em algum mês deste período
-    revisado, sem registro Concluído pra aquele mês específico — só vale a partir do momento em
-    que o prazo contratual (`cat.prazo_limite_ati`) do período já passou (um trimestre cujo prazo
-    ainda não venceu não gera "Não Entregue", mesmo sem entrega ainda — a meta continua só
-    "pendente" no panorama/carry-over normal). Desconsideradas (item F) saem daqui — não entram
-    nem no cálculo nem na lista."""
+    """Fase 6, itens C/E (16-17/10/2026, refinado 19/10/2026): entregas DATADAS devidas em algum
+    mês deste período, sem registro Concluído pra aquele mês específico. Três estados, conforme
+    achado do João (19/10/2026 — ele notou que o quadro "Ver nota do trimestre" só mostrava algo
+    quando já existia um rascunho salvo, e queria ver TODAS as metas previstas, mesmo em branco):
+
+    - **'sem_registro'**: a entrega da meta já venceu (hoje > `meta_prazo.data_prevista`, prazo
+      ESPECÍFICO daquela entrega, não o do trimestre inteiro) e não existe NENHUM `registro_entrega`
+      — rótulo "Em branco/Sem Registro", nota 0 — mas ainda PROVISÓRIO (a ATI pode preencher e
+      enviar antes do prazo contratual do trimestre; a nota recalcula na próxima vez que a página
+      carregar).
+    - **'pendente'**: mesma régua de vencimento, mas já existe algum `registro_entrega` (rascunho,
+      Em andamento etc., só não Concluído ainda) — rótulo "Pendente", sem nota (não entra na
+      média enquanto não for decidido).
+    - **'nao_entregue'**: só depois que o prazo CONTRATUAL do trimestre inteiro
+      (`cat.prazo_limite_ati`) também já passou — aí vira oficial, PERMANENTE (trava a nota em 0
+      pra sempre neste trimestre, mesmo com entrega tardia depois — item E) e pode ser
+      desconsiderada pela CAMF (item F, só se aplica a este estado).
+
+    Desconsideradas (item F) só saem da lista quando já estão em 'nao_entregue' — não faz sentido
+    desconsiderar algo que ainda é só um aviso provisório."""
     fim_periodo = cat.intervalo_do_periodo(periodo_sel, grupo)[1]
-    limite = cat.prazo_limite_ati(fim_periodo, grupo)
-    if timezone.now().date() <= limite:
-        return []
+    limite_trimestre = cat.prazo_limite_ati(fim_periodo, grupo)
+    hoje = timezone.now().date()
+    trimestre_fechado = hoje > limite_trimestre
     desconsideradas = set(meta_nao_entregue_desconsiderada.objects
                           .filter(regiao=regiao_obj, periodo_avaliatorio__in=periodos)
                           .values_list('meta_padrao_monitoramento_id', 'periodo_avaliatorio'))
@@ -671,14 +685,21 @@ def _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos):
                            data_prevista__year=ano, data_prevista__month=mes)
                    .select_related('meta_padrao_monitoramento'))
         for mp in entregas:
+            if hoje < mp.data_prevista:
+                continue  # a entrega específica ainda nem venceu
             meta = mp.meta_padrao_monitoramento
-            if (meta.id, p_valor) in desconsideradas:
-                continue
-            tem_concluida = registro_entrega.objects.filter(
-                meta_padrao_monitoramento=meta, regiao=regiao_obj,
-                periodo_avaliatorio=p_valor, situacao_execucao='concluida').exists()
-            if not tem_concluida:
-                resultado.append({'meta': meta, 'periodo': p_valor})
+            registros_do_periodo = list(registro_entrega.objects.filter(
+                meta_padrao_monitoramento=meta, regiao=regiao_obj, periodo_avaliatorio=p_valor))
+            if any(r.situacao_execucao == 'concluida' for r in registros_do_periodo):
+                continue  # já tem registro Concluído — vira linha 'registro' normal, não aqui
+            if trimestre_fechado:
+                if (meta.id, p_valor) in desconsideradas:
+                    continue
+                situacao = 'nao_entregue'
+            else:
+                situacao = 'pendente' if registros_do_periodo else 'sem_registro'
+            resultado.append({'meta': meta, 'periodo': p_valor, 'situacao': situacao,
+                              'registro': registros_do_periodo[0] if registros_do_periodo else None})
     return resultado
 
 
@@ -704,9 +725,12 @@ def _notas_do_trimestre(regiao_obj, periodo_sel, grupo, periodos):
                  'nota_contribuicao_sem_pesquisa': Decimal('0') if atrasada_demais else reg.nota_item_sem_pesquisa}
         blocos['participacao_informada' if _eh_pi(reg.meta_padrao_monitoramento) else 'anexo_i1'].append(linha)
     for ne in nao_entregues:
-        linha = {'tipo': 'nao_entregue', 'meta': ne['meta'], 'periodo': ne['periodo'],
-                 'peso': ne['meta'].peso, 'nota_contribuicao': Decimal('0'),
-                 'nota_contribuicao_sem_pesquisa': Decimal('0')}
+        # 'pendente' não tem nota ainda (não entra na média); 'sem_registro'/'nao_entregue' contam 0.
+        nota = None if ne['situacao'] == 'pendente' else Decimal('0')
+        linha = {'tipo': 'nao_entregue', 'situacao': ne['situacao'], 'meta': ne['meta'],
+                 'periodo': ne['periodo'], 'regiao': regiao_obj, 'registro': ne['registro'],
+                 'peso': ne['meta'].peso,
+                 'nota_contribuicao': nota, 'nota_contribuicao_sem_pesquisa': nota}
         blocos['participacao_informada' if _eh_pi(ne['meta']) else 'anexo_i1'].append(linha)
 
     def _media_ponderada(linhas, campo):
@@ -720,6 +744,43 @@ def _notas_do_trimestre(regiao_obj, periodo_sel, grupo, periodos):
         resultados[chave] = _media_ponderada(linhas, 'nota_contribuicao')
         resultados_sem_pesquisa[chave] = _media_ponderada(linhas, 'nota_contribuicao_sem_pesquisa')
     return blocos, resultados, resultados_sem_pesquisa
+
+
+def _entregas_atrasadas_fora_do_trimestre(regiao_obj, grupo, periodos):
+    """Fase 6, item E ("Pedido novo do João", 16/10, precisado 17/10/2026) — uma entrega
+    Concluída cujo `periodo_avaliatorio` (mês ORIGINAL da obrigação) e cujo `dt_entrega` (mês real
+    da entrega) caem em TRIMESTRES DIFERENTES: nunca conta pra nota de nenhum dos dois (o filtro já
+    é por `periodo_avaliatorio__in=periodos`, então isso já "não conta" de graça — ver
+    `_notas_do_trimestre`) — mas precisa aparecer, só pra contexto/transparência, numa lista
+    PRÓPRIA, nos DOIS trimestres: no original (mostrando que foi resolvida tardiamente, mesmo sem
+    mudar o 0 que já está em "Não Entregue" lá) e no trimestre em que a entrega de fato aconteceu
+    (mostrando que chegou aqui mas não conta pra nota DESTE trimestre)."""
+    ano_ini, mes_ini = cat.parse_mes(periodos[0])
+    ano_fim, mes_fim = cat.parse_mes(periodos[-1])
+    inicio = date(ano_ini, mes_ini, 1)
+    if mes_fim == 12:
+        fim = date(ano_fim + 1, 1, 1) - timedelta(days=1)
+    else:
+        fim = date(ano_fim, mes_fim + 1, 1) - timedelta(days=1)
+
+    candidatos = (registro_entrega.objects
+                 .filter(Q(periodo_avaliatorio__in=periodos) | Q(dt_entrega__range=(inicio, fim)),
+                         regiao=regiao_obj, situacao_execucao='concluida', dt_entrega__isnull=False)
+                 .exclude(periodo_avaliatorio__isnull=True)
+                 .select_related('meta_padrao_monitoramento'))
+    blocos = {'anexo_i1': [], 'participacao_informada': []}
+    for reg in candidatos:
+        mes_entrega_valor = cat.mes_valor(reg.dt_entrega.year, reg.dt_entrega.month)
+        original_no_trimestre = reg.periodo_avaliatorio in periodos
+        entrega_no_trimestre = mes_entrega_valor in periodos
+        if original_no_trimestre and not entrega_no_trimestre:
+            linha = {'reg': reg, 'motivo': 'entregue_tarde', 'mes_entrega_real': mes_entrega_valor}
+        elif entrega_no_trimestre and not original_no_trimestre:
+            linha = {'reg': reg, 'motivo': 'de_trimestre_anterior'}
+        else:
+            continue  # os dois dentro (caso normal) ou os dois fora (não é deste trimestre)
+        blocos['participacao_informada' if _eh_pi(reg.meta_padrao_monitoramento) else 'anexo_i1'].append(linha)
+    return blocos
 
 
 @login_required(login_url='portal:login')
@@ -763,14 +824,18 @@ def revisao_consolidado_view(request):
     periodos = _periodos_do_label(periodo_sel, grupo) if periodo_sel else []
     if reg_obj and periodo_sel:
         blocos, resultados, resultados_sem_pesquisa = _notas_do_trimestre(reg_obj, periodo_sel, grupo, periodos)
+        atrasadas = _entregas_atrasadas_fora_do_trimestre(reg_obj, grupo, periodos)
     else:
         blocos, resultados, resultados_sem_pesquisa = {}, {}, {}
+        atrasadas = {}
     blocos_view = [
         {'rotulo': 'Anexo I.1', 'linhas': blocos.get('anexo_i1', []), 'resultado': resultados.get('anexo_i1'),
-         'resultado_sem_pesquisa': resultados_sem_pesquisa.get('anexo_i1')},
+         'resultado_sem_pesquisa': resultados_sem_pesquisa.get('anexo_i1'),
+         'atrasadas': atrasadas.get('anexo_i1', [])},
         {'rotulo': 'Participação Informada', 'linhas': blocos.get('participacao_informada', []),
          'resultado': resultados.get('participacao_informada'),
-         'resultado_sem_pesquisa': resultados_sem_pesquisa.get('participacao_informada')},
+         'resultado_sem_pesquisa': resultados_sem_pesquisa.get('participacao_informada'),
+         'atrasadas': atrasadas.get('participacao_informada', [])},
     ]
     trimestre_fim = cat.intervalo_do_periodo(periodo_sel, grupo)[1] if periodo_sel else None
     prazo_limite = cat.prazo_limite_ati(trimestre_fim, grupo) if trimestre_fim else None

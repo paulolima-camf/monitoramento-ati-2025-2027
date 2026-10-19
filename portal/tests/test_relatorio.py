@@ -719,6 +719,29 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertFalse(linha['oculta_status'])  # já devolvida -> status real aparece
         self.assertContains(r, 'Processo em aberto — complementar até 05/11')
 
+    def test_ver_nota_do_trimestre_linha_e_clicavel(self):
+        self._com_entrega_datada()
+        reg = registro_entrega.objects.create(
+            id_externo='tri6', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            dt_entrega='2026-09-10', nota_item=Decimal('9.00'), nota_item_sem_pesquisa=Decimal('9.00'))
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, f'data-href="{reverse("portal:relatorio_editar", args=[reg.pk])}"')
+
+    def test_ver_nota_do_trimestre_mostra_quadro_participacao_informada(self):
+        """Achado 19/10/2026: só existia quadro pro Anexo I.1 — uma meta PI sem registro, com
+        prazo vencido dentro do trimestre em curso, precisa aparecer no bloco PI também."""
+        meta_pi = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='PI-1', descricao='Formação dos conselheiros',
+            produto_principal='Lista de presença', peso=1)
+        meta_prazo.objects.create(meta_padrao_monitoramento=meta_pi, n_entrega=1, data_prevista='2026-09-05')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        blocos = {b['rotulo']: b for b in r.context['blocos_trimestre_view']}
+        self.assertEqual(len(blocos['Participação Informada']['linhas_nao_entregues']), 1)
+        self.assertEqual(blocos['Participação Informada']['linhas_nao_entregues'][0]['situacao'], 'sem_registro')
+        self.assertContains(r, 'Participação Informada')
+        self.assertContains(r, 'Em branco/Sem Registro')
+
     def test_ver_nota_do_trimestre_mascara_status_de_rascunho_nao_devolvido(self):
         """Achado 19/10/2026: "Incompleto" salvo como rascunho pela CAMF (sem devolver ainda,
         enviado_em continua preenchido) não pode aparecer pra ATI — ela tem que ver "Pendente",
@@ -761,7 +784,7 @@ class IndicadorPanorama(MonitoramentoBase):
         from portal.relatorio import _nota_trimestre_ati
         meta_prazo.objects.create(
             meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-02-15')
-        blocos, resultados, _, nao_entregues = _nota_trimestre_ati(
+        blocos, resultados, _, nao_entregues, _atrasadas = _nota_trimestre_ati(
             [self.r3], '1º Trimestre de 2026', 'padrao', ['2026-01', '2026-02', '2026-03'])
         # "Não Entregue" fica numa lista PRÓPRIA (refinamento 17/10/2026), nunca na tabela principal.
         self.assertEqual(blocos['anexo_i1'], [])

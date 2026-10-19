@@ -16,7 +16,8 @@ from camf import monitoramento_regras as regras
 from camf.models import (meta_nao_entregue_desconsiderada, meta_prazo, registro_entrega,
                          registro_entrega_criterio_revisao, registro_entrega_espaco,
                          registro_entrega_evidencia, registro_entrega_historico)
-from portal.revisao import _metas_nao_entregues, _notas_do_trimestre, _periodos_do_label
+from portal.revisao import (_entregas_atrasadas_fora_do_trimestre, _metas_nao_entregues,
+                            _notas_do_trimestre, _periodos_do_label)
 
 from .test_relatorio import MonitoramentoBase
 
@@ -667,6 +668,51 @@ class MetasNaoEntreguesFase6(MonitoramentoBase):
         self.assertFalse(linha['atrasada_demais'])
         self.assertEqual(linha['nota_contribuicao'], Decimal('9.00'))
         self.assertEqual(resultados['anexo_i1'], Decimal('9.00'))
+
+    def test_sem_registro_antes_do_prazo_fechar(self):
+        """Achado 19/10/2026: dentro do trimestre AINDA EM CURSO (Q3/2026, fecha 22/10), um mês já
+        vencido (julho) sem NENHUM registro já aparece como aviso provisório "sem_registro" (nota
+        0) — não espera o trimestre inteiro fechar pra aparecer."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-07-15')
+        nao_entregues = _metas_nao_entregues(self.r3, '3º Trimestre de 2026', 'padrao', self.PERIODOS_Q3)
+        self.assertEqual(len(nao_entregues), 1)
+        self.assertEqual(nao_entregues[0]['situacao'], 'sem_registro')
+        self.assertEqual(nao_entregues[0]['periodo'], '2026-07')
+        self.assertIsNone(nao_entregues[0]['registro'])
+
+    def test_pendente_quando_existe_rascunho_nao_concluido(self):
+        """Caso a ATI abra a ficha e salve algo (mesmo sem concluir), sai de "sem_registro" e vira
+        "pendente" — sem nota ainda (não entra na média enquanto não for decidido)."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-07-15')
+        reg = registro_entrega.objects.create(
+            id_externo='ne4', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-07', situacao_execucao='em_andamento')
+        nao_entregues = _metas_nao_entregues(self.r3, '3º Trimestre de 2026', 'padrao', self.PERIODOS_Q3)
+        self.assertEqual(nao_entregues[0]['situacao'], 'pendente')
+        self.assertEqual(nao_entregues[0]['registro'], reg)
+
+        blocos, resultados, _ = _notas_do_trimestre(self.r3, '3º Trimestre de 2026', 'padrao', self.PERIODOS_Q3)
+        self.assertIsNone(blocos['anexo_i1'][0]['nota_contribuicao'])
+        self.assertIsNone(resultados['anexo_i1'])
+
+    def test_entregas_atrasadas_aparecem_nos_dois_trimestres(self):
+        """Precisão 17/10/2026: a mesma entrega tardia aparece na lista destacada dos DOIS
+        trimestres — no original (resolvida tardiamente) e no de chegada (não conta aqui)."""
+        registro_entrega.objects.create(
+            id_externo='ne5', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-02', situacao_execucao='concluida',
+            dt_entrega='2026-08-05', nota_item=Decimal('9.00'))
+
+        atrasadas_q1 = _entregas_atrasadas_fora_do_trimestre(self.r3, 'padrao', self.PERIODOS_Q1)
+        self.assertEqual(len(atrasadas_q1['anexo_i1']), 1)
+        self.assertEqual(atrasadas_q1['anexo_i1'][0]['motivo'], 'entregue_tarde')
+        self.assertEqual(atrasadas_q1['anexo_i1'][0]['mes_entrega_real'], '2026-08')
+
+        atrasadas_q3 = _entregas_atrasadas_fora_do_trimestre(self.r3, 'padrao', self.PERIODOS_Q3)
+        self.assertEqual(len(atrasadas_q3['anexo_i1']), 1)
+        self.assertEqual(atrasadas_q3['anexo_i1'][0]['motivo'], 'de_trimestre_anterior')
 
     def test_view_consolidado_mostra_nao_entregue_e_desconsiderar_remove(self):
         c = self.entrar(self.user_camf)
