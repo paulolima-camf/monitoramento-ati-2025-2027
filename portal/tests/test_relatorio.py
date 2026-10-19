@@ -1432,3 +1432,59 @@ class ComentarioPorItemGating(MonitoramentoBase):
             comentario='Falta a lista de presença assinada.', usuario=self.user_camf)
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
         self.assertContains(r, 'Falta a lista de presença assinada')
+
+
+class EspacosParticipativosFiltroEQuadro(MonitoramentoBase):
+    """Fase 5, item B (Frente A, achado 16/10/2026, corrigido 19/10/2026) — a lista de espaços
+    selecionáveis só mostra os do mês de referência do relatório; o quadro "Espaços Participativos
+    (acumulado)" aparece no final da Seção 3 só quando Concluída, mesmo quadro que a CAMF vê."""
+
+    def _novo_espaco(self, dt_inicio, **extra):
+        defaults = dict(
+            atividade=self.atv, categoria_espaco_participativo=self.categoria, modalidade='presencial',
+            regiao=self.r3, dt_inicio=dt_inicio, dt_fim=dt_inicio, num_participantes=20, num_profissionais_ati=1,
+            pauta='Reunião')
+        defaults.update(extra)
+        return espaco_participativo.objects.create(**defaults)
+
+    def test_checklist_so_mostra_espacos_do_mes_de_referencia(self):
+        esp_setembro = self._novo_espaco('2026-09-10 09:00')
+        reg = registro_entrega.objects.create(
+            id_externo='esp1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        ids_mostrados = {e.id for e in r.context['espacos']}
+        self.assertIn(esp_setembro.id, ids_mostrados)
+        self.assertNotIn(self.esp.id, ids_mostrados)  # self.esp é de maio/2026, fora do mês
+
+    def test_espaco_ja_vinculado_de_outro_mes_continua_aparecendo(self):
+        """Segurança: um espaço já vinculado antes do filtro entrar (ou de um mês diferente, por
+        qualquer motivo) não pode sumir silenciosamente do checklist."""
+        reg = registro_entrega.objects.create(
+            id_externo='esp2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        registro_entrega_espaco.objects.create(registro_entrega=reg, espaco_participativo=self.esp)
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        ids_mostrados = {e.id for e in r.context['espacos']}
+        self.assertIn(self.esp.id, ids_mostrados)
+
+    def test_quadro_acumulado_so_aparece_quando_concluida(self):
+        reg = registro_entrega.objects.create(
+            id_externo='esp3', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='em_andamento')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertNotContains(r, 'Espaços Participativos (acumulado)')
+
+    def test_quadro_acumulado_soma_o_trimestre_quando_concluida(self):
+        esp_agosto = self._novo_espaco('2026-08-05 09:00', num_participantes=15)
+        esp_setembro = self._novo_espaco('2026-09-10 09:00', num_participantes=25)
+        reg = registro_entrega.objects.create(
+            id_externo='esp4', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            dt_entrega='2026-09-15')
+        registro_entrega_espaco.objects.create(registro_entrega=reg, espaco_participativo=esp_agosto)
+        registro_entrega_espaco.objects.create(registro_entrega=reg, espaco_participativo=esp_setembro)
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'Espaços Participativos (acumulado)')
+        self.assertEqual(r.context['espacos_trimestre_total'], 40)
+        self.assertContains(r, 'Total de participantes somado: <strong>40</strong>')

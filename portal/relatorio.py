@@ -95,6 +95,19 @@ def _contexto(request, insts, extra=None):
     return ctx
 
 
+def _espacos_do_mes_ref(inst, periodo_avaliatorio):
+    """Fase 5, item B (Frente A) — a lista de espaços participativos SELECIONÁVEIS só mostra os
+    do MÊS de referência do relatório (achado do João, 16/10/2026, corrigido 19/10/2026): antes
+    mostrava qualquer mês da instituição inteira, o que confundia a ATI (ex.: outubro listando
+    espaço de setembro). Sem mês conhecido ainda (tela "Novo relatório" antes de escolher o mês),
+    não filtra — não tem como saber qual mês mostrar."""
+    qs = espaco_participativo.objects.filter(atividade__plano__instituicao=inst)
+    mes = cat.parse_mes(periodo_avaliatorio) if periodo_avaliatorio else None
+    if mes:
+        qs = qs.filter(dt_inicio__year=mes[0], dt_inicio__month=mes[1])
+    return list(qs.select_related('atividade', 'categoria_espaco_participativo')[:500])
+
+
 def _registros_da_conta(insts):
     regioes = regiao.objects.filter(instituicao_regiao__instituicao__in=insts)
     return (registro_entrega.objects.filter(regiao__in=regioes)
@@ -650,8 +663,7 @@ def relatorio_novo_view(request):
                        .values_list('tipo_plano', flat=True).distinct())
     tipos_plano = [{'value': t, 'label': rotulo_tipo.get(t, t)}
                    for t in ('anexo_i1', 'participacao_informada') if t in tipos_presentes]
-    espacos_novo = list(espaco_participativo.objects.filter(atividade__plano__instituicao=inst)
-                        .select_related('atividade', 'categoria_espaco_participativo')[:500])
+    espacos_novo = _espacos_do_mes_ref(inst, dados.get('periodo_avaliatorio'))
 
     # Carry-over (Fase 4): quem chega pelo link "Registrar" de uma pendência atrasada (panorama,
     # `?atrasada=1&mes=<período original>`) não escolhe mais o mês — ele é fixo no período
@@ -679,6 +691,7 @@ def relatorio_novo_view(request):
         'principal_id': None,
         'espacos': espacos_novo,
         'espacos_info': _espacos_info(espacos_novo),
+        'espacos_trimestre': None, 'espacos_trimestre_total': None, 'espacos_trimestre_label': None,
         'sel_atividades': set(), 'sel_espacos': set(),
         'situacao_execucao_choices': _choices('situacao_execucao'),
         'situacao_prazo_choices': _choices('situacao_prazo'),
@@ -808,9 +821,25 @@ def relatorio_editar_view(request, pk):
     sel_codigos = set(registro_entrega_atividade.objects
                       .filter(registro_entrega=registro, principal=False)
                       .values_list('atividade__codigo', flat=True))
-    espacos_editar = (list(espaco_participativo.objects.filter(atividade__plano__instituicao=inst)
-                      .select_related('atividade', 'categoria_espaco_participativo')[:500])
-                      if inst else [])
+    espacos_editar = _espacos_do_mes_ref(inst, registro.periodo_avaliatorio) if inst else []
+    # Já vinculados antes deste filtro por mês entrar (ou de um mês diferente, por qualquer
+    # motivo) continuam aparecendo no checklist — só não aparecem NOVOS espaços de fora do mês.
+    ids_ja_na_lista = {e.id for e in espacos_editar}
+    espacos_ja_vinculados = (espaco_participativo.objects
+                            .filter(registro_entrega_espaco__registro_entrega=registro)
+                            .exclude(id__in=ids_ja_na_lista)
+                            .select_related('atividade', 'categoria_espaco_participativo'))
+    espacos_editar = list(espacos_editar) + list(espacos_ja_vinculados)
+
+    # Quadro "Espaços Participativos (acumulado)" (Fase 5, item B — refinado 17/10/2026, corrigido
+    # 19/10/2026): só quando Concluída, no final da Seção 3 (após as evidências anexadas) — soma
+    # TODOS os espaços vinculados a essa meta+região dentro do trimestre da conclusão, não só os
+    # do mês. Reaproveita `_espacos_trimestre`, já implementada e testada do lado da CAMF
+    # (`portal/revisao.py`, usada na Avaliação da Meta) — mesmo quadro que a CAMF vê na revisão.
+    espacos_trimestre_lista = espacos_trimestre_total = espacos_trimestre_label = None
+    if registro.situacao_execucao == 'concluida':
+        from portal.revisao import _espacos_trimestre
+        espacos_trimestre_lista, espacos_trimestre_total, espacos_trimestre_label = _espacos_trimestre(registro)
 
     # Entrega e Evidências (Fase 1): um slot por critério, com o texto de apoio desta meta
     # (meta_padrao_monitoramento_criterio.texto_apoio) e as evidências já anexadas àquele critério.
@@ -919,6 +948,8 @@ def relatorio_editar_view(request, pk):
             grupo_plano_trabalho=registro.regiao.grupo_plano_trabalho),
         'espacos': espacos_editar,
         'espacos_info': _espacos_info(espacos_editar),
+        'espacos_trimestre': espacos_trimestre_lista, 'espacos_trimestre_total': espacos_trimestre_total,
+        'espacos_trimestre_label': espacos_trimestre_label,
         'atividade_principal_atual': ({'id': principal.id, 'codigo': principal.codigo,
                                        'descricao': principal.descricao} if principal else None),
         'principal_id': principal.id if principal else None,

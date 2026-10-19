@@ -442,6 +442,28 @@
       <div class="field-hint">Só para metas quantitativas — define a nota de quantidade pela faixa da região. Use ponto ou vírgula para decimal.{% if permite_sem_demanda %} Dispensada se "Não houve demanda/ocorrência este mês" estiver marcado e aceito pela CAMF.{% endif %}</div>
     </div>
 
+    {% if espacos_trimestre is not None %}
+    <div class="field field-wide" data-bloco="espacos_acumulado">
+      <div class="form-section-title">Espaços Participativos (acumulado){% if espacos_trimestre_label %} — {{ espacos_trimestre_label }}{% endif %}</div>
+      <table class="data">
+        <thead><tr><th>Mês</th><th>Data</th><th>Local/território</th><th>Nº participantes</th></tr></thead>
+        <tbody>
+          {% for e in espacos_trimestre %}
+          <tr>
+            <td>{{ e.dt_inicio|date:"M/Y" }}</td>
+            <td>{{ e.dt_inicio|date:"d/m" }}</td>
+            <td>{{ e.municipio|default:"—" }}</td>
+            <td>{{ e.num_participantes }}</td>
+          </tr>
+          {% empty %}<tr class="empty-row"><td colspan="4">Nenhum espaço vinculado neste trimestre.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      <div class="field-hint aviso-correlacao">Total de participantes somado: <strong>{{ espacos_trimestre_total }}</strong> — considera tanto os espaços
+        marcados enquanto a meta estava "Em andamento" quanto os do mês em que foi Concluída, dentro deste trimestre. É o mesmo quadro que a CAMF
+        vê na revisão desta meta.</div>
+    </div>
+    {% endif %}
+
   </div>
 </div>
 <script>
