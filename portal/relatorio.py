@@ -30,8 +30,8 @@ from camf import catalogo_datas as cat
 from camf import monitoramento_regras as regras
 from camf.models import (criterio_qualidade_meta, meta_padrao_monitoramento,
                          meta_padrao_monitoramento_criterio, meta_prazo, meta_regra_quantidade,
-                         registro_entrega, registro_entrega_atividade, registro_entrega_espaco,
-                         registro_entrega_evidencia, registro_entrega_historico)
+                         registro_entrega, registro_entrega_atividade, registro_entrega_comentario_item,
+                         registro_entrega_espaco, registro_entrega_evidencia, registro_entrega_historico)
 
 from .views import escopo_do_usuario, instituicoes_do_usuario
 
@@ -107,13 +107,27 @@ def _nota_trimestre_ati(regioes_mostrar, trimestre_label, grupo, meses_trimestre
     linha sintética "Não Entregue" e a trava definitiva de entrega tardia, item E), só agregando
     por TODAS as regiões da instituição (ex. Guaicuy R4+R5) em vez de uma região escolhida
     livremente pela CAMF. Sem ações de devolver/desconsiderar — essa visão é só leitura."""
-    from portal.revisao import _notas_do_trimestre
+    from portal.revisao import _notas_do_trimestre, _oculta_status_da_ati
     combinados = {'anexo_i1': [], 'participacao_informada': []}
     for reg_obj in regioes_mostrar:
         blocos, _resultados, _resultados_sem = _notas_do_trimestre(
             reg_obj, trimestre_label, grupo, meses_trimestre)
         for chave in combinados:
             combinados[chave].extend(blocos.get(chave, []))
+
+    # Achado 19/10/2026: "Incompleto"/"Rejeitado" ainda são só um rascunho de veredito enquanto a
+    # CAMF não devolver de fato (mesma régua do panorama principal, `estado_de`/
+    # `_relatorio_estado_pill.html`) — a própria ATI não pode ver esse rascunho aqui antes da
+    # devolução. Marca a linha pra o template mostrar "Pendente" no lugar.
+    for linha in combinados['anexo_i1'] + combinados['participacao_informada']:
+        if linha['tipo'] == 'registro':
+            oculto = _oculta_status_da_ati(linha['reg'])
+            linha['oculta_status'] = oculto
+            # "Rejeitado" zera nota_item de verdade e na hora (ver portal.revisao, item C) — se
+            # ainda não foi devolvida, mostrar esse 0 junto de "Pendente" seria enganoso (parece
+            # que nada foi decidido, mas o número já caiu). "Incompleto" não toca nota_item, então
+            # mostrar o valor normal continua correto mesmo mascarado.
+            linha['nota_oculta_tambem'] = oculto and linha['reg'].status == 'rejeitado'
 
     def _media_ponderada(linhas, campo):
         validas = [l for l in linhas if l[campo] is not None]
@@ -802,9 +816,21 @@ def relatorio_editar_view(request, pk):
         meta_padrao_monitoramento_criterio.objects
         .filter(meta_padrao_monitoramento=registro.meta_padrao_monitoramento)
         .select_related('criterio_qualidade').order_by('criterio_qualidade__nome'))
+    # Comentário por item da CAMF (Fase 5, item B, 19/10/2026) — só visível depois que a meta foi
+    # de fato devolvida (mesma régua de `_oculta_status_da_ati`: antes disso é rascunho interno
+    # da CAMF, a ATI não deveria ver). Cada comentário aparece junto do slot correspondente,
+    # nunca num bloco solto.
+    from portal.revisao import _oculta_status_da_ati
+    comentarios_item = {}
+    if not _oculta_status_da_ati(registro):
+        comentarios_item = {
+            (c.tipo, c.criterio_qualidade_meta_id): c.comentario
+            for c in registro_entrega_comentario_item.objects.filter(registro_entrega=registro)}
+    comentario_produto_principal_camf = comentarios_item.get(('produto_principal', None), '')
     for info in criterios_info:
         info.evidencias = [e for e in evidencias
                            if e.tipo == 'criterio' and e.criterio_qualidade_meta_id == info.criterio_qualidade_id]
+        info.comentario_camf = comentarios_item.get(('criterio', info.criterio_qualidade_id), '')
 
     # Prévia ao vivo (Nota de Prazo e Nota de Quantidade, sem round-trip — pedido do João em
     # 07/10/2026): o navegador só precisa da régua fixa de dias de atraso (já embutida no JS) e
@@ -902,7 +928,7 @@ def relatorio_editar_view(request, pk):
         # Fase 5, item D (redesenho 16/10/2026): o checkbox/opção de "sem demanda" só aparece pras
         # metas elegíveis — meta fixa na edição, então decide no servidor mesmo, sem lista JS.
         'permite_sem_demanda': registro.meta_padrao_monitoramento.permite_sem_demanda,
-        'criterios_info': criterios_info,
+        'criterios_info': criterios_info, 'comentario_produto_principal_camf': comentario_produto_principal_camf,
         'evidencias': evidencias,
         'evidencias_produto_principal': [e for e in evidencias if e.tipo == 'produto_principal'],
         # A declaração de sem demanda é anexada aqui mesmo, como mais um tipo de "Outros documentos".

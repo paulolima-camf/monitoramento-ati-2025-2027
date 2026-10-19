@@ -33,8 +33,9 @@ from django.utils import timezone
 from ati_camf.models import instituicao, instituicao_regiao, regiao
 from camf import catalogo_datas as cat
 from camf.models import (meta_nao_entregue_desconsiderada, meta_prazo, registro_entrega,
-                         registro_entrega_criterio_revisao, registro_entrega_espaco,
-                         registro_entrega_evidencia, registro_entrega_historico)
+                         registro_entrega_comentario_item, registro_entrega_criterio_revisao,
+                         registro_entrega_espaco, registro_entrega_evidencia,
+                         registro_entrega_historico)
 
 from .preenchimento import _exigir_staff
 
@@ -331,6 +332,21 @@ def _aplicar_notas_ao_registro(reg, notas):
         setattr(reg, campo, valor)
 
 
+NOTAS_ZERADAS = {'nota_prazo': Decimal('0'), 'nota_qualidade': Decimal('0'), 'nota_quantidade': Decimal('0'),
+                 'nota_item': Decimal('0'), 'nota_item_sem_pesquisa': Decimal('0')}
+
+
+def _oculta_status_da_ati(reg):
+    """Fase 5, item C (achado 19/10/2026): "Incompleto"/"Rejeitado" são só um RASCUNHO de
+    veredito enquanto `enviado_em` não for zerado pela devolução de fato (mesma régua de
+    `portal.relatorio.estado_de`/`_relatorio_estado_pill.html`, que já mascara os dois como
+    "Enviado em dd/mm" no panorama principal) — a ATI não pode ver esse rascunho antes da CAMF
+    de fato devolver. "Validado" não precisa de devolução (não há nada pra ATI corrigir), então
+    aparece na hora. Usado pela visão "Ver nota do trimestre" (item H) e pelos comentários por
+    item — enquanto True, mostra "Pendente" e esconde nota/comentário ainda não oficiais."""
+    return reg.status in ('incompleto', 'rejeitado') and reg.enviado_em is not None
+
+
 @login_required(login_url='portal:login')
 def revisao_detalhe_view(request, pk):
     _exigir_staff(request)
@@ -368,9 +384,14 @@ def revisao_detalhe_view(request, pk):
 
         if acao == 'revisar_dados':
             # Fase 5, item B (19/10/2026) — formulário PRÓPRIO, sem exigir veredito: a CAMF
-            # precisa poder recusar um critério ou corrigir data/quantidade sem ser obrigada a
-            # decidir Validado/Incompleto/Rejeitado só pra isso. Grava de verdade em nota_* (não é
-            # mais só prévia) — exceto enquanto o veredito estiver "Rejeitado", que trava em 0.
+            # precisa poder recusar um critério, corrigir data/quantidade ou comentar um item
+            # específico sem ser obrigada a decidir Validado/Incompleto/Rejeitado só pra isso.
+            # **Confirmado 19/10/2026**: fica só PRÉVIA (não grava em nota_qualidade/nota_prazo/
+            # nota_quantidade do registro) — a ATI continua vendo a nota que ela mesma declarou
+            # até a CAMF de fato devolver (o status da revisão, do lado da ATI, também fica
+            # mascarado como "Pendente" até lá — ver `_nota_trimestre_ati`). Única exceção
+            # continua sendo "Rejeitado" (zera de verdade, imediato — ver branch `veredito`
+            # abaixo), que é uma ação deliberadamente mais drástica, não uma revisão fina.
             with transaction.atomic():
                 for info in criterios_qs:
                     recusado = request.POST.get(f'recusar_criterio_{info.criterio_qualidade_id}') == '1'
@@ -382,6 +403,28 @@ def revisao_detalhe_view(request, pk):
                         registro_entrega_criterio_revisao.objects.filter(
                             registro_entrega=reg, criterio_qualidade_meta=info.criterio_qualidade).delete()
 
+                    # Comentário por item (Fase 5, item B — 19/10/2026): um comentário por
+                    # critério, independente de recusa — só visível à ATI quando devolvida
+                    # (mesma régua de `_oculta_status_da_ati`).
+                    coment = (request.POST.get(f'comentario_criterio_{info.criterio_qualidade_id}') or '').strip()
+                    if coment:
+                        registro_entrega_comentario_item.objects.update_or_create(
+                            registro_entrega=reg, tipo='criterio', criterio_qualidade_meta=info.criterio_qualidade,
+                            defaults={'comentario': coment, 'usuario': request.user})
+                    else:
+                        registro_entrega_comentario_item.objects.filter(
+                            registro_entrega=reg, tipo='criterio',
+                            criterio_qualidade_meta=info.criterio_qualidade).delete()
+
+                coment_pp = (request.POST.get('comentario_produto_principal') or '').strip()
+                if coment_pp:
+                    registro_entrega_comentario_item.objects.update_or_create(
+                        registro_entrega=reg, tipo='produto_principal', criterio_qualidade_meta=None,
+                        defaults={'comentario': coment_pp, 'usuario': request.user})
+                else:
+                    registro_entrega_comentario_item.objects.filter(
+                        registro_entrega=reg, tipo='produto_principal', criterio_qualidade_meta=None).delete()
+
                 from django.utils.dateparse import parse_date
                 dt_rev = (request.POST.get('dt_entrega_revisada') or '').strip()
                 reg.dt_entrega_revisada = parse_date(dt_rev) if dt_rev else None
@@ -392,14 +435,25 @@ def revisao_detalhe_view(request, pk):
                     reg.qtd_metas_aplicadas_revisada = None
                     messages.warning(request, 'Quantidade revisada inválida — ignorada.')
 
-                if reg.status != 'rejeitado':
-                    _aplicar_notas_ao_registro(reg, _notas_revisadas(reg, regras))
+                # Status automático (Fase 5, item C, achado 19/10/2026 — regra já estava no plano,
+                # nunca tinha sido codificada): sem nenhum ajuste -> Validado automático; qualquer
+                # ajuste (critério recusado, ou data/quantidade revisada) -> Incompleto automático.
+                # "Rejeitado" nunca é automático nos dois sentidos — só a aba "Veredito da CAMF",
+                # abaixo, mexe nele. O analista ainda pode trocar manualmente depois, se discordar
+                # do que o sistema sugeriu.
+                status_anterior = reg.status
+                if status_anterior != 'rejeitado':
+                    tem_ajuste = (bool(_recusados_de(reg)) or reg.dt_entrega_revisada is not None
+                                 or reg.qtd_metas_aplicadas_revisada is not None)
+                    reg.status = 'incompleto' if tem_ajuste else 'validado'
+
                 reg.save()
                 registro_entrega_historico.objects.create(
                     registro_entrega=reg, tipo_evento='revisao_rascunho', usuario=request.user,
-                    status_anterior=reg.status, status_novo=reg.status,
-                    comentario='Critérios/data/quantidade revisados — notas recalculadas.')
-            messages.success(request, 'Revisão de critérios e dados salva — notas recalculadas.')
+                    status_anterior=status_anterior, status_novo=reg.status,
+                    comentario='Critérios/data/quantidade/comentários revisados — veredito recalculado automaticamente.')
+            messages.success(request, f'Revisão salva — veredito automático: {reg.get_status_display()}. '
+                                       'A ATI só vê isso depois que a meta for devolvida na aba "Revisão".')
             return redirect('portal:revisao_detalhe', pk=pk)
 
         # Fase 5, item C (redesenho 15/10/2026, confirmado pelo João): a Avaliação da Meta NUNCA
@@ -420,8 +474,7 @@ def revisao_detalhe_view(request, pk):
             # notas são recalculadas considerando os critérios recusados e data/quantidade
             # revisadas que já estiverem salvos (mesma régua de `revisar_dados`).
             if novo_status == 'rejeitado':
-                reg.nota_prazo = reg.nota_qualidade = reg.nota_quantidade = Decimal('0')
-                reg.nota_item = reg.nota_item_sem_pesquisa = Decimal('0')
+                _aplicar_notas_ao_registro(reg, NOTAS_ZERADAS)
             elif status_anterior == 'rejeitado':
                 _aplicar_notas_ao_registro(reg, _notas_revisadas(reg, regras))
 
@@ -437,15 +490,24 @@ def revisao_detalhe_view(request, pk):
 
     inst = _instituicao_do_registro(reg)
     recusados_ids = _recusados_de(reg)
-    notas = _notas_revisadas(reg, regras, recusados_ids=recusados_ids)
+    # Achado 19/10/2026: enquanto Rejeitado, o painel "Notas (calculadas)" tem que mostrar os
+    # mesmos zeros gravados no registro — antes ele sempre recalculava ao vivo (ignorando o
+    # Rejeitado), mostrando o valor original/ajustado por critério em vez de 0 em tudo.
+    notas = dict(NOTAS_ZERADAS) if reg.status == 'rejeitado' else _notas_revisadas(reg, regras, recusados_ids=recusados_ids)
     evidencias = list(registro_entrega_evidencia.objects.filter(registro_entrega=reg))
     for e in evidencias:
         e.nome_arquivo = os.path.basename(e.arquivo.name)
+    comentarios_criterio = {
+        c.criterio_qualidade_meta_id: c.comentario
+        for c in registro_entrega_comentario_item.objects.filter(registro_entrega=reg, tipo='criterio')}
+    comentario_pp = (registro_entrega_comentario_item.objects
+                     .filter(registro_entrega=reg, tipo='produto_principal').values_list('comentario', flat=True).first())
     criterios_info = criterios_qs
     for info in criterios_info:
         info.evidencias = [e for e in evidencias
                            if e.tipo == 'criterio' and e.criterio_qualidade_meta_id == info.criterio_qualidade_id]
         info.recusado = info.criterio_qualidade_id in recusados_ids
+        info.comentario_item = comentarios_criterio.get(info.criterio_qualidade_id, '')
 
     historico = (registro_entrega_historico.objects.filter(registro_entrega=reg)
                 .select_related('usuario').order_by('dt_evento'))
@@ -454,7 +516,7 @@ def revisao_detalhe_view(request, pk):
     return render(request, 'portal/revisao_detalhe.html', {
         'pagina_ativa': 'revisao',
         'registro': reg, 'instituicao': inst, 'notas': notas,
-        'criterios_info': criterios_info,
+        'criterios_info': criterios_info, 'comentario_produto_principal': comentario_pp or '',
         'evidencias_produto_principal': [e for e in evidencias if e.tipo == 'produto_principal'],
         'evidencias_outras': [e for e in evidencias if e.tipo in ('relatorio', 'outro')],
         'status_choices': [(v, l) for v, l in registro_entrega._meta.get_field('status').choices

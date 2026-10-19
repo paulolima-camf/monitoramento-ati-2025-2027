@@ -42,6 +42,7 @@
         {% for ev in evidencias_produto_principal %}{% include 'portal/_revisao_evidencia.html' with ev=ev %}
         {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
       </div>
+      <textarea name="comentario_produto_principal" rows="2" placeholder="Comentário sobre o produto principal (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ comentario_produto_principal }}</textarea>
     </div>
 
     {% for info in criterios_info %}
@@ -51,9 +52,10 @@
         {% for ev in info.evidencias %}{% include 'portal/_revisao_evidencia.html' with ev=ev %}
         {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
       </div>
-      <label class="field-hint" style="display:flex;align-items:center;gap:5px;white-space:nowrap;" title="Tira este critério da contagem de nota_qualidade mesmo com evidência anexada — grava direto ao salvar, sem precisar escolher um veredito.">
+      <label class="field-hint" style="display:flex;align-items:center;gap:5px;white-space:nowrap;" title="Tira este critério da contagem de nota_qualidade mesmo com evidência anexada — prévia, só oficial se o veredito virar Rejeitado.">
         <input type="checkbox" name="recusar_criterio_{{ info.criterio_qualidade_id }}" value="1" {% if info.recusado %}checked{% endif %}> Recusar critério
       </label>
+      <textarea name="comentario_criterio_{{ info.criterio_qualidade_id }}" rows="2" placeholder="Comentário sobre este critério (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ info.comentario_item }}</textarea>
     </div>
     {% endfor %}
 
@@ -83,8 +85,11 @@
       </div>
       {% endif %}
     </div>
-    <p class="field-hint">Deixe em branco pra usar o valor declarado pela ATI. Recusar critério e revisar data/quantidade gravam a nota de verdade
-      assim que você salvar aqui — não precisa escolher um veredito só pra isso (o veredito é outro formulário, mais abaixo).</p>
+    <p class="field-hint">Deixe em branco pra usar o valor declarado pela ATI. Recusar critério, revisar data/quantidade e os comentários por item
+      salvam direto, sem precisar escolher um veredito pra isso — ao salvar, o <strong>veredito é sugerido automaticamente</strong>: sem nenhum
+      ajuste acima vira "Validado"; qualquer ajuste vira "Incompleto" (dá pra trocar manualmente depois, no formulário de Veredito abaixo, se
+      discordar da sugestão — "Rejeitado" nunca é automático). A nota em si fica como <strong>prévia interna da CAMF</strong>: a ATI só vê o
+      resultado (nota/status/comentário) depois que a meta for de fato devolvida. Exceção: o veredito "Rejeitado" zera a nota de verdade na hora.</p>
     <div class="form-actions">
       <button type="submit" class="btn btn-primary btn-sm">Salvar revisão de critérios e dados</button>
     </div>
@@ -135,8 +140,9 @@
         <tr><th>Nota do item (sem pesquisa)</th><td><strong>{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></td></tr>
       </tbody>
     </table>
-    <p class="field-hint">Já reflete os critérios recusados e a data/quantidade revisadas acima (gravado de verdade no registro ao salvar aquele
-      formulário) — exceto quando o veredito é <strong>Rejeitado</strong>, que trava todas as notas em 0 enquanto estiver selecionado.</p>
+    <p class="field-hint">Prévia — já reflete os critérios recusados e a data/quantidade revisadas acima, mas é só pra conferência da CAMF: não é
+      gravado no registro (a ATI continua vendo a nota que ela mesma declarou), exceto quando o veredito é <strong>Rejeitado</strong>, que zera
+      de verdade todas as notas enquanto estiver selecionado.</p>
   </div>
 </div>
 

@@ -703,6 +703,23 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertEqual(len(blocos['Anexo I.1']['linhas']), 1)
         self.assertEqual(blocos['Anexo I.1']['resultado_sem_pesquisa'], Decimal('9.00'))
 
+    def test_ver_nota_do_trimestre_mascara_status_de_rascunho_nao_devolvido(self):
+        """Achado 19/10/2026: "Incompleto" salvo como rascunho pela CAMF (sem devolver ainda,
+        enviado_em continua preenchido) não pode aparecer pra ATI — ela tem que ver "Pendente",
+        mesma régua que o panorama principal já usa (`estado_de`/`_relatorio_estado_pill.html`)."""
+        from datetime import datetime
+        self._com_entrega_datada()
+        registro_entrega.objects.create(
+            id_externo='tri2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            dt_entrega='2026-09-10', nota_item=Decimal('9.00'), nota_item_sem_pesquisa=Decimal('9.00'),
+            enviado_em=datetime(2026, 10, 1), status='incompleto')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        linha = r.context['blocos_trimestre_view'][0]['linhas'][0]
+        self.assertTrue(linha['oculta_status'])
+        self.assertContains(r, 'Pendente')
+        self.assertNotContains(r, 'pill-warn">Incompleto')
+
     def test_ver_nota_do_trimestre_mostra_nao_entregue_apos_prazo_vencido(self):
         """Mesmo cenário de `MetasNaoEntreguesFase6` (test_revisao.py), mas pelo motor exposto do
         lado da ATI (`_nota_trimestre_ati`) — trimestre já com prazo contratual vencido (1º
@@ -1350,3 +1367,36 @@ class SemDemandaNoMes(MonitoramentoBase):
             registro_entrega=reg, tipo='declaracao_sem_demanda', arquivo='atis/monitoramento/d.pdf')
         r2 = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
         self.assertContains(r2, '>Completo<')
+
+
+class ComentarioPorItemGating(MonitoramentoBase):
+    """Fase 5, item B (comentário por item, 19/10/2026) — a CAMF comenta um item específico
+    (produto principal ou um critério) na Avaliação da Meta; a ATI só vê esse comentário depois
+    que a meta for de fato devolvida (mesma régua de `_oculta_status_da_ati`)."""
+
+    def _registro_enviado(self, **extra):
+        from django.utils import timezone
+        defaults = dict(
+            id_externo='cmi1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            enviado_em=timezone.now())
+        defaults.update(extra)
+        return registro_entrega.objects.create(**defaults)
+
+    def test_comentario_nao_aparece_antes_de_devolver(self):
+        from camf.models import registro_entrega_comentario_item
+        reg = self._registro_enviado(status='incompleto')  # ainda com enviado_em preenchido
+        registro_entrega_comentario_item.objects.create(
+            registro_entrega=reg, tipo='criterio', criterio_qualidade_meta=self.criterio,
+            comentario='Falta a lista de presença assinada.', usuario=self.user_camf)
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertNotContains(r, 'Falta a lista de presença assinada')
+
+    def test_comentario_aparece_depois_de_devolver(self):
+        from camf.models import registro_entrega_comentario_item
+        reg = self._registro_enviado(status='incompleto', enviado_em=None)  # já devolvida
+        registro_entrega_comentario_item.objects.create(
+            registro_entrega=reg, tipo='criterio', criterio_qualidade_meta=self.criterio,
+            comentario='Falta a lista de presença assinada.', usuario=self.user_camf)
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'Falta a lista de presença assinada')

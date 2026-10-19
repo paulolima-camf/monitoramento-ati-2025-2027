@@ -725,10 +725,9 @@ class registro_entrega_criterio_revisao(models.Model):
     qualidade específico mesmo que a ATI tenha anexado evidência pra ele (ex.: evidência não
     convincente). `aceito=False` tira o critério da contagem de `nota_qualidade` nesta revisão,
     recalculando a nota ao vivo na Avaliação da Meta — sem alterar `registro_entrega.nota_*`
-    (que continua sendo a autodeclaração da ATI; a oficialização de nota revisada é peça maior,
-    ainda não implementada — ver Fase 5, item B, "schema a fechar na implementação"). Comentário
-    por item (texto específico por critério) fica de fora por ora — usa o `comentario` geral do
-    registro enquanto isso não entra (decisão de escopo, 17/10/2026)."""
+    (que continua sendo a autodeclaração da ATI até a meta ser de fato devolvida; a ATI só vê o
+    resultado desta revisão — status e nota — depois da devolução, nunca antes, confirmado
+    19/10/2026). Comentário por item mora em `registro_entrega_comentario_item`, abaixo."""
     id = models.AutoField(primary_key=True)
     registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
     criterio_qualidade_meta = models.ForeignKey(criterio_qualidade_meta, models.PROTECT, verbose_name='Critério de qualidade')
@@ -742,6 +741,31 @@ class registro_entrega_criterio_revisao(models.Model):
         managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Revisão de critério', 'Monitoramento - Revisões de critério'
         unique_together = (('registro_entrega', 'criterio_qualidade_meta'),)
         ordering = ['registro_entrega', 'criterio_qualidade_meta']
+
+
+class registro_entrega_comentario_item(models.Model):
+    """Fase 5, item B (comentário por item, 19/10/2026) — a CAMF aponta um comentário pra um item
+    ESPECÍFICO (o produto principal, ou um critério de qualidade em particular), não só o
+    `comentario` geral da meta inteira. Pode existir mesmo quando a ATI não anexou nada pro item
+    (daí não dar pra pendurar em `registro_entrega_evidencia`) — tabela própria, pequena.
+    Visibilidade (Fase 5, "Pontos em aberto"): só aparece pra ATI depois que a meta for de fato
+    DEVOLVIDA (mesma régua do status — `portal.revisao._oculta_status_da_ati`), nunca antes;
+    na tela da ATI, cada comentário aparece junto do slot correspondente em "Entrega e
+    Evidências", não num bloco solto (`relatorio_form.html`)."""
+    id = models.AutoField(primary_key=True)
+    registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
+    tipo = models.CharField(max_length=25, choices=[('produto_principal', 'Produto principal'), ('criterio', 'Critério de qualidade')], verbose_name='Tipo do item')
+    criterio_qualidade_meta = models.ForeignKey(criterio_qualidade_meta, models.PROTECT, blank=True, null=True, verbose_name='Critério de qualidade', db_comment='Só quando tipo=criterio: qual critério este comentário aponta.')
+    comentario = models.TextField(verbose_name='Comentário')
+    usuario = models.ForeignKey(User, models.PROTECT, verbose_name='Escrito por')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.registro_entrega_id} - {self.get_tipo_display()}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Comentário por item', 'Monitoramento - Comentários por item'
+        unique_together = (('registro_entrega', 'tipo', 'criterio_qualidade_meta'),)
+        ordering = ['registro_entrega', 'tipo', 'criterio_qualidade_meta']
 
 
 class meta_nao_entregue_desconsiderada(models.Model):

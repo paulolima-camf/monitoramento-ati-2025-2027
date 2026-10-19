@@ -144,8 +144,13 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         return c.post(reverse('portal:revisao_detalhe', args=[reg.pk]),
                       {'acao': 'revisar_dados', **campos})
 
-    def test_recusar_criterio_nao_exige_veredito_e_grava_nota_de_verdade(self):
+    def test_recusar_criterio_nao_exige_veredito_e_fica_so_na_previa(self):
+        """Confirmado 19/10/2026: recusar critério NÃO grava em nota_qualidade — fica só prévia
+        pra CAMF (a ATI continua vendo a nota que ela mesma declarou até a meta ser devolvida).
+        O bug real era só o form estar preso ao veredito obrigatório — isso já está corrigido
+        (dá pra salvar sem escolher status)."""
         reg = self._registro_com_evidencia()
+        nota_qualidade_original = reg.nota_qualidade
         r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
         self.assertFalse(r.context['criterios_info'][0].recusado)
         self.assertEqual(reg.status, 'pendente')  # nenhum veredito escolhido ainda
@@ -153,16 +158,40 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         c = self.entrar(self.user_camf)
         self._revisar(c, reg, **{f'recusar_criterio_{self.criterio.id}': '1'})
         reg.refresh_from_db()
-        # Único critério da meta, recusado -> 0% atendido -> nota_qualidade = 0, gravado de
-        # verdade no registro (não é mais só prévia), sem precisar de veredito.
-        self.assertEqual(reg.nota_qualidade, Decimal('0.00'))
-        self.assertEqual(reg.status, 'pendente')  # ação não mexeu no veredito
+        self.assertEqual(reg.nota_qualidade, nota_qualidade_original)  # intocado no registro
+        self.assertEqual(reg.status, 'incompleto')  # veredito automático (achado 19/10/2026)
 
         r2 = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
         self.assertTrue(r2.context['criterios_info'][0].recusado)
-        self.assertEqual(r2.context['notas']['nota_qualidade'], 0)
+        self.assertEqual(r2.context['notas']['nota_qualidade'], 0)  # prévia reflete a recusa
 
-    def test_desmarcar_recusa_restaura_nota_real(self):
+    def test_status_automatico_validado_sem_ajuste_incompleto_com_ajuste(self):
+        """Fase 5, item C (regra já estava no plano, nunca tinha sido codificada — achado
+        19/10/2026): salvar "revisar_dados" sem nenhum ajuste sugere Validado automaticamente;
+        qualquer ajuste (recusa/revisão) sugere Incompleto. Nunca mexe em Rejeitado."""
+        reg = self._registro_com_evidencia()
+        c = self.entrar(self.user_camf)
+        self._revisar(c, reg)  # nada marcado
+        reg.refresh_from_db()
+        self.assertEqual(reg.status, 'validado')
+
+        self._revisar(c, reg, **{f'recusar_criterio_{self.criterio.id}': '1'})
+        reg.refresh_from_db()
+        self.assertEqual(reg.status, 'incompleto')
+
+        self._revisar(c, reg)  # desmarca de novo
+        reg.refresh_from_db()
+        self.assertEqual(reg.status, 'validado')
+
+    def test_status_automatico_nunca_mexe_em_rejeitado(self):
+        reg = self._registro_com_evidencia()
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'acao': 'veredito', 'status': 'rejeitado'})
+        self._revisar(c, reg, **{f'recusar_criterio_{self.criterio.id}': '1'})
+        reg.refresh_from_db()
+        self.assertEqual(reg.status, 'rejeitado')  # continua Rejeitado, não virou Incompleto
+
+    def test_desmarcar_recusa_mantem_previa_consistente(self):
         reg = self._registro_com_evidencia()
         nota_qualidade_original = reg.nota_qualidade
         c = self.entrar(self.user_camf)
@@ -170,15 +199,13 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         self.assertTrue(registro_entrega_criterio_revisao.objects.filter(
             registro_entrega=reg, criterio_qualidade_meta=self.criterio, aceito=False).exists())
         reg.refresh_from_db()
-        self.assertEqual(reg.nota_qualidade, Decimal('0.00'))
+        self.assertEqual(reg.nota_qualidade, nota_qualidade_original)  # registro nunca muda
 
         self._revisar(c, reg)  # sem o checkbox marcado -> volta a aceitar
         self.assertFalse(registro_entrega_criterio_revisao.objects.filter(
             registro_entrega=reg, criterio_qualidade_meta=self.criterio).exists())
-        reg.refresh_from_db()
-        self.assertEqual(reg.nota_qualidade, nota_qualidade_original)
 
-    def test_revisar_data_recalcula_nota_de_prazo(self):
+    def test_revisar_data_so_aparece_na_previa_nao_no_registro(self):
         reg = self._registro_com_evidencia()
         self.assertEqual(reg.nota_prazo, Decimal('10.00'))  # entregue antes do prazo (10/09 < 15/09)
         c = self.entrar(self.user_camf)
@@ -186,18 +213,24 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         self._revisar(c, reg, dt_entrega_revisada='2026-11-01')
         reg.refresh_from_db()
         self.assertEqual(reg.dt_entrega_revisada, date(2026, 11, 1))
-        self.assertLess(reg.nota_prazo, Decimal('10.00'))
+        self.assertEqual(reg.nota_prazo, Decimal('10.00'))  # registro intocado
         self.assertEqual(reg.dt_entrega, date(2026, 9, 10))  # valor declarado pela ATI intocado
 
-    def test_revisar_quantidade_recalcula_nota_de_quantidade(self):
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertLess(r.context['notas']['nota_prazo'], Decimal('10.00'))  # prévia reflete a revisão
+
+    def test_revisar_quantidade_so_aparece_na_previa_nao_no_registro(self):
         reg = self._registro_com_evidencia()
         self.assertEqual(reg.nota_quantidade, 10)  # 280 cai na faixa 270+ = 10
         c = self.entrar(self.user_camf)
         self._revisar(c, reg, qtd_metas_aplicadas_revisada='120')  # faixa 100-134 = 4
         reg.refresh_from_db()
         self.assertEqual(reg.qtd_metas_aplicadas_revisada, Decimal('120.00'))
-        self.assertEqual(reg.nota_quantidade, 4)
+        self.assertEqual(reg.nota_quantidade, 10)  # registro intocado
         self.assertEqual(reg.qtd_metas_aplicadas, Decimal('280.00'))  # declarado intocado
+
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertEqual(r.context['notas']['nota_quantidade'], 4)  # prévia reflete a revisão
 
     def test_rejeitado_zera_todas_as_notas(self):
         reg = self._registro_com_evidencia()
@@ -218,6 +251,16 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         reg.refresh_from_db()
         self.assertEqual(reg.status, 'rejeitado')
         self.assertEqual(reg.nota_qualidade, 0)  # continua travado em 0, não recalculou
+
+    def test_painel_notas_mostra_zero_de_verdade_quando_rejeitado(self):
+        """Achado 19/10/2026: o painel "Notas (calculadas)" sempre recalculava ao vivo (ignorando
+        o veredito Rejeitado) — mostrava o valor original/ajustado em vez de 0 em tudo."""
+        reg = self._registro_com_evidencia()
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'acao': 'veredito', 'status': 'rejeitado'})
+        r = c.get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        for campo in ('nota_prazo', 'nota_qualidade', 'nota_quantidade', 'nota_item', 'nota_item_sem_pesquisa'):
+            self.assertEqual(r.context['notas'][campo], 0, msg=campo)
 
     def test_sair_de_rejeitado_restaura_notas_reais(self):
         reg = self._registro_com_evidencia()

@@ -46,12 +46,13 @@
             <td>{{ l.reg.periodo_avaliatorio }}</td>
             <td>
               {{ l.reg.get_situacao_execucao_display }} ·
-              {% if l.reg.status == 'validado' %}<span class="pill pill-good">Validado</span>
+              {% if l.oculta_status %}<span class="pill pill-muted" title="A CAMF ainda não devolveu — o veredito é só um rascunho interno até lá.">Pendente</span>
+              {% elif l.reg.status == 'validado' %}<span class="pill pill-good">Validado</span>
               {% elif l.reg.status == 'incompleto' %}<span class="pill pill-warn">Incompleto</span>
               {% elif l.reg.status == 'rejeitado' %}<span class="pill pill-bad">Rejeitado</span>
               {% else %}<span class="pill pill-muted">Pendente</span>{% endif %}
             </td>
-            <td>{% if l.atrasada_demais %}<span class="pill pill-bad" title="Entregue após o prazo contratual">0 — após o prazo</span>{% else %}{{ l.reg.nota_item|default:"—" }}{% endif %}</td>
+            <td>{% if l.nota_oculta_tambem %}<span class="field-hint" title="Em revisão pela CAMF, ainda não devolvida.">em revisão</span>{% elif l.oculta_status %}{{ l.reg.nota_item|default:"—" }}{% elif l.atrasada_demais %}<span class="pill pill-bad" title="Entregue após o prazo contratual">0 — após o prazo</span>{% else %}{{ l.reg.nota_item|default:"—" }}{% endif %}</td>
             <td>{{ l.peso }}</td>
             {% else %}
             <td>{{ l.meta.codigo }} — {{ l.meta.descricao|truncatechars:40 }}</td>

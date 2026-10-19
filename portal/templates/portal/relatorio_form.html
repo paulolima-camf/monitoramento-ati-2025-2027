@@ -314,6 +314,9 @@
         </span>
         {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
       </div>
+      {% if comentario_produto_principal_camf %}
+      <div class="field-hint aviso-correlacao">Comentário da CAMF: "{{ comentario_produto_principal_camf }}"</div>
+      {% endif %}
       {% if pode_editar %}
       <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
         {% csrf_token %}
@@ -351,6 +354,9 @@
           </span>
           {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
         </div>
+        {% if info.comentario_camf %}
+        <div class="field-hint aviso-correlacao">Comentário da CAMF: "{{ info.comentario_camf }}"</div>
+        {% endif %}
         {% if pode_editar %}
         <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
           {% csrf_token %}
