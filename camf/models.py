@@ -553,6 +553,15 @@ class registro_entrega(models.Model):
     # úteis após o fim do trimestre — Termo Aditivo, Item 3.4), nunca digitado direto.
     complementacao_prazo = models.DateField(blank=True, null=True, verbose_name='Prazo de complementação',
         db_comment='Data-limite pra ATI complementar depois de devolvida (Incompleto/Rejeitado) pelo Consolidado Trimestral.')
+    # --- Fase 5, item B (per-critério/revisão de dados, 19/10/2026): a CAMF pode corrigir a data
+    # de entrega ou a quantidade declaradas pela ATI — recalcula nota_prazo/nota_quantidade de
+    # verdade (gravado em nota_*, não só prévia). Preenchido = usa este valor no cálculo oficial em
+    # vez do declarado; vazio = usa o declarado normalmente.
+    dt_entrega_revisada = models.DateField(blank=True, null=True, verbose_name='Data de entrega (revisada pela CAMF)',
+        db_comment='Quando preenchida, substitui dt_entrega no cálculo de nota_prazo — a ATI continua vendo o valor que declarou.')
+    qtd_metas_aplicadas_revisada = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True,
+        verbose_name='Quantidade aplicada (revisada pela CAMF)',
+        db_comment='Quando preenchida, substitui qtd_metas_aplicadas no cálculo de nota_quantidade.')
     # --- Redesenho do relatório mensal, Fase 1 (07/10/2026): a trava deixa de ser "alerta de
     # duplicidade" e passa a ser real. `enviado_em` é gravado só pela ação de ENVIAR no panorama
     # (portal/relatorio.py), nunca pelo salvar-rascunho do formulário — o formulário em si não tem

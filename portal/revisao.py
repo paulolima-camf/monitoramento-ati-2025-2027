@@ -19,7 +19,7 @@ só leitura/agregação (nota do trimestre, "Metas Não Entregues", Pesquisa de 
 Termo Aditivo) — nenhuma ação de devolver/desconsiderar acontece mais lá.
 """
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -300,6 +300,37 @@ def revisao_responder_acomp_view(request, pk):
 STATUS_REVISAO_ESCOLHIVEIS = ['validado', 'incompleto', 'rejeitado']
 
 
+def _recusados_de(reg):
+    return set(registro_entrega_criterio_revisao.objects
+              .filter(registro_entrega=reg, aceito=False)
+              .values_list('criterio_qualidade_meta_id', flat=True))
+
+
+def _notas_revisadas(reg, regras, recusados_ids=None):
+    """Fase 5, item B (per-critério + revisar data/quantidade, 19/10/2026) — calcula as notas
+    considerando as revisões da CAMF: `dt_entrega_revisada`/`qtd_metas_aplicadas_revisada`
+    (substituem o declarado pela ATI no cálculo, quando preenchidos) e os critérios recusados
+    (`registro_entrega_criterio_revisao`, aceito=False). NÃO persiste nada — quem chama decide
+    gravar. `recusados_ids` é opcional (evita reconsultar quando quem chama já tem o set)."""
+    if recusados_ids is None:
+        recusados_ids = _recusados_de(reg)
+    dt_original, qtd_original = reg.dt_entrega, reg.qtd_metas_aplicadas
+    if reg.dt_entrega_revisada:
+        reg.dt_entrega = reg.dt_entrega_revisada
+    if reg.qtd_metas_aplicadas_revisada is not None:
+        reg.qtd_metas_aplicadas = reg.qtd_metas_aplicadas_revisada
+    try:
+        notas = regras.calcular_notas(reg, recusados=recusados_ids)
+    finally:
+        reg.dt_entrega, reg.qtd_metas_aplicadas = dt_original, qtd_original
+    return notas
+
+
+def _aplicar_notas_ao_registro(reg, notas):
+    for campo, valor in notas.items():
+        setattr(reg, campo, valor)
+
+
 @login_required(login_url='portal:login')
 def revisao_detalhe_view(request, pk):
     _exigir_staff(request)
@@ -322,16 +353,6 @@ def revisao_detalhe_view(request, pk):
         .select_related('criterio_qualidade').order_by('criterio_qualidade__nome'))
 
     if request.method == 'POST':
-        # Fase 5, item C (redesenho 15/10/2026, confirmado pelo João): a Avaliação da Meta NUNCA
-        # mais devolve a meta pra ATI diretamente — só salva o veredito sugerido/ajustado (rascunho
-        # ou definitivo) junto do registro. `enviado_em` não é mais tocado aqui; a devolução de
-        # fato (zerar enviado_em + gravar complementacao_prazo) é ação em lote e consciente, feita
-        # na aba "Revisão" (revisao_devolver_view) — nunca efeito colateral de salvar uma meta
-        # isolada.
-        novo_status = request.POST.get('status')
-        if novo_status not in STATUS_REVISAO_ESCOLHIVEIS:
-            messages.error(request, 'Escolha um status de revisão válido.')
-            return redirect('portal:revisao_detalhe', pk=pk)
         # Edição otimista (item F, 16/10/2026): rascunho colaborativo — qualquer analista CAMF
         # pode continuar o rascunho de qualquer outro, mas sem edição simultânea ao vivo (sem
         # WebSockets). Usa `dt_atualizacao` (já existe, auto_now) como token de versão — sem
@@ -342,32 +363,67 @@ def revisao_detalhe_view(request, pk):
             messages.warning(request, 'Outro analista salvou esta revisão enquanto você editava — '
                                        'confira o que mudou (linha do tempo abaixo) antes de salvar de novo.')
             return redirect('portal:revisao_detalhe', pk=pk)
+
+        acao = request.POST.get('acao', 'veredito')
+
+        if acao == 'revisar_dados':
+            # Fase 5, item B (19/10/2026) — formulário PRÓPRIO, sem exigir veredito: a CAMF
+            # precisa poder recusar um critério ou corrigir data/quantidade sem ser obrigada a
+            # decidir Validado/Incompleto/Rejeitado só pra isso. Grava de verdade em nota_* (não é
+            # mais só prévia) — exceto enquanto o veredito estiver "Rejeitado", que trava em 0.
+            with transaction.atomic():
+                for info in criterios_qs:
+                    recusado = request.POST.get(f'recusar_criterio_{info.criterio_qualidade_id}') == '1'
+                    if recusado:
+                        registro_entrega_criterio_revisao.objects.update_or_create(
+                            registro_entrega=reg, criterio_qualidade_meta=info.criterio_qualidade,
+                            defaults={'aceito': False, 'usuario': request.user})
+                    else:
+                        registro_entrega_criterio_revisao.objects.filter(
+                            registro_entrega=reg, criterio_qualidade_meta=info.criterio_qualidade).delete()
+
+                from django.utils.dateparse import parse_date
+                dt_rev = (request.POST.get('dt_entrega_revisada') or '').strip()
+                reg.dt_entrega_revisada = parse_date(dt_rev) if dt_rev else None
+                qtd_rev = (request.POST.get('qtd_metas_aplicadas_revisada') or '').strip().replace(',', '.')
+                try:
+                    reg.qtd_metas_aplicadas_revisada = Decimal(qtd_rev) if qtd_rev else None
+                except InvalidOperation:
+                    reg.qtd_metas_aplicadas_revisada = None
+                    messages.warning(request, 'Quantidade revisada inválida — ignorada.')
+
+                if reg.status != 'rejeitado':
+                    _aplicar_notas_ao_registro(reg, _notas_revisadas(reg, regras))
+                reg.save()
+                registro_entrega_historico.objects.create(
+                    registro_entrega=reg, tipo_evento='revisao_rascunho', usuario=request.user,
+                    status_anterior=reg.status, status_novo=reg.status,
+                    comentario='Critérios/data/quantidade revisados — notas recalculadas.')
+            messages.success(request, 'Revisão de critérios e dados salva — notas recalculadas.')
+            return redirect('portal:revisao_detalhe', pk=pk)
+
+        # Fase 5, item C (redesenho 15/10/2026, confirmado pelo João): a Avaliação da Meta NUNCA
+        # mais devolve a meta pra ATI diretamente — só salva o veredito sugerido/ajustado (rascunho
+        # ou definitivo) junto do registro. `enviado_em` não é mais tocado aqui; a devolução de
+        # fato (zerar enviado_em + gravar complementacao_prazo) é ação em lote e consciente, feita
+        # na aba "Revisão" (revisao_devolver_view) — nunca efeito colateral de salvar uma meta
+        # isolada.
+        novo_status = request.POST.get('status')
+        if novo_status not in STATUS_REVISAO_ESCOLHIVEIS:
+            messages.error(request, 'Escolha um status de revisão válido.')
+            return redirect('portal:revisao_detalhe', pk=pk)
         status_anterior = reg.status
         comentario = (request.POST.get('comentario') or '').strip() or None
         with transaction.atomic():
-            # Per-critério aceitar/recusar (Fase 5, item B, 17/10/2026) — a CAMF pode recusar um
-            # critério específico mesmo com evidência anexada. Só grava linha quando RECUSA (o
-            # padrão "aceito" não precisa de registro — ausência de linha já significa aceito).
-            for info in criterios_qs:
-                recusado = request.POST.get(f'recusar_criterio_{info.criterio_qualidade_id}') == '1'
-                if recusado:
-                    registro_entrega_criterio_revisao.objects.update_or_create(
-                        registro_entrega=reg, criterio_qualidade_meta=info.criterio_qualidade,
-                        defaults={'aceito': False, 'usuario': request.user})
-                else:
-                    registro_entrega_criterio_revisao.objects.filter(
-                        registro_entrega=reg, criterio_qualidade_meta=info.criterio_qualidade).delete()
-
             # "Rejeitado" zera as notas (achado 17/10/2026) — caso drástico, trava a contribuição
             # do registro em 0 enquanto ESTIVER rejeitado. Reversível: ao sair de Rejeitado, as
-            # notas são recalculadas do zero a partir da evidência real (sem os ajustes por
-            # critério acima, que ficam só na prévia desta tela — ver docstring do módulo).
+            # notas são recalculadas considerando os critérios recusados e data/quantidade
+            # revisadas que já estiverem salvos (mesma régua de `revisar_dados`).
             if novo_status == 'rejeitado':
                 reg.nota_prazo = reg.nota_qualidade = reg.nota_quantidade = Decimal('0')
                 reg.nota_item = reg.nota_item_sem_pesquisa = Decimal('0')
             elif status_anterior == 'rejeitado':
-                for campo, valor in regras.calcular_notas(reg).items():
-                    setattr(reg, campo, valor)
+                _aplicar_notas_ao_registro(reg, _notas_revisadas(reg, regras))
 
             reg.status = novo_status
             reg.comentario = comentario
@@ -380,10 +436,8 @@ def revisao_detalhe_view(request, pk):
         return redirect('portal:revisao_detalhe', pk=pk)
 
     inst = _instituicao_do_registro(reg)
-    recusados_ids = set(registro_entrega_criterio_revisao.objects
-                        .filter(registro_entrega=reg, aceito=False)
-                        .values_list('criterio_qualidade_meta_id', flat=True))
-    notas = regras.calcular_notas(reg, recusados=recusados_ids)
+    recusados_ids = _recusados_de(reg)
+    notas = _notas_revisadas(reg, regras, recusados_ids=recusados_ids)
     evidencias = list(registro_entrega_evidencia.objects.filter(registro_entrega=reg))
     for e in evidencias:
         e.nome_arquivo = os.path.basename(e.arquivo.name)
