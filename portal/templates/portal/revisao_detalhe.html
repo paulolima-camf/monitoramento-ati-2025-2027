@@ -1,9 +1,21 @@
 {% extends 'portal/_base_app.html' %}
-{% block titulo %}Revisão — {{ registro.meta_padrao_monitoramento.codigo }}{% endblock %}
-{% block titulo_pagina %}Revisão — {{ registro.meta_padrao_monitoramento.codigo }} · {{ registro.regiao.codigo }}{% endblock %}
+{% block titulo %}Avaliação da Meta — {{ registro.meta_padrao_monitoramento.codigo }}{% endblock %}
+{% block titulo_pagina %}Avaliação da Meta — {{ registro.meta_padrao_monitoramento.codigo }} · {{ registro.regiao.codigo }}{% endblock %}
 {% block subtitulo_pagina %}{{ instituicao.nome|default:"—" }} · enviado em {{ registro.enviado_em|date:"d/m/Y H:i" }}{% endblock %}
 
 {% block conteudo %}
+<p><a href="{% url 'portal:revisao_individual' registro.pk %}" class="field-hint">← Ver Registro da ATI desta meta</a></p>
+
+<div class="revisao-grid">
+<div class="revisao-col-principal">
+
+<div class="panel">
+  <div class="panel-body pad" style="display:flex;gap:28px;flex-wrap:wrap;">
+    <div><div class="field-hint">Status do mês</div><strong>{{ registro.get_situacao_execucao_display|default:"—" }}</strong></div>
+    <div><div class="field-hint">Situação em relação ao prazo</div><strong>{{ registro.get_situacao_prazo_display|default:"—" }}</strong></div>
+  </div>
+</div>
+
 <div class="panel">
   <div class="panel-head"><div><h3>Identificação</h3></div></div>
   <div class="panel-body pad">
@@ -14,29 +26,139 @@
         <div class="field"><label>Mês do relatório</label><div class="valor-fixo">{{ registro.periodo_avaliatorio }}</div></div>
       </div>
       <div class="field field-wide"><label>Meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.codigo }} — {{ registro.meta_padrao_monitoramento.descricao }}</div></div>
-      <div class="campo-trio">
-        <div class="field"><label>Status da meta</label><div class="valor-fixo">{{ registro.get_situacao_execucao_display|default:"—" }}</div></div>
-        <div class="field"><label>Situação em relação ao prazo</label><div class="valor-fixo">{{ registro.get_situacao_prazo_display|default:"—" }}</div></div>
-        <div class="field"><label>Data de entrega (real)</label><div class="valor-fixo">{{ registro.dt_entrega|date:"d/m/Y"|default:"—" }}</div></div>
-      </div>
     </div>
   </div>
 </div>
 
+<form method="post" id="form-revisar-dados">
+  {% csrf_token %}
+  <input type="hidden" name="acao" value="revisar_dados">
+  <input type="hidden" name="dt_atualizacao_esperada" value="{{ dt_atualizacao_token }}">
+
 <div class="panel">
-  <div class="panel-head"><div><h3>O que a ATI preencheu</h3></div></div>
+  <div class="panel-head"><div><h3>Produto principal e critérios de qualidade</h3><div class="nome-sql">clique para abrir — imagem e PDF abrem dentro da própria tela</div></div></div>
   <div class="panel-body pad">
-    <div class="form-grid">
-      {% if registro.justificativa %}<div class="field field-wide"><label>Justificativa</label><div class="valor-fixo">{{ registro.justificativa|linebreaksbr }}</div></div>{% endif %}
-      {% if registro.metodologia %}<div class="field field-wide"><label>Metodologia</label><div class="valor-fixo">{{ registro.metodologia|linebreaksbr }}</div></div>{% endif %}
-      {% if registro.desafios %}<div class="field field-wide"><label>Desafios e dificuldades</label><div class="valor-fixo">{{ registro.desafios|linebreaksbr }}</div></div>{% endif %}
-      {% if registro.estrategias %}<div class="field field-wide"><label>Estratégias adotadas</label><div class="valor-fixo">{{ registro.estrategias|linebreaksbr }}</div></div>{% endif %}
-      {% if registro.proximos_passos %}<div class="field field-wide"><label>Próximos passos</label><div class="valor-fixo">{{ registro.proximos_passos|linebreaksbr }}</div></div>{% endif %}
-      {% if registro.necessita_acomp_camf %}<div class="field field-wide"><label>Acompanhamento CAMF solicitado</label><div class="valor-fixo">{{ registro.acomp_camf_descricao|default:"(sem descrição)"|linebreaksbr }}</div></div>{% endif %}
-      {% if registro.qtd_metas_aplicadas is not None %}<div class="field"><label>Quantidade aplicada</label><div class="valor-fixo">{{ registro.qtd_metas_aplicadas }}</div></div>{% endif %}
+
+    <div class="anexo-slot">
+      <div class="anexo-slot-info">Produto principal</div>
+      <div class="anexo-slot-arquivos">
+        {% for ev in evidencias_produto_principal %}{% include 'portal/_revisao_evidencia.html' with ev=ev %}
+        {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
+      </div>
+      <textarea name="comentario_produto_principal" rows="2" placeholder="Comentário sobre o produto principal (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ comentario_produto_principal }}</textarea>
+    </div>
+
+    {% for info in criterios_info %}
+    <div class="anexo-slot">
+      <div class="anexo-slot-info">{{ info.criterio_qualidade.nome }}</div>
+      <div class="anexo-slot-arquivos">
+        {% for ev in info.evidencias %}{% include 'portal/_revisao_evidencia.html' with ev=ev %}
+        {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
+      </div>
+      <label class="field-hint" style="display:flex;align-items:center;gap:5px;white-space:nowrap;" title="Tira este critério da contagem de nota_qualidade mesmo com evidência anexada — prévia, só oficial se o veredito virar Rejeitado.">
+        <input type="checkbox" name="recusar_criterio_{{ info.criterio_qualidade_id }}" value="1" {% if info.recusado %}checked{% endif %}> Recusar critério
+      </label>
+      <textarea name="comentario_criterio_{{ info.criterio_qualidade_id }}" rows="2" placeholder="Comentário sobre este critério (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ info.comentario_item }}</textarea>
+    </div>
+    {% endfor %}
+
+    <div class="anexo-slot">
+      <div class="anexo-slot-info">Outros documentos</div>
+      <div class="anexo-slot-arquivos">
+        {% for ev in evidencias_outras %}{% include 'portal/_revisao_evidencia.html' with ev=ev %}
+        {% empty %}<span class="anexo-slot-vazio">nenhum documento extra</span>{% endfor %}
+      </div>
+    </div>
+
+    <div class="form-grid" style="margin-top:16px;">
+      <div class="campo-trio">
+        <div class="field"><label>Data de entrega — declarada pela ATI</label><div class="valor-fixo">{{ registro.dt_entrega|date:"d/m/Y"|default:"—" }}</div></div>
+        <div class="field">
+          <label for="dt_entrega_revisada">Revisar data (recalcula nota de prazo)</label>
+          <input type="date" id="dt_entrega_revisada" name="dt_entrega_revisada" value="{{ registro.dt_entrega_revisada|date:'Y-m-d'|default:'' }}">
+        </div>
+      </div>
+      <textarea name="comentario_prazo" rows="2" placeholder="Comentário sobre o prazo (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ comentario_prazo }}</textarea>
+      {% if registro.qtd_metas_aplicadas is not None %}
+      <div class="campo-trio" style="margin-top:12px;">
+        <div class="field"><label>Quantidade aplicada — declarada pela ATI</label><div class="valor-fixo">{{ registro.qtd_metas_aplicadas }}</div></div>
+        <div class="field">
+          <label for="qtd_metas_aplicadas_revisada">Revisar quantidade (recalcula nota de quantidade)</label>
+          <input type="text" inputmode="decimal" id="qtd_metas_aplicadas_revisada" name="qtd_metas_aplicadas_revisada" value="{{ registro.qtd_metas_aplicadas_revisada|default_if_none:'' }}">
+        </div>
+      </div>
+      <textarea name="comentario_quantidade" rows="2" placeholder="Comentário sobre a quantidade (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ comentario_quantidade }}</textarea>
+      {% endif %}
+    </div>
+    <p class="field-hint">Deixe em branco pra usar o valor declarado pela ATI. Recusar critério, revisar data/quantidade e os comentários por item
+      salvam direto, sem precisar escolher um veredito pra isso — ao salvar, o <strong>veredito é sugerido automaticamente</strong>: sem nenhum
+      ajuste acima vira "Validado"; qualquer ajuste vira "Incompleto" (dá pra trocar manualmente depois, no painel de Veredito ao lado, se
+      discordar da sugestão — "Rejeitado" nunca é automático). A nota em si fica como <strong>prévia interna da CAMF</strong>: a ATI só vê o
+      resultado (nota/status/comentário) depois que a meta for de fato devolvida. Exceção: o veredito "Rejeitado" zera a nota de verdade na hora.</p>
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary btn-sm">Salvar revisão de critérios e dados</button>
     </div>
   </div>
 </div>
+</form>
+
+<div class="panel">
+  <div class="panel-head"><div><h3>Espaços participativos vinculados{% if espacos_trimestre_label %} — soma do {{ espacos_trimestre_label }}{% endif %}</h3></div></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Mês</th><th>Data</th><th>Local/território</th><th>Nº participantes</th></tr></thead>
+      <tbody>
+        {% for e in espacos_trimestre %}
+        <tr>
+          <td>{{ e.dt_inicio|date:"M/Y" }}</td>
+          <td>{{ e.dt_inicio|date:"d/m" }}</td>
+          <td>{{ e.municipio|default:"—" }}</td>
+          <td>{{ e.num_participantes }}</td>
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="4">Nenhum espaço vinculado neste trimestre — opcional, nem toda meta tem espaço próprio.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if espacos_trimestre %}
+  <p class="field-hint aviso-correlacao" style="margin:0 20px 14px;">Total de participantes somado: <strong>{{ espacos_total }}</strong> —
+    usado pra conferir a Quantidade aplicada declarada e apoiar o critério de qualidade "Dados de Participação".</p>
+  {% endif %}
+</div>
+
+<details class="panel">
+  <summary class="panel-head" style="cursor:pointer;"><div><h3>Campos registrados pela ATI</h3></div></summary>
+  <div class="panel-body pad">
+    <p class="field-hint">Fechado por padrão — abra só se precisar ler a narrativa completa da ATI.</p>
+    <a href="{% url 'portal:revisao_individual' registro.pk %}">Ir para a página Registro da ATI →</a>
+  </div>
+</details>
+
+<details class="panel">
+  <summary class="panel-head" style="cursor:pointer;"><div><h3>Histórico de revisão</h3><div class="nome-sql">quem salvou o quê, quando — rascunho colaborativo</div></div></summary>
+  <div class="panel-body pad">
+    <table class="data">
+      <thead><tr><th>Quando</th><th>Evento</th><th>Quem</th><th>Detalhe</th></tr></thead>
+      <tbody>
+        {% for h in historico %}
+        <tr>
+          <td>{{ h.dt_evento|date:"d/m/Y H:i" }}</td>
+          <td>{{ h.get_tipo_evento_display }}</td>
+          <td>{{ h.usuario.get_username }}</td>
+          <td>
+            {% if h.tipo_evento == 'revisado' or h.tipo_evento == 'revisao_rascunho' %}
+              {{ h.get_status_anterior_display|default:"—" }} → {{ h.get_status_novo_display }}
+              {% if h.comentario %}<div class="sub">"{{ h.comentario }}"</div>{% endif %}
+            {% elif h.comentario %}<div class="sub">"{{ h.comentario }}"</div>{% endif %}
+          </td>
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="4">Sem histórico.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</details>
+
+</div>
+<div class="revisao-col-lateral">
 
 <div class="panel">
   <div class="panel-head"><div><h3>Notas (calculadas)</h3></div></div>
@@ -50,62 +172,9 @@
         <tr><th>Nota do item (sem pesquisa)</th><td><strong>{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></td></tr>
       </tbody>
     </table>
-  </div>
-</div>
-
-<div class="panel">
-  <div class="panel-head"><div><h3>Evidências</h3><div class="nome-sql">clique para abrir — imagem e PDF abrem dentro da própria tela</div></div></div>
-  <div class="panel-body pad">
-
-    <div class="anexo-slot">
-      <div class="anexo-slot-info">Produto principal</div>
-      <div class="anexo-slot-arquivos">
-        {% for ev in evidencias_produto_principal %}{% include 'portal/_revisao_evidencia.html' with ev=ev %}
-        {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
-      </div>
-    </div>
-
-    {% for info in criterios_info %}
-    <div class="anexo-slot">
-      <div class="anexo-slot-info">{{ info.criterio_qualidade.nome }}</div>
-      <div class="anexo-slot-arquivos">
-        {% for ev in info.evidencias %}{% include 'portal/_revisao_evidencia.html' with ev=ev %}
-        {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
-      </div>
-    </div>
-    {% endfor %}
-
-    <div class="anexo-slot">
-      <div class="anexo-slot-info">Outros documentos</div>
-      <div class="anexo-slot-arquivos">
-        {% for ev in evidencias_outras %}{% include 'portal/_revisao_evidencia.html' with ev=ev %}
-        {% empty %}<span class="anexo-slot-vazio">nenhum documento extra</span>{% endfor %}
-      </div>
-    </div>
-  </div>
-</div>
-
-<div class="panel">
-  <div class="panel-head"><div><h3>Linha do tempo</h3></div></div>
-  <div class="panel-body pad">
-    <table class="data">
-      <thead><tr><th>Quando</th><th>Evento</th><th>Quem</th><th>Detalhe</th></tr></thead>
-      <tbody>
-        {% for h in historico %}
-        <tr>
-          <td>{{ h.dt_evento|date:"d/m/Y H:i" }}</td>
-          <td>{{ h.get_tipo_evento_display }}</td>
-          <td>{{ h.usuario.get_username }}</td>
-          <td>
-            {% if h.tipo_evento == 'revisado' %}
-              {{ h.get_status_anterior_display|default:"—" }} → {{ h.get_status_novo_display }}
-              {% if h.comentario %}<div class="sub">"{{ h.comentario }}"</div>{% endif %}
-            {% endif %}
-          </td>
-        </tr>
-        {% empty %}<tr class="empty-row"><td colspan="4">Sem histórico.</td></tr>{% endfor %}
-      </tbody>
-    </table>
+    <p class="field-hint">Prévia — já reflete os critérios recusados e a data/quantidade revisadas ao lado, mas é só pra conferência da CAMF: não
+      é gravado no registro (a ATI continua vendo a nota que ela mesma declarou), exceto quando o veredito é <strong>Rejeitado</strong>, que zera
+      de verdade todas as notas enquanto estiver selecionado.</p>
   </div>
 </div>
 
@@ -115,27 +184,38 @@
     {% if registro.status != 'pendente' %}
     <p class="field-hint">Status atual: <strong>{{ registro.get_status_display }}</strong>{% if registro.comentario %} — último comentário: "{{ registro.comentario }}"{% endif %}</p>
     {% endif %}
-    <form method="post">
+    <form method="post" id="form-veredito">
       {% csrf_token %}
-      <div class="form-grid">
-        <div class="field">
-          <label for="status">Status</label>
-          <select id="status" name="status" required>
-            <option value="">— escolha —</option>
-            {% for v, l in status_choices %}<option value="{{ v }}">{{ l }}</option>{% endfor %}
-          </select>
-        </div>
-        <div class="field field-wide">
-          <label for="comentario">Comentário</label>
-          <textarea id="comentario" name="comentario" rows="3" placeholder="Visível para a ATI, principalmente em caso de 'Incompleto'.">{{ registro.comentario }}</textarea>
-        </div>
+      <input type="hidden" name="acao" value="veredito">
+      <input type="hidden" name="dt_atualizacao_esperada" value="{{ dt_atualizacao_token }}">
+      <div class="field">
+        <label for="status">Veredito sugerido</label>
+        <select id="status" name="status" required onchange="document.getElementById('aviso-rejeitado').hidden = (this.value !== 'rejeitado')">
+          <option value="">— escolha —</option>
+          {% for v, l in status_choices %}<option value="{{ v }}" {% if registro.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+        </select>
       </div>
-      <div class="field-hint">Marcar como "Incompleto" reabre a edição para a ATI automaticamente.</div>
+      <div class="field">
+        <label for="comentario">Comentário geral</label>
+        <textarea id="comentario" name="comentario" rows="4" placeholder="Visível para a ATI quando a meta for de fato devolvida.">{{ registro.comentario }}</textarea>
+      </div>
+      <div id="aviso-rejeitado" {% if registro.status != 'rejeitado' %}hidden{% endif %} class="field-hint" style="background:#FEE4E2;border:1px solid #FDA29B;border-radius:8px;padding:10px 12px;">
+        <strong>Rejeitado zera todas as notas</strong> enquanto estiver selecionado (caso drástico — registro
+        incoerente/sem condições de avaliação). Reversível: ao trocar pra outro veredito, as notas voltam a ser
+        calculadas da evidência real.
+      </div>
+      <div class="field-hint" style="background:#FFF8F1;border:1px solid #FDBA74;border-radius:8px;padding:10px 12px;">
+        Se o veredito for Incompleto/Rejeitado, a ATI só é avisada e a edição só reabre quando a
+        CAMF de fato devolver na aba <a href="{% url 'portal:revisao' %}?aba=pendentes">Revisão</a> — salvar aqui não devolve nada.
+      </div>
       <div class="form-actions">
         <a class="btn btn-ghost" href="{% url 'portal:revisao' %}">Voltar à lista</a>
-        <button type="submit" class="btn btn-primary">Registrar revisão</button>
+        <button type="submit" class="btn btn-primary" onclick="return document.getElementById('status').value !== 'rejeitado' || confirm('Rejeitado zera todas as notas deste registro enquanto estiver selecionado. Confirma?')">Salvar rascunho da revisão</button>
       </div>
     </form>
   </div>
+</div>
+
+</div>
 </div>
 {% endblock %}

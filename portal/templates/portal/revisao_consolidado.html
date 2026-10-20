@@ -1,0 +1,119 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Consolidado Trimestral{% endblock %}
+{% block titulo_pagina %}Consolidado Trimestral{% endblock %}
+{% block subtitulo_pagina %}{{ regiao_sel.codigo|default:"—" }} · {{ periodo_sel|default:"—" }}{% endblock %}
+
+{% block conteudo %}
+<p><a href="{% url 'portal:revisao' %}" class="field-hint">← Voltar pra Monitoramento Metas</a></p>
+<div class="panel">
+  <div class="panel-head"><div><h3>Filtros</h3></div></div>
+  <div class="panel-body pad">
+    <form method="get" class="form-grid">
+      <div class="field">
+        <label for="f-regiao">Região</label>
+        <select id="f-regiao" name="regiao" onchange="this.form.submit()">
+          {% for r in regioes %}<option value="{{ r.id }}" {% if regiao_sel.id == r.id %}selected{% endif %}>{{ r.codigo }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-periodo">Trimestre</label>
+        <select id="f-periodo" name="periodo" onchange="this.form.submit()">
+          {% for t in trimestres %}<option value="{{ t }}" {% if periodo_sel == t %}selected{% endif %}>{{ t }}</option>{% endfor %}
+        </select>
+      </div>
+    </form>
+  </div>
+</div>
+
+<p class="field-hint" style="background:#FEF3C7;padding:10px 14px;border-radius:8px;">● AO VIVO — recalculado a cada entrega enviada. Ainda não é o resultado oficial
+  (Pesquisa de Satisfação e os prazos do Termo Aditivo entram numa próxima etapa). A devolução pra ATI
+  acontece na aba <a href="{% url 'portal:revisao' %}?aba=pendentes">Revisão</a> — este painel é só leitura/agregação.</p>
+
+{% if trimestre_fim %}
+<div class="prazo-trimestre">
+  <div><span class="prazo-trimestre-campo">Trimestre revisado</span> fecha em {{ trimestre_fim|date:"d/m/Y" }}</div>
+  <div><span class="prazo-trimestre-campo">Prazo contratual da ATI</span> <strong>{{ prazo_limite_ati|date:"d/m/Y" }}</strong></div>
+  <div class="field-hint" style="margin:0;">Mês vencido sem registro Concluído já aparece abaixo como "Em branco"/"Pendente" (provisório, nota 0 ou sem nota) — só vira "Não entregue" definitivo depois deste prazo.</div>
+</div>
+{% endif %}
+
+{% for b in blocos_view %}
+<div class="panel">
+  <div class="panel-head"><div><h3>Plano de Trabalho: {{ b.rotulo }}</h3></div></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Meta</th><th>Mês</th><th>Execução/Status</th><th>Nota (contribuição)</th><th>Peso</th><th></th></tr></thead>
+      <tbody>
+        {% for l in b.linhas %}
+        <tr {% if l.tipo == 'nao_entregue' %}class="linha-alerta"{% endif %}>
+          {% if l.tipo == 'registro' %}
+          <td><a href="{% url 'portal:revisao_detalhe' l.reg.pk %}">{{ l.reg.meta_padrao_monitoramento.codigo }}</a> — {{ l.reg.meta_padrao_monitoramento.descricao|truncatechars:40 }}</td>
+          <td>{{ l.reg.periodo_avaliatorio }}</td>
+          <td>
+            {{ l.reg.get_situacao_execucao_display }} ·
+            {% if l.reg.status == 'validado' %}<span class="pill pill-good">Validado</span>
+            {% elif l.reg.status == 'incompleto' %}<span class="pill pill-warn">Incompleto{% if l.reg.complementacao_prazo is None %} (rascunho){% endif %}</span>
+            {% elif l.reg.status == 'rejeitado' %}<span class="pill pill-bad">Rejeitado{% if l.reg.complementacao_prazo is None %} (rascunho){% endif %}</span>
+            {% else %}<span class="pill pill-muted">Pendente</span>{% endif %}
+          </td>
+          <td>{% if l.atrasada_demais %}<span class="pill pill-bad" title="Entregue após o prazo contratual — contribuição travada em 0 pra este trimestre">0 — entregue após o prazo</span>{% else %}{{ l.reg.nota_item|default:"—" }}{% endif %}</td>
+          <td>{{ l.peso }}</td>
+          <td></td>
+          {% else %}
+          <td>{{ l.meta.codigo }} — {{ l.meta.descricao|truncatechars:40 }}</td>
+          <td>{{ l.periodo }}</td>
+          <td colspan="1">
+            {% if l.situacao == 'nao_entregue' %}<span class="pill pill-bad" title="Prazo contratual já vencido — trava a nota em 0 pra sempre neste trimestre.">Não entregue</span>
+            {% elif l.situacao == 'pendente' %}<a href="{% url 'portal:revisao_individual' l.registro.pk %}"><span class="pill pill-warn" title="Já existe rascunho da ATI, ainda não concluído.">Pendente</span></a>
+            {% else %}<span class="pill pill-muted" title="Mês já vencido, nenhum registro da ATI ainda — provisório, dá tempo até o prazo contratual acima.">Em branco/Sem Registro</span>{% endif %}
+          </td>
+          <td>0</td>
+          <td>{{ l.peso }}</td>
+          <td>
+            {% if l.situacao == 'nao_entregue' %}
+            <details>
+              <summary class="field-hint" style="cursor:pointer;">Desconsiderar</summary>
+              <form method="post" action="{% url 'portal:revisao_desconsiderar' %}" class="inline-form" style="margin-top:6px;">
+                {% csrf_token %}
+                <input type="hidden" name="regiao" value="{{ regiao_sel.id }}">
+                <input type="hidden" name="periodo" value="{{ periodo_sel }}">
+                <input type="hidden" name="meta_id" value="{{ l.meta.id }}">
+                <input type="hidden" name="periodo_meta" value="{{ l.periodo }}">
+                <textarea name="justificativa" rows="2" style="width:220px;" placeholder="Justificativa (obrigatória)" required></textarea>
+                <button type="submit" class="btn btn-ghost btn-sm">Tirar do cálculo deste trimestre</button>
+              </form>
+            </details>
+            {% endif %}
+          </td>
+          {% endif %}
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="6">Nenhuma meta Concluída (ou Não Entregue) deste plano no trimestre.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if b.atrasadas %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th colspan="2">Entregas atrasadas de outro trimestre (não contam pra nota deste período)</th></tr></thead>
+      <tbody>
+        {% for l in b.atrasadas %}
+        <tr>
+          <td><a href="{% url 'portal:revisao_detalhe' l.reg.pk %}">{{ l.reg.meta_padrao_monitoramento.codigo }}</a> — {{ l.reg.meta_padrao_monitoramento.descricao|truncatechars:40 }}</td>
+          <td class="field-hint">
+            {% if l.motivo == 'entregue_tarde' %}Prevista pra {{ l.reg.periodo_avaliatorio }}, entregue tardiamente em {{ l.mes_entrega_real }} — não conta pra nota deste trimestre.
+            {% else %}Originalmente prevista pra {{ l.reg.periodo_avaliatorio }} (outro trimestre) — entregue aqui, mas não conta pra nota deste trimestre.{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  <div class="panel-body pad">
+    <div style="font-weight:600;">Nota Final sem Pesquisa de Satisfação: {{ b.resultado_sem_pesquisa|floatformat:2|default:"—" }}</div>
+    <div style="font-weight:600;margin-top:4px;">Resultado (com pesquisa, antes da contribuição da Pesquisa de Satisfação — ainda não implementada): {{ b.resultado|floatformat:2|default:"—" }}</div>
+    <p class="field-hint" style="margin-top:6px;">A "Nota Final com Pesquisa de Satisfação" de verdade (Resultado + contribuição da Pesquisa, peso 0,15) entra quando o campo manual da Pesquisa for implementado — por ora ela ficaria igual ao Resultado acima, sem a parcela da pesquisa.</p>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

@@ -379,6 +379,7 @@ class meta_padrao_monitoramento(models.Model):
     peso = models.SmallIntegerField(verbose_name='Peso')
     indica_quantitativa = models.BooleanField(default=0, db_default=0, verbose_name='Tem critério de quantidade')
     tipo_valor_quantidade = models.CharField(max_length=10, blank=True, null=True, choices=TIPO_VALOR_QUANTIDADE_CHOICES, verbose_name='Tipo do valor de quantidade')
+    rotulo_quantidade = models.CharField(max_length=120, blank=True, null=True, verbose_name='Rótulo da quantidade', db_comment='O que o valor de qtd_metas_aplicadas representa PARA ESTA META — ex. "número de pessoas atingidas", "percentual de conselheiros participantes". Em branco até o time preencher.')
     criterios_qualidade = models.ManyToManyField(criterio_qualidade_meta, through='meta_padrao_monitoramento_criterio', verbose_name='Critérios de qualidade')
     periodicidade_sem_data = models.CharField(max_length=20, default='livre', db_default='livre', choices=PERIODICIDADE_SEM_DATA_CHOICES, verbose_name='Periodicidade (metas sem data fixa)', db_comment='Só relevante para metas totalmente sem data (catalogo_datas.metas_sem_data). "livre" = a ATI registra em qualquer mês (padrão); "ultimo_mes_trimestre" = só liberada pra registro no último mês de cada trimestre (ex.: meta 16).')
     nota_redundancia = models.TextField(blank=True, null=True, verbose_name='Nota de redundância/relação com outra meta', db_comment='Texto fixo mostrado no painel "Informações da Entrega" quando esta meta se relaciona com outra (ex.: mesma evidência, material de apoio de outra). Em branco na maioria das metas.')
@@ -386,6 +387,12 @@ class meta_padrao_monitoramento(models.Model):
     espelha_n_entrega = models.IntegerField(blank=True, null=True, verbose_name='Entrega espelhada', db_comment='O n_entrega de `espelha_meta` cujo conteúdo é copiado. Só tem sentido junto de `espelha_meta`.')
     janela_mes_exato = models.BooleanField(default=False, db_default=False, verbose_name='Janela só no mês exato da entrega', db_comment='Decisão da Irla, 14/10/2026: metas de Prestação de Contas e a PI-2 não devem aparecer antes — nem no início do trimestre (regra padrão), nem no ajuste de ciclo longo (GAP_CICLO_LONGO). Quando True, a janela da entrega é só o próprio mês dela, ignorando as duas regras de antecipação.')
     sugere_processo_de = models.ForeignKey('self', models.PROTECT, blank=True, null=True, related_name='sugerida_por', verbose_name='Sugere processo decisório de', db_comment='Diferente de espelha_meta: aqui só o SELETOR de processo decisório vem pré-preenchido com o mesmo número já escolhido num registro da meta referenciada (mesma região) — evidência/notas continuam preenchidas à parte pela ATI. Ex.: meta 17 sugere o processo da meta 7 (correlação forte, mas conteúdo independente).')
+    # --- Fase 5, item D (16/10/2026): "Sem demanda no mês" — só pras metas com cadência mensal
+    # que dependem de evento externo (hoje: 5 padrão/4 r1r2 "80% dos conselheiros" e PI-3). Não é
+    # mecanismo genérico pra qualquer meta mensal — por isso o flag por meta, não um campo livre.
+    permite_sem_demanda = models.BooleanField(default=False, db_default=False, verbose_name='Permite "Sem demanda no mês"')
+    modelo_declaracao_sem_demanda = models.TextField(blank=True, null=True, verbose_name='Orientação do modelo de declaração',
+        db_comment='Texto de apoio mostrado junto do anexo da declaração de "sem demanda" — em branco até a CAMF enviar o modelo real (mesmo padrão do texto_apoio por critério).')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):
@@ -461,6 +468,9 @@ STATUS_REGISTRO_ENTREGA_CHOICES = [
     ('rejeitado', 'REJEITADO'),
     ('cancelado', 'CANCELADO'),
     ('excluido_fonte', 'EXCLUIDO_FONTE'),
+    # Fase 5, item D (16/10/2026): veredito da CAMF ao aceitar "Sem demanda no mês" — termo novo
+    # de propósito, não reaproveita 'cancelado' (decisão explícita do João).
+    ('confirmado_sem_demanda', 'CONFIRMADO SEM DEMANDA'),
 ]
 
 # Frente B do finalístico (30/09/2026). Os dois eixos da "regra da Irla" (reflexões.csv): quais
@@ -507,12 +517,12 @@ class registro_entrega(models.Model):
     link_url = models.CharField(max_length=500, blank=True, null=True, verbose_name='Link da evidência')
     responsavel = models.CharField(max_length=150, blank=True, null=True, verbose_name='Responsável')
     cpf = models.CharField(max_length=14, blank=True, null=True, verbose_name='CPF do responsável')
-    status = models.CharField(max_length=20, choices=STATUS_REGISTRO_ENTREGA_CHOICES, default='pendente', db_default='pendente', verbose_name='Status')
+    status = models.CharField(max_length=25, choices=STATUS_REGISTRO_ENTREGA_CHOICES, default='pendente', db_default='pendente', verbose_name='Status')
     comentario = models.TextField(blank=True, null=True, verbose_name='Comentário')
     # --- Frente B (30/09/2026): campos do relatório mensal por status × prazo (regra da Irla).
     # Todos nuláveis: a matriz de visibilidade (reflexões.csv) decide quais são preenchidos em cada
     # combinação — ver camf/monitoramento_regras.py. O banco não impõe a matriz (é da aplicação).
-    situacao_execucao = models.CharField(max_length=15, blank=True, null=True, choices=SITUACAO_EXECUCAO_CHOICES, verbose_name='Status da meta', db_comment='O que a ATI reporta sobre a execução (não iniciada/em andamento/concluída). Não confundir com `status`, que é o estado de revisão da CAMF.')
+    situacao_execucao = models.CharField(max_length=15, blank=True, null=True, choices=SITUACAO_EXECUCAO_CHOICES, verbose_name='Execução', db_comment='O que a ATI reporta sobre a execução (não iniciada/em andamento/concluída). Não confundir com `status`, que é o estado de revisão da CAMF.')
     situacao_prazo = models.CharField(max_length=10, blank=True, null=True, choices=SITUACAO_PRAZO_CHOICES, verbose_name='Situação em relação ao prazo')
     justificativa = models.TextField(blank=True, null=True, verbose_name='Justificativa', db_comment='Abre só em "Não iniciada + Atenção" (regra da Irla).')
     metodologia = models.TextField(blank=True, null=True, verbose_name='Metodologia')
@@ -521,6 +531,47 @@ class registro_entrega(models.Model):
     proximos_passos = models.TextField(blank=True, null=True, verbose_name='Próximos passos')
     necessita_acomp_camf = models.BooleanField(default=0, db_default=0, verbose_name='Necessita acompanhamento da CAMF')
     acomp_camf_descricao = models.TextField(blank=True, null=True, verbose_name='Acompanhamento CAMF (descrever)')
+    # --- Fase 5, item D (redesenho 16/10/2026): "Sem demanda no mês" deixou de ser um valor de
+    # `situacao_execucao` (que contaminava o campo da Irla) — vira uma declaração independente,
+    # feita na Seção 3 (Entrega e Evidências), só pras metas elegíveis
+    # (`meta_padrao_monitoramento.permite_sem_demanda=True`). A Execução continua obrigatória e com
+    # os 3 valores normais, qualquer que seja o valor deste campo.
+    sem_demanda_no_mes = models.BooleanField(default=False, db_default=False,
+        verbose_name='Sem demanda/ocorrência no mês',
+        db_comment='Declaração da ATI de que não houve demanda/ocorrência este mês (ex.: reunião de conselho não ocorreu) — exige anexo da declaração (registro_entrega_evidencia, tipo=declaracao_sem_demanda).')
+    # --- Fase 5 (redesenho 15/10/2026), item A: resposta da CAMF ao alerta de acompanhamento.
+    # Cada mês é um registro novo, então o alerta é sempre daquele mês específico — não existe
+    # "reabrir", só responder ou não. Campo único (mesmo padrão minimalista do `comentario` geral
+    # da revisão, sem thread/múltiplas mensagens nesta rodada).
+    resposta_acomp_camf = models.TextField(blank=True, null=True, verbose_name='Resposta da CAMF ao acompanhamento')
+    dt_resposta_acomp_camf = models.DateTimeField(blank=True, null=True, verbose_name='Resposta ao acompanhamento em')
+    resposta_acomp_por = models.ForeignKey(User, models.PROTECT, blank=True, null=True,
+                                           related_name='respostas_acomp_camf', verbose_name='Resposta ao acompanhamento por')
+    # --- Fase 5, item E (redesenho 15/10/2026): janela de complementação com prazo — devolvida só
+    # pelo Consolidado Trimestral (item G/C), nunca direto na Avaliação da Meta. Calculado pela
+    # aplicação (CAMF escolhe 1-30 dias corridos no momento de devolver; nunca passa de 15 dias
+    # úteis após o fim do trimestre — Termo Aditivo, Item 3.4), nunca digitado direto.
+    complementacao_prazo = models.DateField(blank=True, null=True, verbose_name='Prazo de complementação',
+        db_comment='Data-limite pra ATI complementar depois de devolvida (Incompleto/Rejeitado) pelo Consolidado Trimestral.')
+    # --- Fase 5, item B (per-critério/revisão de dados, 19/10/2026): a CAMF pode corrigir a data
+    # de entrega ou a quantidade declaradas pela ATI — recalcula nota_prazo/nota_quantidade de
+    # verdade (gravado em nota_*, não só prévia). Preenchido = usa este valor no cálculo oficial em
+    # vez do declarado; vazio = usa o declarado normalmente.
+    dt_entrega_revisada = models.DateField(blank=True, null=True, verbose_name='Data de entrega (revisada pela CAMF)',
+        db_comment='Quando preenchida, substitui dt_entrega no cálculo de nota_prazo — a ATI continua vendo o valor que declarou.')
+    qtd_metas_aplicadas_revisada = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True,
+        verbose_name='Quantidade aplicada (revisada pela CAMF)',
+        db_comment='Quando preenchida, substitui qtd_metas_aplicadas no cálculo de nota_quantidade.')
+    # --- Snapshot pré-rejeição (achado 19/10/2026): "Rejeitado" zera nota_* na hora (ver item C),
+    # mas enquanto a meta não for DEVOLVIDA (enviado_em ainda preenchido), isso é só rascunho
+    # interno da CAMF — a ATI não pode ver o 0 ainda. Guarda aqui o valor de ANTES da rejeição,
+    # pra "Ver nota do trimestre" (e sua agregação) mostrarem esse valor até a devolução de fato;
+    # limpo ao sair de Rejeitado (volta a não fazer sentido).
+    nota_prazo_pre_rejeicao = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True, verbose_name='Nota de prazo (antes de Rejeitado)')
+    nota_qualidade_pre_rejeicao = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True, verbose_name='Nota de qualidade (antes de Rejeitado)')
+    nota_quantidade_pre_rejeicao = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True, verbose_name='Nota de quantidade (antes de Rejeitado)')
+    nota_item_pre_rejeicao = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True, verbose_name='Nota do item com pesquisa (antes de Rejeitado)')
+    nota_item_sem_pesquisa_pre_rejeicao = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True, verbose_name='Nota do item sem pesquisa (antes de Rejeitado)')
     # --- Redesenho do relatório mensal, Fase 1 (07/10/2026): a trava deixa de ser "alerta de
     # duplicidade" e passa a ser real. `enviado_em` é gravado só pela ação de ENVIAR no panorama
     # (portal/relatorio.py), nunca pelo salvar-rascunho do formulário — o formulário em si não tem
@@ -554,6 +605,7 @@ TIPO_EVIDENCIA_CHOICES = [
     ('criterio', 'Critério de qualidade'),
     ('relatorio', 'Relatório'),
     ('outro', 'Outro'),
+    ('declaracao_sem_demanda', 'Declaração de sem demanda'),
 ]
 
 # Limites do upload (item 12/13 do plano): recusa arquivo grande ou de formato inesperado ANTES de
@@ -594,7 +646,7 @@ class registro_entrega_evidencia(models.Model):
     `tipo='criterio'`, `criterio_qualidade_meta` diz qual critério esta evidência atende."""
     id = models.AutoField(primary_key=True)
     registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
-    tipo = models.CharField(max_length=20, choices=TIPO_EVIDENCIA_CHOICES, default='produto_principal', db_default='produto_principal', verbose_name='Tipo de documento')
+    tipo = models.CharField(max_length=25, choices=TIPO_EVIDENCIA_CHOICES, default='produto_principal', db_default='produto_principal', verbose_name='Tipo de documento')
     criterio_qualidade_meta = models.ForeignKey(criterio_qualidade_meta, models.PROTECT, blank=True, null=True, verbose_name='Critério de qualidade', db_comment='Só quando tipo=criterio: qual critério esta evidência atende.')
     arquivo = models.FileField(upload_to=registro_entrega_evidencia_path, validators=[validar_arquivo_evidencia], verbose_name='Arquivo')
     descricao = models.CharField(max_length=200, blank=True, null=True, verbose_name='Descrição')
@@ -647,7 +699,9 @@ class registro_entrega_espaco(models.Model):
 TIPO_EVENTO_HISTORICO_CHOICES = [
     ('criado', 'Criado'),
     ('enviado', 'Enviado à CAMF'),
-    ('revisado', 'Revisado pela CAMF'),
+    ('revisao_rascunho', 'Rascunho de revisão salvo'),
+    ('revisado', 'Devolvida pela CAMF'),
+    ('resposta_acomp', 'CAMF respondeu acompanhamento'),
 ]
 
 
@@ -665,8 +719,8 @@ class registro_entrega_historico(models.Model):
     registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
     tipo_evento = models.CharField(max_length=20, choices=TIPO_EVENTO_HISTORICO_CHOICES, verbose_name='Evento')
     usuario = models.ForeignKey(User, models.PROTECT, verbose_name='Usuário')
-    status_anterior = models.CharField(max_length=20, blank=True, null=True, choices=STATUS_REGISTRO_ENTREGA_CHOICES, verbose_name='Status anterior')
-    status_novo = models.CharField(max_length=20, blank=True, null=True, choices=STATUS_REGISTRO_ENTREGA_CHOICES, verbose_name='Status novo')
+    status_anterior = models.CharField(max_length=25, blank=True, null=True, choices=STATUS_REGISTRO_ENTREGA_CHOICES, verbose_name='Status anterior')
+    status_novo = models.CharField(max_length=25, blank=True, null=True, choices=STATUS_REGISTRO_ENTREGA_CHOICES, verbose_name='Status novo')
     comentario = models.TextField(blank=True, null=True, verbose_name='Comentário')
     dt_evento = models.DateTimeField(auto_now_add=True, verbose_name='Quando')
     def __str__(self):
@@ -674,3 +728,76 @@ class registro_entrega_historico(models.Model):
     class Meta:
         managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Histórico da entrega', 'Monitoramento - Histórico das entregas'
         ordering = ['registro_entrega', 'dt_evento']
+
+
+class registro_entrega_criterio_revisao(models.Model):
+    """Fase 5, item B (per-critério, 17/10/2026) — a CAMF pode aceitar/recusar um critério de
+    qualidade específico mesmo que a ATI tenha anexado evidência pra ele (ex.: evidência não
+    convincente). `aceito=False` tira o critério da contagem de `nota_qualidade` nesta revisão,
+    recalculando a nota ao vivo na Avaliação da Meta — sem alterar `registro_entrega.nota_*`
+    (que continua sendo a autodeclaração da ATI até a meta ser de fato devolvida; a ATI só vê o
+    resultado desta revisão — status e nota — depois da devolução, nunca antes, confirmado
+    19/10/2026). Comentário por item mora em `registro_entrega_comentario_item`, abaixo."""
+    id = models.AutoField(primary_key=True)
+    registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
+    criterio_qualidade_meta = models.ForeignKey(criterio_qualidade_meta, models.PROTECT, verbose_name='Critério de qualidade')
+    aceito = models.BooleanField(verbose_name='Aceito pela CAMF', db_comment='False = CAMF recusa este critério mesmo com evidência anexada pela ATI — sai da contagem de nota_qualidade desta revisão.')
+    usuario = models.ForeignKey(User, models.PROTECT, verbose_name='Decidido por')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.registro_entrega_id} - {self.criterio_qualidade_meta} - {"aceito" if self.aceito else "recusado"}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Revisão de critério', 'Monitoramento - Revisões de critério'
+        unique_together = (('registro_entrega', 'criterio_qualidade_meta'),)
+        ordering = ['registro_entrega', 'criterio_qualidade_meta']
+
+
+class registro_entrega_comentario_item(models.Model):
+    """Fase 5, item B (comentário por item, 19/10/2026) — a CAMF aponta um comentário pra um item
+    ESPECÍFICO (o produto principal, ou um critério de qualidade em particular), não só o
+    `comentario` geral da meta inteira. Pode existir mesmo quando a ATI não anexou nada pro item
+    (daí não dar pra pendurar em `registro_entrega_evidencia`) — tabela própria, pequena.
+    Visibilidade (Fase 5, "Pontos em aberto"): só aparece pra ATI depois que a meta for de fato
+    DEVOLVIDA (mesma régua do status — `portal.revisao._oculta_status_da_ati`), nunca antes;
+    na tela da ATI, cada comentário aparece junto do slot correspondente em "Entrega e
+    Evidências", não num bloco solto (`relatorio_form.html`)."""
+    id = models.AutoField(primary_key=True)
+    registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
+    tipo = models.CharField(max_length=25, choices=[
+        ('produto_principal', 'Produto principal'), ('criterio', 'Critério de qualidade'),
+        ('prazo', 'Data de entrega'), ('quantidade', 'Quantidade aplicada')], verbose_name='Tipo do item')
+    criterio_qualidade_meta = models.ForeignKey(criterio_qualidade_meta, models.PROTECT, blank=True, null=True, verbose_name='Critério de qualidade', db_comment='Só quando tipo=criterio: qual critério este comentário aponta.')
+    comentario = models.TextField(verbose_name='Comentário')
+    usuario = models.ForeignKey(User, models.PROTECT, verbose_name='Escrito por')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.registro_entrega_id} - {self.get_tipo_display()}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Comentário por item', 'Monitoramento - Comentários por item'
+        unique_together = (('registro_entrega', 'tipo', 'criterio_qualidade_meta'),)
+        ordering = ['registro_entrega', 'tipo', 'criterio_qualidade_meta']
+
+
+class meta_nao_entregue_desconsiderada(models.Model):
+    """Fase 6, item F (16-17/10/2026) — a CAMF pode desconsiderar do cálculo do trimestre uma meta
+    que virou "Não Entregue" (nota 0 sintética, `_metas_nao_entregues` em `portal/revisao.py`) —
+    mecanismo manual já existente no sistema legado, pra evitar que um peso alto distorça a nota
+    do trimestre inteiro quando a CAMF julgar a ausência justificável. Linha SINTÉTICA por
+    natureza (meta, região, período) — não tem `registro_entrega` por trás (nada foi enviado),
+    por isso a tabela própria em vez de um campo no registro. Efeito: a meta sai INTEIRAMENTE do
+    cálculo (nem o peso entra no denominador), não só o 0 é "perdoado"."""
+    id = models.AutoField(primary_key=True)
+    meta_padrao_monitoramento = models.ForeignKey(meta_padrao_monitoramento, models.PROTECT, verbose_name='Meta padrão')
+    regiao = models.ForeignKey(regiao, models.PROTECT, verbose_name='Região')
+    periodo_avaliatorio = models.CharField(max_length=30, verbose_name='Período avaliatório (original da obrigação)')
+    justificativa = models.TextField(verbose_name='Justificativa')
+    usuario = models.ForeignKey(User, models.PROTECT, verbose_name='Decidido por')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    def __str__(self):
+        return f'{self.meta_padrao_monitoramento} - {self.regiao} - {self.periodo_avaliatorio} (desconsiderada)'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Meta não entregue desconsiderada', 'Monitoramento - Metas não entregues desconsideradas'
+        unique_together = (('meta_padrao_monitoramento', 'regiao', 'periodo_avaliatorio'),)
+        ordering = ['-dt_criacao']

@@ -1,28 +1,41 @@
 # -*- coding: utf-8 -*-
-"""Módulo de Revisão (CAMF) do relatório mensal — Fase 1, 08/10/2026 (ver demandas.md).
+"""Módulo de Revisão (CAMF) do relatório mensal — Fase 1 (08/10/2026), redesenhado na Fase 5
+(15/10/2026, ver demandas.md e o plano).
 
-A CAMF lista os relatórios mensais ENVIADOS pelas ATIs (`registro_entrega.enviado_em` não nulo),
-abre o detalhe de qualquer um (de qualquer ATI — `portal/arquivos.py:servir_arquivo` já libera
-`is_staff`/grupo CAMF pra qualquer evidência, nenhuma mudança necessária lá) e registra um
-veredito: `status` (validado/incompleto/rejeitado) + `comentario`. Marcar como "incompleto" zera
-`enviado_em` — como `relatorio.py:relatorio_editar_view` já trava a edição só por esse campo, a ATI
-recupera a edição automaticamente, sem precisar de "janela de complementação" nem campo novo.
+A CAMF lista os relatórios mensais ENVIADOS pelas ATIs, separados por situação (item A: só meta
+Concluída entra como "Pendente de veredito"; "Em andamento"/"Não iniciada" com
+`necessita_acomp_camf` cai na aba "Alertas de acompanhamento", que é resposta/apoio, não revisão
+de nota). A revisão de uma meta Concluída vira duas páginas que se linkam (item B):
+"Avaliação da Meta" (ação — nota, evidência, veredito) e "Registro da ATI" (só leitura da
+narrativa completa).
 
-Zero tabela nova nesta fase: reaproveita `registro_entrega.status` e `.comentario`, que já existiam
-e não eram usados por nenhuma tela até hoje. A trilha de auditoria completa (quem revisou o quê,
-toda vez) é a Fase 2 — schema novo, fica para depois do aval do Paulo.
-
-SÓ LEITURA quanto aos dados da ATI: a única escrita que esta tela faz é o veredito de revisão.
+Importante (item C): salvar um veredito na Avaliação da Meta NUNCA devolve a meta pra ATI direto
+— só grava `status`/`comentario` como sugestão/rascunho. A devolução de fato (zerar `enviado_em` +
+gravar `complementacao_prazo`, a janela de complementação) é ação em lote e consciente, com o
+limite legal do Termo Aditivo (15 dias úteis após o fim do trimestre) — **movida em 17/10/2026**
+da aba "Pendentes de veredito" (antigo Consolidado Trimestral) pra dentro da própria lista da aba
+"Revisão" (`revisao_lista_view`/`revisao_devolver_view`, abaixo): o Consolidado Trimestral virou
+só leitura/agregação (nota do trimestre, "Metas Não Entregues", Pesquisa de Satisfação, prazos do
+Termo Aditivo) — nenhuma ação de devolver/desconsiderar acontece mais lá.
 """
+from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
 
-from ati_camf.models import instituicao, instituicao_regiao
-from camf.models import registro_entrega, registro_entrega_evidencia, registro_entrega_historico
+from ati_camf.models import instituicao, instituicao_regiao, regiao
+from camf import catalogo_datas as cat
+from camf.models import (meta_nao_entregue_desconsiderada, meta_prazo, registro_entrega,
+                         registro_entrega_comentario_item, registro_entrega_criterio_revisao,
+                         registro_entrega_espaco, registro_entrega_evidencia,
+                         registro_entrega_historico)
 
 from .preenchimento import _exigir_staff
 
@@ -41,41 +54,246 @@ def _registros_enviados():
             .order_by('-enviado_em'))
 
 
-@login_required(login_url='portal:login')
-def revisao_lista_view(request):
-    _exigir_staff(request)
-    qs = _registros_enviados()
-
-    status_sel = request.GET.get('status', '')
-    if status_sel:
-        qs = qs.filter(status=status_sel)
-
-    ati_sel = request.GET.get('ati', '')
-    periodo_sel = request.GET.get('periodo', '')
-    if periodo_sel:
-        qs = qs.filter(periodo_avaliatorio=periodo_sel)
-
-    # Instituição não é FK direta do registro (sai da região) — filtra em Python, lista é pequena
-    # (um relatório mensal por meta/região/mês, não por lançamento financeiro).
+def _filtrar_por_ati(qs, ati_sel):
+    """Instituição não é FK direta do registro (sai da região) — filtra em Python, lista é pequena
+    (um relatório mensal por meta/região/mês, não por lançamento financeiro)."""
     linhas = []
     for reg in qs:
         inst = _instituicao_do_registro(reg)
         if ati_sel and (inst is None or inst.nome.lower() != ati_sel.lower()):
             continue
         linhas.append({'reg': reg, 'inst': inst})
+    return linhas
+
+
+def _periodos_do_trimestre(dt_referencia, grupo):
+    """Lista de 'AAAA-MM' cobrindo o trimestre (do grupo) que contém `dt_referencia`."""
+    label = cat._rotulo_do_periodo(dt_referencia, grupo)
+    inicio, fim = cat.intervalo_do_periodo(label, grupo)
+    periodos, ano, mes = [], inicio.year, inicio.month
+    while (ano, mes) <= (fim.year, fim.month):
+        periodos.append(cat.mes_valor(ano, mes))
+        mes += 1
+        if mes > 12:
+            mes, ano = 1, ano + 1
+    return periodos, label
+
+
+def _espacos_trimestre(reg):
+    """Soma os espaços participativos vinculados à MESMA meta+região dentro do trimestre em que a
+    conclusão caiu (Fase 5, item B, 15/10/2026) — não a cadeia inteira desde o início "Em
+    andamento" (frágil se houver lacuna no meio). Apoia a conferência da quantidade declarada e o
+    critério de qualidade "Dados de Participação". Nem toda meta tem espaço vinculado — opcional,
+    não é erro quando vem vazio (achado do João, 15/10/2026 — ex. metas de material impresso)."""
+    from datetime import date
+    if reg.dt_entrega:
+        ref = reg.dt_entrega
+    elif reg.periodo_avaliatorio:
+        ano, mes = cat.parse_mes(reg.periodo_avaliatorio)
+        ref = date(ano, mes, 1)
+    else:
+        return [], 0, None
+    grupo = reg.regiao.grupo_plano_trabalho
+    periodos, label = _periodos_do_trimestre(ref, grupo)
+    registros_trimestre = registro_entrega.objects.filter(
+        meta_padrao_monitoramento=reg.meta_padrao_monitoramento, regiao=reg.regiao,
+        periodo_avaliatorio__in=periodos)
+    vinculos = (registro_entrega_espaco.objects
+               .filter(registro_entrega__in=registros_trimestre)
+               .select_related('espaco_participativo').order_by('espaco_participativo__dt_inicio'))
+    espacos = [v.espaco_participativo for v in vinculos]
+    total = sum((e.num_participantes or 0) for e in espacos)
+    return espacos, total, label
+
+
+def _espacos_do_mes(reg):
+    """Espaços vinculados a ESTE registro específico (não a cadeia do trimestre) — usado pela
+    ficha de meta reutilizável (item F2/B): "Registro da ATI" e "Relatório do Mês"."""
+    vinculos = (registro_entrega_espaco.objects.filter(registro_entrega=reg)
+               .select_related('espaco_participativo').order_by('espaco_participativo__dt_inicio'))
+    return [v.espaco_participativo for v in vinculos]
+
+
+ABAS_REVISAO = ('geral', 'pendentes', 'alertas')
+
+
+def _relatorios_mensais(ati_sel='', periodo_sel=''):
+    """Fase 5, item F2 (16/10/2026) — aba "Relatório Mensal" (1ª aba): uma linha por ATI × mês,
+    não por meta. Só relatórios com pelo menos uma meta já enviada aparecem (mesmo escopo de
+    `enviado_em` do resto da Revisão)."""
+    qs = _registros_enviados()
+    if periodo_sel:
+        qs = qs.filter(periodo_avaliatorio=periodo_sel)
+    grupos = {}
+    for reg in qs:
+        inst = _instituicao_do_registro(reg)
+        if inst is None or (ati_sel and inst.nome.lower() != ati_sel.lower()):
+            continue
+        chave = (inst.id, reg.periodo_avaliatorio)
+        grupos.setdefault(chave, {'inst': inst, 'periodo': reg.periodo_avaliatorio, 'qtd': 0})
+        grupos[chave]['qtd'] += 1
+    return sorted(grupos.values(), key=lambda g: (g['periodo'], g['inst'].nome), reverse=True)
+
+
+@login_required(login_url='portal:login')
+def revisao_lista_view(request):
+    """Fila separada por situação (Fase 5, item A, 15/10/2026): só meta Concluída (há evidência)
+    entra como "Pendente" de verdade — "Em andamento"/"Não iniciada" não tem nota pra validar; o
+    que importa ali é `necessita_acomp_camf`, que vira um alerta separado (pedido de apoio, não
+    revisão). 1ª aba "Relatório Mensal" (item F2, renomeada/reordenada 16/10/2026, era "Geral do
+    mês" em 3º lugar) — uma linha por ATI × mês, abre a subpágina "Relatório do Mês"."""
+    _exigir_staff(request)
+    aba = request.GET.get('aba', 'geral')
+    if aba not in ABAS_REVISAO:
+        aba = 'geral'
+
+    ati_sel = request.GET.get('ati', '')
+    periodo_sel = request.GET.get('periodo', '')
+
+    qs_pendentes = _registros_enviados().filter(situacao_execucao='concluida')
+    qs_alertas = (_registros_enviados()
+                  .filter(necessita_acomp_camf=True)
+                  .exclude(situacao_execucao='concluida'))
+    if periodo_sel:
+        qs_pendentes = qs_pendentes.filter(periodo_avaliatorio=periodo_sel)
+        qs_alertas = qs_alertas.filter(periodo_avaliatorio=periodo_sel)
+
+    status_sel = request.GET.get('status', '')
+    if status_sel and aba == 'pendentes':
+        qs_pendentes = qs_pendentes.filter(status=status_sel)
+
+    linhas_pendentes = _filtrar_por_ati(qs_pendentes, ati_sel)
+    linhas_alertas = _filtrar_por_ati(qs_alertas, ati_sel)
+    relatorios_mensais = _relatorios_mensais(ati_sel, periodo_sel)
+
+    # Fase 5, "Atualização de implementação — 17/10/2026": a devolução pra ATI mora aqui agora
+    # (não mais no Consolidado) — checkbox por linha, só nas que têm veredito Incompleto/Rejeitado
+    # ainda não devolvido (`complementacao_prazo` vazio é o sinal de "ainda não devolvida").
+    pks_aguardando_devolucao = {
+        l['reg'].pk for l in linhas_pendentes
+        if l['reg'].status in ('incompleto', 'rejeitado') and l['reg'].complementacao_prazo is None}
 
     atis = instituicao.objects.filter(instituicao_regiao__dt_fim__isnull=True).distinct().order_by('nome')
     periodos = (_registros_enviados().values_list('periodo_avaliatorio', flat=True)
                 .distinct().order_by('-periodo_avaliatorio'))
 
-    pendentes = sum(1 for l in linhas if l['reg'].status == 'pendente')
+    pendentes_count = sum(1 for l in linhas_pendentes if l['reg'].status == 'pendente')
+    # Alerta respondido não soma mais na contagem "aberta" da aba (item A) — mas continua
+    # listado, com a pílula "Respondido em dd/mm".
+    alertas_abertos_count = sum(1 for l in linhas_alertas if l['reg'].resposta_acomp_camf is None)
     return render(request, 'portal/revisao_lista.html', {
         'pagina_ativa': 'revisao',
-        'linhas': linhas, 'total': len(linhas), 'pendentes': pendentes,
+        'aba': aba,
+        'linhas_pendentes': linhas_pendentes, 'linhas_alertas': linhas_alertas,
+        'relatorios_mensais': relatorios_mensais,
+        'total_pendentes': len(linhas_pendentes), 'total_alertas': len(linhas_alertas),
+        'total_relatorios': len(relatorios_mensais),
+        'pendentes': pendentes_count, 'alertas_abertos': alertas_abertos_count,
         'atis': atis, 'periodos': periodos,
         'status_choices': registro_entrega._meta.get_field('status').choices,
         'status_sel': status_sel, 'ati_sel': ati_sel, 'periodo_sel': periodo_sel,
+        'pks_aguardando_devolucao': pks_aguardando_devolucao,
+        'total_aguardando_devolucao': len(pks_aguardando_devolucao),
+        'prazo_min': PRAZO_COMPLEMENTACAO_MIN_DIAS, 'prazo_max': PRAZO_COMPLEMENTACAO_MAX_DIAS,
     })
+
+
+@login_required(login_url='portal:login')
+def revisao_devolver_view(request):
+    """Fase 5, "Atualização de implementação — 17/10/2026": a devolução pra ATI sai do
+    Consolidado Trimestral e passa a acontecer aqui, direto na aba "Revisão" — junto de onde o
+    veredito é salvo. "Devolver selecionadas" usa os pks marcados; "Devolver todas" aplica a
+    TODAS as linhas aguardando devolução dentro do filtro já aplicado em cima (ATI/Mês/Status) —
+    nunca mais do que isso (nunca "todas as ATIs do sistema"). O prazo de complementação (1-30
+    dias corridos, escolhido aqui) nunca passa do limite legal (Cláusula 3.4, 15 dias úteis após
+    o fim do trimestre de CADA registro — calculado por registro, já que o filtro pode misturar
+    períodos diferentes quando "Mês" = Todos)."""
+    _exigir_staff(request)
+    if request.method != 'POST':
+        return redirect('portal:revisao')
+
+    ati_sel = request.POST.get('ati', '')
+    periodo_sel = request.POST.get('periodo', '')
+    status_sel = request.POST.get('status', '')
+    volta = f"{reverse('portal:revisao')}?aba=pendentes"
+    if ati_sel:
+        volta += f"&ati={ati_sel}"
+    if periodo_sel:
+        volta += f"&periodo={periodo_sel}"
+    if status_sel:
+        volta += f"&status={status_sel}"
+
+    qs = (_registros_enviados()
+         .filter(situacao_execucao='concluida', status__in=['incompleto', 'rejeitado'],
+                 complementacao_prazo__isnull=True))
+    if periodo_sel:
+        qs = qs.filter(periodo_avaliatorio=periodo_sel)
+    candidatas = {l['reg'].pk: l['reg'] for l in _filtrar_por_ati(qs, ati_sel)}
+
+    todas = request.POST.get('devolver_todas') == '1'
+    if todas:
+        pks_selecionadas = list(candidatas.keys())
+    else:
+        pks_selecionadas = [int(pk) for pk in request.POST.getlist('devolver')]
+
+    if not pks_selecionadas:
+        messages.error(request, 'Selecione ao menos uma meta para devolver.')
+        return redirect(volta)
+
+    try:
+        n_dias = int(request.POST.get('prazo_dias') or 0)
+    except ValueError:
+        n_dias = 0
+    n_dias = max(PRAZO_COMPLEMENTACAO_MIN_DIAS,
+                min(PRAZO_COMPLEMENTACAO_MAX_DIAS, n_dias or PRAZO_COMPLEMENTACAO_MIN_DIAS))
+
+    hoje = timezone.now().date()
+    qtd = 0
+    with transaction.atomic():
+        for pk in pks_selecionadas:
+            reg = candidatas.get(pk)
+            if reg is None:
+                continue
+            grupo = reg.regiao.grupo_plano_trabalho
+            ano, mes = cat.parse_mes(reg.periodo_avaliatorio)
+            limite_legal = cat.prazo_limite_ati(date(ano, mes, 1), grupo)
+            prazo = min(hoje + timedelta(days=n_dias), limite_legal)
+            reg.complementacao_prazo = prazo
+            reg.enviado_em = None
+            reg.save()
+            registro_entrega_historico.objects.create(
+                registro_entrega=reg, tipo_evento='revisado', usuario=request.user,
+                status_anterior=reg.status, status_novo=reg.status,
+                comentario=f'Devolvida pela aba Revisão — prazo de complementação até {prazo:%d/%m/%Y}.')
+            qtd += 1
+    if qtd:
+        messages.success(request, f'{qtd} meta(s) devolvida(s) com prazo de complementação.')
+    return redirect(volta)
+
+
+@login_required(login_url='portal:login')
+def revisao_responder_acomp_view(request, pk):
+    """Fase 5, item A (achado 15/10/2026): sem isso, o alerta de acompanhamento nunca "resolve" e
+    a ATI nunca vê retorno. Cada mês é um registro novo — não existe "reabrir", só responder ou
+    não. A resposta fica visível à ATI no painel "Contexto da Entrega" daquele mês/meta."""
+    _exigir_staff(request)
+    reg = get_object_or_404(registro_entrega, pk=pk, necessita_acomp_camf=True)
+    if request.method != 'POST':
+        return redirect('portal:revisao')
+    resposta = (request.POST.get('resposta_acomp_camf') or '').strip()
+    if not resposta:
+        messages.error(request, 'Escreva uma resposta antes de salvar.')
+        return redirect(f"{reverse('portal:revisao')}?aba=alertas")
+    with transaction.atomic():
+        reg.resposta_acomp_camf = resposta
+        reg.dt_resposta_acomp_camf = timezone.now()
+        reg.resposta_acomp_por = request.user
+        reg.save()
+        registro_entrega_historico.objects.create(
+            registro_entrega=reg, tipo_evento='resposta_acomp', usuario=request.user,
+            comentario=resposta)
+    messages.success(request, 'Resposta enviada — a ATI vai ver no painel "Contexto da Entrega".')
+    return redirect(f"{reverse('portal:revisao')}?aba=alertas")
 
 
 # Vereditos que fazem sentido como ação humana de revisão — 'pendente' é o estado inicial (não se
@@ -83,13 +301,176 @@ def revisao_lista_view(request):
 STATUS_REVISAO_ESCOLHIVEIS = ['validado', 'incompleto', 'rejeitado']
 
 
+def _recusados_de(reg):
+    return set(registro_entrega_criterio_revisao.objects
+              .filter(registro_entrega=reg, aceito=False)
+              .values_list('criterio_qualidade_meta_id', flat=True))
+
+
+def _notas_revisadas(reg, regras, recusados_ids=None):
+    """Fase 5, item B (per-critério + revisar data/quantidade, 19/10/2026) — calcula as notas
+    considerando as revisões da CAMF: `dt_entrega_revisada`/`qtd_metas_aplicadas_revisada`
+    (substituem o declarado pela ATI no cálculo, quando preenchidos) e os critérios recusados
+    (`registro_entrega_criterio_revisao`, aceito=False). NÃO persiste nada — quem chama decide
+    gravar. `recusados_ids` é opcional (evita reconsultar quando quem chama já tem o set)."""
+    if recusados_ids is None:
+        recusados_ids = _recusados_de(reg)
+    dt_original, qtd_original = reg.dt_entrega, reg.qtd_metas_aplicadas
+    if reg.dt_entrega_revisada:
+        reg.dt_entrega = reg.dt_entrega_revisada
+    if reg.qtd_metas_aplicadas_revisada is not None:
+        reg.qtd_metas_aplicadas = reg.qtd_metas_aplicadas_revisada
+    try:
+        notas = regras.calcular_notas(reg, recusados=recusados_ids)
+    finally:
+        reg.dt_entrega, reg.qtd_metas_aplicadas = dt_original, qtd_original
+    return notas
+
+
+def _aplicar_notas_ao_registro(reg, notas):
+    for campo, valor in notas.items():
+        setattr(reg, campo, valor)
+
+
+def _salvar_comentario_item(reg, tipo, texto, usuario, criterio=None):
+    """Comentário por item (Fase 5, item B) — upsert se tem texto, remove se ficou vazio. Mesmo
+    padrão pros 4 tipos possíveis (produto_principal/criterio/prazo/quantidade)."""
+    texto = (texto or '').strip()
+    if texto:
+        registro_entrega_comentario_item.objects.update_or_create(
+            registro_entrega=reg, tipo=tipo, criterio_qualidade_meta=criterio,
+            defaults={'comentario': texto, 'usuario': usuario})
+    else:
+        registro_entrega_comentario_item.objects.filter(
+            registro_entrega=reg, tipo=tipo, criterio_qualidade_meta=criterio).delete()
+
+
+NOTAS_ZERADAS = {'nota_prazo': Decimal('0'), 'nota_qualidade': Decimal('0'), 'nota_quantidade': Decimal('0'),
+                 'nota_item': Decimal('0'), 'nota_item_sem_pesquisa': Decimal('0')}
+
+
+def _oculta_status_da_ati(reg):
+    """Fase 5, item C (achado 19/10/2026): "Incompleto"/"Rejeitado" são só um RASCUNHO de
+    veredito enquanto `enviado_em` não for zerado pela devolução de fato (mesma régua de
+    `portal.relatorio.estado_de`/`_relatorio_estado_pill.html`, que já mascara os dois como
+    "Enviado em dd/mm" no panorama principal) — a ATI não pode ver esse rascunho antes da CAMF
+    de fato devolver. "Validado" não precisa de devolução (não há nada pra ATI corrigir), então
+    aparece na hora. Usado pela visão "Ver nota do trimestre" (item H) e pelos comentários por
+    item — enquanto True, mostra "Pendente" e esconde nota/comentário ainda não oficiais."""
+    return reg.status in ('incompleto', 'rejeitado') and reg.enviado_em is not None
+
+
 @login_required(login_url='portal:login')
 def revisao_detalhe_view(request, pk):
     _exigir_staff(request)
+    from camf.models import meta_padrao_monitoramento_criterio
+    from camf import monitoramento_regras as regras
+    import os
+
     reg = get_object_or_404(registro_entrega.objects.select_related('meta_padrao_monitoramento', 'regiao'),
                              pk=pk, enviado_em__isnull=False)
+    if reg.situacao_execucao != 'concluida':
+        # Fase 5, item A: só meta Concluída (há evidência) entra como "Pendente" pra revisão de
+        # nota de verdade — "Em andamento"/"Não iniciada" não tem o que validar aqui.
+        messages.info(request, 'Esta meta ainda não está Concluída — não há nota pra revisar. '
+                               'Se precisar responder ao acompanhamento, use a aba "Alertas".')
+        return redirect(f"{reverse('portal:revisao')}?aba=alertas")
+
+    criterios_qs = list(
+        meta_padrao_monitoramento_criterio.objects
+        .filter(meta_padrao_monitoramento=reg.meta_padrao_monitoramento)
+        .select_related('criterio_qualidade').order_by('criterio_qualidade__nome'))
 
     if request.method == 'POST':
+        # Edição otimista (item F, 16/10/2026): rascunho colaborativo — qualquer analista CAMF
+        # pode continuar o rascunho de qualquer outro, mas sem edição simultânea ao vivo (sem
+        # WebSockets). Usa `dt_atualizacao` (já existe, auto_now) como token de versão — sem
+        # schema novo. Se alguém salvou desde que esta página foi carregada, avisa e NÃO
+        # sobrescreve silenciosamente.
+        token_esperado = request.POST.get('dt_atualizacao_esperada', '')
+        if token_esperado and token_esperado != reg.dt_atualizacao.isoformat():
+            messages.warning(request, 'Outro analista salvou esta revisão enquanto você editava — '
+                                       'confira o que mudou (linha do tempo abaixo) antes de salvar de novo.')
+            return redirect('portal:revisao_detalhe', pk=pk)
+
+        acao = request.POST.get('acao', 'veredito')
+
+        if acao == 'revisar_dados':
+            # Fase 5, item B (19/10/2026) — formulário PRÓPRIO, sem exigir veredito: a CAMF
+            # precisa poder recusar um critério, corrigir data/quantidade ou comentar um item
+            # específico sem ser obrigada a decidir Validado/Incompleto/Rejeitado só pra isso.
+            # **Confirmado 19/10/2026**: fica só PRÉVIA (não grava em nota_qualidade/nota_prazo/
+            # nota_quantidade do registro) — a ATI continua vendo a nota que ela mesma declarou
+            # até a CAMF de fato devolver (o status da revisão, do lado da ATI, também fica
+            # mascarado como "Pendente" até lá — ver `_nota_trimestre_ati`). Única exceção
+            # continua sendo "Rejeitado" (zera de verdade, imediato — ver branch `veredito`
+            # abaixo), que é uma ação deliberadamente mais drástica, não uma revisão fina.
+            with transaction.atomic():
+                for info in criterios_qs:
+                    recusado = request.POST.get(f'recusar_criterio_{info.criterio_qualidade_id}') == '1'
+                    if recusado:
+                        registro_entrega_criterio_revisao.objects.update_or_create(
+                            registro_entrega=reg, criterio_qualidade_meta=info.criterio_qualidade,
+                            defaults={'aceito': False, 'usuario': request.user})
+                    else:
+                        registro_entrega_criterio_revisao.objects.filter(
+                            registro_entrega=reg, criterio_qualidade_meta=info.criterio_qualidade).delete()
+
+                    # Comentário por item (Fase 5, item B — 19/10/2026): um comentário por
+                    # critério, independente de recusa — só visível à ATI quando devolvida
+                    # (mesma régua de `_oculta_status_da_ati`).
+                    coment = (request.POST.get(f'comentario_criterio_{info.criterio_qualidade_id}') or '').strip()
+                    if coment:
+                        registro_entrega_comentario_item.objects.update_or_create(
+                            registro_entrega=reg, tipo='criterio', criterio_qualidade_meta=info.criterio_qualidade,
+                            defaults={'comentario': coment, 'usuario': request.user})
+                    else:
+                        registro_entrega_comentario_item.objects.filter(
+                            registro_entrega=reg, tipo='criterio',
+                            criterio_qualidade_meta=info.criterio_qualidade).delete()
+
+                _salvar_comentario_item(reg, 'produto_principal',
+                                        request.POST.get('comentario_produto_principal'), request.user)
+                _salvar_comentario_item(reg, 'prazo', request.POST.get('comentario_prazo'), request.user)
+                _salvar_comentario_item(reg, 'quantidade', request.POST.get('comentario_quantidade'), request.user)
+
+                from django.utils.dateparse import parse_date
+                dt_rev = (request.POST.get('dt_entrega_revisada') or '').strip()
+                reg.dt_entrega_revisada = parse_date(dt_rev) if dt_rev else None
+                qtd_rev = (request.POST.get('qtd_metas_aplicadas_revisada') or '').strip().replace(',', '.')
+                try:
+                    reg.qtd_metas_aplicadas_revisada = Decimal(qtd_rev) if qtd_rev else None
+                except InvalidOperation:
+                    reg.qtd_metas_aplicadas_revisada = None
+                    messages.warning(request, 'Quantidade revisada inválida — ignorada.')
+
+                # Status automático (Fase 5, item C, achado 19/10/2026 — regra já estava no plano,
+                # nunca tinha sido codificada): sem nenhum ajuste -> Validado automático; qualquer
+                # ajuste (critério recusado, ou data/quantidade revisada) -> Incompleto automático.
+                # "Rejeitado" nunca é automático nos dois sentidos — só a aba "Veredito da CAMF",
+                # abaixo, mexe nele. O analista ainda pode trocar manualmente depois, se discordar
+                # do que o sistema sugeriu.
+                status_anterior = reg.status
+                if status_anterior != 'rejeitado':
+                    tem_ajuste = (bool(_recusados_de(reg)) or reg.dt_entrega_revisada is not None
+                                 or reg.qtd_metas_aplicadas_revisada is not None)
+                    reg.status = 'incompleto' if tem_ajuste else 'validado'
+
+                reg.save()
+                registro_entrega_historico.objects.create(
+                    registro_entrega=reg, tipo_evento='revisao_rascunho', usuario=request.user,
+                    status_anterior=status_anterior, status_novo=reg.status,
+                    comentario='Critérios/data/quantidade/comentários revisados — veredito recalculado automaticamente.')
+            messages.success(request, f'Revisão salva — veredito automático: {reg.get_status_display()}. '
+                                       'A ATI só vê isso depois que a meta for devolvida na aba "Revisão".')
+            return redirect('portal:revisao_detalhe', pk=pk)
+
+        # Fase 5, item C (redesenho 15/10/2026, confirmado pelo João): a Avaliação da Meta NUNCA
+        # mais devolve a meta pra ATI diretamente — só salva o veredito sugerido/ajustado (rascunho
+        # ou definitivo) junto do registro. `enviado_em` não é mais tocado aqui; a devolução de
+        # fato (zerar enviado_em + gravar complementacao_prazo) é ação em lote e consciente, feita
+        # na aba "Revisão" (revisao_devolver_view) — nunca efeito colateral de salvar uma meta
+        # isolada.
         novo_status = request.POST.get('status')
         if novo_status not in STATUS_REVISAO_ESCOLHIVEIS:
             messages.error(request, 'Escolha um status de revisão válido.')
@@ -97,47 +478,371 @@ def revisao_detalhe_view(request, pk):
         status_anterior = reg.status
         comentario = (request.POST.get('comentario') or '').strip() or None
         with transaction.atomic():
+            # "Rejeitado" zera as notas (achado 17/10/2026) — caso drástico, trava a contribuição
+            # do registro em 0 enquanto ESTIVER rejeitado. Reversível: ao sair de Rejeitado, as
+            # notas são recalculadas considerando os critérios recusados e data/quantidade
+            # revisadas que já estiverem salvos (mesma régua de `revisar_dados`).
+            #
+            # Snapshot pré-rejeição (achado 19/10/2026): o 0 é gravado de verdade na hora, mas
+            # enquanto a meta não for DEVOLVIDA isso ainda é só rascunho interno — a ATI não pode
+            # ver o 0 antes disso (ver `_oculta_status_da_ati`/`_nota_trimestre_ati`). Guarda o
+            # valor de ANTES da rejeição só na PRIMEIRA transição pra Rejeitado (não sobrescreve
+            # se já estava rejeitado); limpa de novo ao sair, pra não ficar sujeira pra próxima vez.
+            if novo_status == 'rejeitado':
+                if status_anterior != 'rejeitado':
+                    reg.nota_prazo_pre_rejeicao = reg.nota_prazo
+                    reg.nota_qualidade_pre_rejeicao = reg.nota_qualidade
+                    reg.nota_quantidade_pre_rejeicao = reg.nota_quantidade
+                    reg.nota_item_pre_rejeicao = reg.nota_item
+                    reg.nota_item_sem_pesquisa_pre_rejeicao = reg.nota_item_sem_pesquisa
+                _aplicar_notas_ao_registro(reg, NOTAS_ZERADAS)
+            elif status_anterior == 'rejeitado':
+                _aplicar_notas_ao_registro(reg, _notas_revisadas(reg, regras))
+                reg.nota_prazo_pre_rejeicao = reg.nota_qualidade_pre_rejeicao = None
+                reg.nota_quantidade_pre_rejeicao = None
+                reg.nota_item_pre_rejeicao = reg.nota_item_sem_pesquisa_pre_rejeicao = None
+
             reg.status = novo_status
             reg.comentario = comentario
-            if novo_status == 'incompleto':
-                reg.enviado_em = None
             reg.save()
             registro_entrega_historico.objects.create(
-                registro_entrega=reg, tipo_evento='revisado', usuario=request.user,
+                registro_entrega=reg, tipo_evento='revisao_rascunho', usuario=request.user,
                 status_anterior=status_anterior, status_novo=novo_status, comentario=comentario)
-        if novo_status == 'incompleto':
-            messages.success(request, 'Marcado como incompleto — a edição voltou a ficar aberta para a ATI.')
-            return redirect('portal:revisao')
-        messages.success(request, 'Revisão registrada.')
+        messages.success(request, 'Rascunho da revisão salvo. A devolução pra ATI (se for o caso) '
+                                   'acontece na aba "Revisão".')
         return redirect('portal:revisao_detalhe', pk=pk)
 
-    from camf.models import meta_padrao_monitoramento_criterio
-    from camf import monitoramento_regras as regras
-    import os
-
     inst = _instituicao_do_registro(reg)
-    notas = regras.calcular_notas(reg)
+    recusados_ids = _recusados_de(reg)
+    # Achado 19/10/2026: enquanto Rejeitado, o painel "Notas (calculadas)" tem que mostrar os
+    # mesmos zeros gravados no registro — antes ele sempre recalculava ao vivo (ignorando o
+    # Rejeitado), mostrando o valor original/ajustado por critério em vez de 0 em tudo.
+    notas = dict(NOTAS_ZERADAS) if reg.status == 'rejeitado' else _notas_revisadas(reg, regras, recusados_ids=recusados_ids)
     evidencias = list(registro_entrega_evidencia.objects.filter(registro_entrega=reg))
     for e in evidencias:
         e.nome_arquivo = os.path.basename(e.arquivo.name)
-    criterios_info = list(
-        meta_padrao_monitoramento_criterio.objects
-        .filter(meta_padrao_monitoramento=reg.meta_padrao_monitoramento)
-        .select_related('criterio_qualidade').order_by('criterio_qualidade__nome'))
+    comentarios_criterio = {
+        c.criterio_qualidade_meta_id: c.comentario
+        for c in registro_entrega_comentario_item.objects.filter(registro_entrega=reg, tipo='criterio')}
+    comentario_pp = (registro_entrega_comentario_item.objects
+                     .filter(registro_entrega=reg, tipo='produto_principal').values_list('comentario', flat=True).first())
+    comentario_prazo = (registro_entrega_comentario_item.objects
+                        .filter(registro_entrega=reg, tipo='prazo').values_list('comentario', flat=True).first())
+    comentario_quantidade = (registro_entrega_comentario_item.objects
+                            .filter(registro_entrega=reg, tipo='quantidade').values_list('comentario', flat=True).first())
+    criterios_info = criterios_qs
     for info in criterios_info:
         info.evidencias = [e for e in evidencias
                            if e.tipo == 'criterio' and e.criterio_qualidade_meta_id == info.criterio_qualidade_id]
+        info.recusado = info.criterio_qualidade_id in recusados_ids
+        info.comentario_item = comentarios_criterio.get(info.criterio_qualidade_id, '')
 
     historico = (registro_entrega_historico.objects.filter(registro_entrega=reg)
                 .select_related('usuario').order_by('dt_evento'))
+    espacos_trimestre, espacos_total, espacos_trimestre_label = _espacos_trimestre(reg)
 
     return render(request, 'portal/revisao_detalhe.html', {
         'pagina_ativa': 'revisao',
         'registro': reg, 'instituicao': inst, 'notas': notas,
-        'criterios_info': criterios_info,
+        'criterios_info': criterios_info, 'comentario_produto_principal': comentario_pp or '',
+        'comentario_prazo': comentario_prazo or '', 'comentario_quantidade': comentario_quantidade or '',
         'evidencias_produto_principal': [e for e in evidencias if e.tipo == 'produto_principal'],
         'evidencias_outras': [e for e in evidencias if e.tipo in ('relatorio', 'outro')],
         'status_choices': [(v, l) for v, l in registro_entrega._meta.get_field('status').choices
                            if v in STATUS_REVISAO_ESCOLHIVEIS],
         'historico': historico,
+        'espacos_trimestre': espacos_trimestre, 'espacos_total': espacos_total,
+        'espacos_trimestre_label': espacos_trimestre_label,
+        'dt_atualizacao_token': reg.dt_atualizacao.isoformat(),
+    })
+
+
+@login_required(login_url='portal:login')
+def revisao_individual_view(request, pk):
+    """Página "Registro da ATI" (Fase 5, item B, 15/10/2026): só leitura do que a ATI preencheu —
+    narrativa completa, espaços participativos SÓ do mês (a soma do trimestre é exclusiva da
+    página "Avaliação da Meta") e histórico (alerta de revisão pendente + link pro mês anterior
+    da mesma meta). Nunca mostra nota/evidência — isso é só na Avaliação da Meta."""
+    _exigir_staff(request)
+    reg = get_object_or_404(registro_entrega.objects.select_related('meta_padrao_monitoramento', 'regiao'),
+                             pk=pk, enviado_em__isnull=False)
+    inst = _instituicao_do_registro(reg)
+    reg.espacos_mes = _espacos_do_mes(reg)   # consumido pela ficha reutilizável (_revisao_ficha_meta.html)
+
+    registro_anterior = (registro_entrega.objects
+                         .filter(meta_padrao_monitoramento=reg.meta_padrao_monitoramento,
+                                 regiao=reg.regiao, enviado_em__isnull=False)
+                         .exclude(pk=reg.pk).filter(periodo_avaliatorio__lt=reg.periodo_avaliatorio)
+                         .order_by('-periodo_avaliatorio').first())
+
+    return render(request, 'portal/revisao_individual.html', {
+        'pagina_ativa': 'revisao',
+        'registro': reg, 'instituicao': inst,
+        'registro_anterior': registro_anterior,
+    })
+
+
+@login_required(login_url='portal:login')
+def revisao_relatorio_mes_view(request, instituicao_id, periodo):
+    """Página "Relatório do Mês" (Fase 5, item F2, 16/10/2026) — ATI × mês: Quadro Resumo de
+    todas as metas já enviadas naquele mês (qualquer situação) seguido de TODAS as fichas por
+    extenso, inline, reaproveitando a MESMA ficha da página "Registro da ATI"
+    (_revisao_ficha_meta.html) — monta uma vez, usa nos dois lugares (e no PDF/3b, quando existir).
+    """
+    _exigir_staff(request)
+    inst = get_object_or_404(instituicao, pk=instituicao_id)
+    regioes_ids = (instituicao_regiao.objects
+                  .filter(instituicao=inst, dt_fim__isnull=True).values_list('regiao_id', flat=True))
+    registros = list(registro_entrega.objects
+                     .filter(regiao_id__in=regioes_ids, periodo_avaliatorio=periodo, enviado_em__isnull=False)
+                     .select_related('meta_padrao_monitoramento', 'regiao')
+                     .order_by('meta_padrao_monitoramento__codigo'))
+    if not registros:
+        raise Http404
+    for reg in registros:
+        reg.espacos_mes = _espacos_do_mes(reg)
+        reg.n_evidencias = registro_entrega_evidencia.objects.filter(registro_entrega=reg).count()
+
+    return render(request, 'portal/revisao_relatorio_mes.html', {
+        'pagina_ativa': 'revisao',
+        'instituicao': inst, 'periodo': periodo, 'registros': registros,
+    })
+
+
+# =============================================================================================
+# Consolidado Trimestral (Fase 5, item G — 15/10/2026; devolução MOVIDA pra aba "Revisão" em
+# 17/10/2026 — ver nota no topo do arquivo). Virou só leitura/agregação: nota do trimestre
+# (incluindo "Metas Não Entregues", Fase 6 item C) + a trava definitiva do item E (entrega
+# tardia nunca "sobe" a nota do trimestre original) + desconsiderar (item F).
+#
+# AINDA NÃO NESTA ETAPA: Pesquisa de Satisfação (tabela nova); datas manuais do Termo Aditivo
+# (Itens 3.4/3.5); "Fechar avaliação oficial" (liga no `avaliacao_desempenho_ati`).
+
+PRAZO_COMPLEMENTACAO_MIN_DIAS = 1
+PRAZO_COMPLEMENTACAO_MAX_DIAS = 30
+
+
+def _eh_pi(meta):
+    return meta.codigo.upper().startswith('PI')
+
+
+def _trimestres_disponiveis(grupo):
+    """Rótulos de trimestre ('3º Trimestre de 2026') cobertos pelo catálogo de datas do grupo —
+    do mais recente ao mais antigo, sem repetir."""
+    vistos = []
+    for m in cat.meses_disponiveis(grupo):
+        ano, mes = cat.parse_mes(m['valor'])
+        label = cat._rotulo_do_periodo(date(ano, mes, 1), grupo)
+        if label not in vistos:
+            vistos.append(label)
+    return vistos
+
+
+def _periodos_do_label(label, grupo):
+    inicio, fim = cat.intervalo_do_periodo(label, grupo)
+    periodos, ano, mes = [], inicio.year, inicio.month
+    while (ano, mes) <= (fim.year, fim.month):
+        periodos.append(cat.mes_valor(ano, mes))
+        mes += 1
+        if mes > 12:
+            mes, ano = 1, ano + 1
+    return periodos
+
+
+def _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos):
+    """Fase 6, itens C/E (16-17/10/2026, refinado 19/10/2026): entregas DATADAS devidas em algum
+    mês deste período, sem registro Concluído pra aquele mês específico. Três estados, conforme
+    achado do João (19/10/2026 — ele notou que o quadro "Ver nota do trimestre" só mostrava algo
+    quando já existia um rascunho salvo, e queria ver TODAS as metas previstas, mesmo em branco):
+
+    - **'sem_registro'**: a entrega da meta já venceu (hoje > `meta_prazo.data_prevista`, prazo
+      ESPECÍFICO daquela entrega, não o do trimestre inteiro) e não existe NENHUM `registro_entrega`
+      — rótulo "Em branco/Sem Registro", nota 0 — mas ainda PROVISÓRIO (a ATI pode preencher e
+      enviar antes do prazo contratual do trimestre; a nota recalcula na próxima vez que a página
+      carregar).
+    - **'pendente'**: mesma régua de vencimento, mas já existe algum `registro_entrega` (rascunho,
+      Em andamento etc., só não Concluído ainda) — rótulo "Pendente", sem nota (não entra na
+      média enquanto não for decidido).
+    - **'nao_entregue'**: só depois que o prazo CONTRATUAL do trimestre inteiro
+      (`cat.prazo_limite_ati`) também já passou — aí vira oficial, PERMANENTE (trava a nota em 0
+      pra sempre neste trimestre, mesmo com entrega tardia depois — item E) e pode ser
+      desconsiderada pela CAMF (item F, só se aplica a este estado).
+
+    Desconsideradas (item F) só saem da lista quando já estão em 'nao_entregue' — não faz sentido
+    desconsiderar algo que ainda é só um aviso provisório."""
+    fim_periodo = cat.intervalo_do_periodo(periodo_sel, grupo)[1]
+    limite_trimestre = cat.prazo_limite_ati(fim_periodo, grupo)
+    hoje = timezone.now().date()
+    trimestre_fechado = hoje > limite_trimestre
+    desconsideradas = set(meta_nao_entregue_desconsiderada.objects
+                          .filter(regiao=regiao_obj, periodo_avaliatorio__in=periodos)
+                          .values_list('meta_padrao_monitoramento_id', 'periodo_avaliatorio'))
+    resultado = []
+    for p_valor in periodos:
+        ano, mes = cat.parse_mes(p_valor)
+        entregas = (meta_prazo.objects
+                   .filter(meta_padrao_monitoramento__grupo_plano_trabalho=grupo,
+                           data_prevista__year=ano, data_prevista__month=mes)
+                   .select_related('meta_padrao_monitoramento'))
+        for mp in entregas:
+            if hoje < mp.data_prevista:
+                continue  # a entrega específica ainda nem venceu
+            meta = mp.meta_padrao_monitoramento
+            registros_do_periodo = list(registro_entrega.objects.filter(
+                meta_padrao_monitoramento=meta, regiao=regiao_obj, periodo_avaliatorio=p_valor))
+            if any(r.situacao_execucao == 'concluida' for r in registros_do_periodo):
+                continue  # já tem registro Concluído — vira linha 'registro' normal, não aqui
+            if trimestre_fechado:
+                if (meta.id, p_valor) in desconsideradas:
+                    continue
+                situacao = 'nao_entregue'
+            else:
+                situacao = 'pendente' if registros_do_periodo else 'sem_registro'
+            resultado.append({'meta': meta, 'periodo': p_valor, 'situacao': situacao,
+                              'registro': registros_do_periodo[0] if registros_do_periodo else None})
+    return resultado
+
+
+def _notas_do_trimestre(regiao_obj, periodo_sel, grupo, periodos):
+    """Nota Item × Peso → Resultado por Plano de Trabalho. Fase 6 (16-17/10/2026): inclui as
+    linhas sintéticas "Metas Não Entregues" (nota 0, item C) e aplica a trava definitiva do item
+    E — entrega registrada DEPOIS do prazo_limite_ati do período contribui 0 na soma, não o
+    nota_item real, mesmo que tenha sido concluída e revisada (o registro em si não é alterado,
+    isso é só leitura/agregação)."""
+    fim_periodo = cat.intervalo_do_periodo(periodo_sel, grupo)[1]
+    limite = cat.prazo_limite_ati(fim_periodo, grupo)
+    registros = (registro_entrega.objects
+                .filter(regiao=regiao_obj, situacao_execucao='concluida', periodo_avaliatorio__in=periodos)
+                .select_related('meta_padrao_monitoramento').order_by('meta_padrao_monitoramento__codigo'))
+    nao_entregues = _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos)
+
+    blocos = {'anexo_i1': [], 'participacao_informada': []}
+    for reg in registros:
+        atrasada_demais = bool(reg.dt_entrega) and reg.dt_entrega > limite
+        linha = {'tipo': 'registro', 'reg': reg, 'atrasada_demais': atrasada_demais,
+                 'peso': reg.meta_padrao_monitoramento.peso,
+                 'nota_contribuicao': Decimal('0') if atrasada_demais else reg.nota_item,
+                 'nota_contribuicao_sem_pesquisa': Decimal('0') if atrasada_demais else reg.nota_item_sem_pesquisa}
+        blocos['participacao_informada' if _eh_pi(reg.meta_padrao_monitoramento) else 'anexo_i1'].append(linha)
+    for ne in nao_entregues:
+        # 'pendente' não tem nota ainda (não entra na média); 'sem_registro'/'nao_entregue' contam 0.
+        nota = None if ne['situacao'] == 'pendente' else Decimal('0')
+        linha = {'tipo': 'nao_entregue', 'situacao': ne['situacao'], 'meta': ne['meta'],
+                 'periodo': ne['periodo'], 'regiao': regiao_obj, 'registro': ne['registro'],
+                 'peso': ne['meta'].peso,
+                 'nota_contribuicao': nota, 'nota_contribuicao_sem_pesquisa': nota}
+        blocos['participacao_informada' if _eh_pi(ne['meta']) else 'anexo_i1'].append(linha)
+
+    def _media_ponderada(linhas, campo):
+        validas = [l for l in linhas if l[campo] is not None]
+        soma_peso = sum(l['peso'] for l in validas)
+        soma_ponderada = sum(l['peso'] * l[campo] for l in validas)
+        return soma_ponderada / soma_peso if soma_peso else None
+
+    resultados, resultados_sem_pesquisa = {}, {}
+    for chave, linhas in blocos.items():
+        resultados[chave] = _media_ponderada(linhas, 'nota_contribuicao')
+        resultados_sem_pesquisa[chave] = _media_ponderada(linhas, 'nota_contribuicao_sem_pesquisa')
+    return blocos, resultados, resultados_sem_pesquisa
+
+
+def _entregas_atrasadas_fora_do_trimestre(regiao_obj, grupo, periodos):
+    """Fase 6, item E ("Pedido novo do João", 16/10, precisado 17/10/2026) — uma entrega
+    Concluída cujo `periodo_avaliatorio` (mês ORIGINAL da obrigação) e cujo `dt_entrega` (mês real
+    da entrega) caem em TRIMESTRES DIFERENTES: nunca conta pra nota de nenhum dos dois (o filtro já
+    é por `periodo_avaliatorio__in=periodos`, então isso já "não conta" de graça — ver
+    `_notas_do_trimestre`) — mas precisa aparecer, só pra contexto/transparência, numa lista
+    PRÓPRIA, nos DOIS trimestres: no original (mostrando que foi resolvida tardiamente, mesmo sem
+    mudar o 0 que já está em "Não Entregue" lá) e no trimestre em que a entrega de fato aconteceu
+    (mostrando que chegou aqui mas não conta pra nota DESTE trimestre)."""
+    ano_ini, mes_ini = cat.parse_mes(periodos[0])
+    ano_fim, mes_fim = cat.parse_mes(periodos[-1])
+    inicio = date(ano_ini, mes_ini, 1)
+    if mes_fim == 12:
+        fim = date(ano_fim + 1, 1, 1) - timedelta(days=1)
+    else:
+        fim = date(ano_fim, mes_fim + 1, 1) - timedelta(days=1)
+
+    candidatos = (registro_entrega.objects
+                 .filter(Q(periodo_avaliatorio__in=periodos) | Q(dt_entrega__range=(inicio, fim)),
+                         regiao=regiao_obj, situacao_execucao='concluida', dt_entrega__isnull=False)
+                 .exclude(periodo_avaliatorio__isnull=True)
+                 .select_related('meta_padrao_monitoramento'))
+    blocos = {'anexo_i1': [], 'participacao_informada': []}
+    for reg in candidatos:
+        mes_entrega_valor = cat.mes_valor(reg.dt_entrega.year, reg.dt_entrega.month)
+        original_no_trimestre = reg.periodo_avaliatorio in periodos
+        entrega_no_trimestre = mes_entrega_valor in periodos
+        if original_no_trimestre and not entrega_no_trimestre:
+            linha = {'reg': reg, 'motivo': 'entregue_tarde', 'mes_entrega_real': mes_entrega_valor}
+        elif entrega_no_trimestre and not original_no_trimestre:
+            linha = {'reg': reg, 'motivo': 'de_trimestre_anterior'}
+        else:
+            continue  # os dois dentro (caso normal) ou os dois fora (não é deste trimestre)
+        blocos['participacao_informada' if _eh_pi(reg.meta_padrao_monitoramento) else 'anexo_i1'].append(linha)
+    return blocos
+
+
+@login_required(login_url='portal:login')
+def revisao_desconsiderar_view(request):
+    """Fase 6, item F (16-17/10/2026) — a CAMF pode tirar uma meta "Não Entregue" (sintética, sem
+    `registro_entrega`) do cálculo do trimestre, com justificativa obrigatória e auditável.
+    Efeito: a meta sai INTEIRAMENTE do cálculo (nem o peso entra no denominador), não só o 0 é
+    "perdoado". Acessível a partir do Consolidado Trimestral, onde a linha aparece."""
+    _exigir_staff(request)
+    if request.method != 'POST':
+        return redirect('portal:revisao_consolidado')
+    regiao_sel_id = request.POST.get('regiao')
+    periodo_sel = request.POST.get('periodo')
+    meta_id = request.POST.get('meta_id')
+    periodo_meta = request.POST.get('periodo_meta')
+    justificativa = (request.POST.get('justificativa') or '').strip()
+    volta = f"{reverse('portal:revisao_consolidado')}?regiao={regiao_sel_id}&periodo={periodo_sel}"
+    if not justificativa:
+        messages.error(request, 'Escreva uma justificativa antes de desconsiderar.')
+        return redirect(volta)
+    reg_obj = get_object_or_404(regiao, pk=regiao_sel_id)
+    from camf.models import meta_padrao_monitoramento
+    meta_obj = get_object_or_404(meta_padrao_monitoramento, pk=meta_id)
+    meta_nao_entregue_desconsiderada.objects.update_or_create(
+        meta_padrao_monitoramento=meta_obj, regiao=reg_obj, periodo_avaliatorio=periodo_meta,
+        defaults={'justificativa': justificativa, 'usuario': request.user})
+    messages.success(request, f'Meta {meta_obj.codigo} ({periodo_meta}) desconsiderada do cálculo deste trimestre.')
+    return redirect(volta)
+
+
+@login_required(login_url='portal:login')
+def revisao_consolidado_view(request):
+    _exigir_staff(request)
+    regioes = regiao.objects.filter(instituicao_regiao__dt_fim__isnull=True).distinct().order_by('codigo')
+    regiao_sel_id = request.GET.get('regiao') or (regioes.first().id if regioes else None)
+    reg_obj = regioes.filter(id=regiao_sel_id).first()
+    grupo = reg_obj.grupo_plano_trabalho if reg_obj else 'padrao'
+    trimestres = _trimestres_disponiveis(grupo)
+    periodo_sel = request.GET.get('periodo') or (trimestres[0] if trimestres else None)
+
+    periodos = _periodos_do_label(periodo_sel, grupo) if periodo_sel else []
+    if reg_obj and periodo_sel:
+        blocos, resultados, resultados_sem_pesquisa = _notas_do_trimestre(reg_obj, periodo_sel, grupo, periodos)
+        atrasadas = _entregas_atrasadas_fora_do_trimestre(reg_obj, grupo, periodos)
+    else:
+        blocos, resultados, resultados_sem_pesquisa = {}, {}, {}
+        atrasadas = {}
+    blocos_view = [
+        {'rotulo': 'Anexo I.1', 'linhas': blocos.get('anexo_i1', []), 'resultado': resultados.get('anexo_i1'),
+         'resultado_sem_pesquisa': resultados_sem_pesquisa.get('anexo_i1'),
+         'atrasadas': atrasadas.get('anexo_i1', [])},
+        {'rotulo': 'Participação Informada', 'linhas': blocos.get('participacao_informada', []),
+         'resultado': resultados.get('participacao_informada'),
+         'resultado_sem_pesquisa': resultados_sem_pesquisa.get('participacao_informada'),
+         'atrasadas': atrasadas.get('participacao_informada', [])},
+    ]
+    trimestre_fim = cat.intervalo_do_periodo(periodo_sel, grupo)[1] if periodo_sel else None
+    prazo_limite = cat.prazo_limite_ati(trimestre_fim, grupo) if trimestre_fim else None
+
+    return render(request, 'portal/revisao_consolidado.html', {
+        'pagina_ativa': 'revisao',
+        'regioes': regioes, 'regiao_sel': reg_obj, 'trimestres': trimestres, 'periodo_sel': periodo_sel,
+        'blocos_view': blocos_view,
+        'trimestre_fim': trimestre_fim, 'prazo_limite_ati': prazo_limite,
     })

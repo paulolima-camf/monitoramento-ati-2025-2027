@@ -30,14 +30,19 @@ from camf import catalogo_datas as cat
 from camf import monitoramento_regras as regras
 from camf.models import (criterio_qualidade_meta, meta_padrao_monitoramento,
                          meta_padrao_monitoramento_criterio, meta_prazo, meta_regra_quantidade,
-                         registro_entrega, registro_entrega_atividade, registro_entrega_espaco,
-                         registro_entrega_evidencia, registro_entrega_historico)
+                         registro_entrega, registro_entrega_atividade, registro_entrega_comentario_item,
+                         registro_entrega_espaco, registro_entrega_evidencia, registro_entrega_historico)
 
 from .views import escopo_do_usuario, instituicoes_do_usuario
 
 # Campos de texto do relatório (nome do input = nome do campo no model).
 CAMPOS_TEXTO = ['justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos',
                 'acomp_camf_descricao']
+
+# Estados de rascunho a partir dos quais dá pra clicar "Enviar" no panorama (Fase 1c, item I,
+# 15/10/2026): enviar incompleto passou a ser permitido, com alerta — deixou de exigir
+# 'rascunho_completo' sozinho.
+RASCUNHO_ENVIAVEL = ('rascunho_completo', 'rascunho_incompleto')
 
 
 _RE_NUM_CODIGO = re.compile(r'(\D*)(\d+)')
@@ -90,10 +95,87 @@ def _contexto(request, insts, extra=None):
     return ctx
 
 
+def _espacos_do_mes_ref(inst, periodo_avaliatorio):
+    """Fase 5, item B (Frente A) — a lista de espaços participativos SELECIONÁVEIS só mostra os
+    do MÊS de referência do relatório (achado do João, 16/10/2026, corrigido 19/10/2026): antes
+    mostrava qualquer mês da instituição inteira, o que confundia a ATI (ex.: outubro listando
+    espaço de setembro). Sem mês conhecido ainda (tela "Novo relatório" antes de escolher o mês),
+    não filtra — não tem como saber qual mês mostrar."""
+    qs = espaco_participativo.objects.filter(atividade__plano__instituicao=inst)
+    mes = cat.parse_mes(periodo_avaliatorio) if periodo_avaliatorio else None
+    if mes:
+        qs = qs.filter(dt_inicio__year=mes[0], dt_inicio__month=mes[1])
+    return list(qs.select_related('atividade', 'categoria_espaco_participativo')[:500])
+
+
 def _registros_da_conta(insts):
     regioes = regiao.objects.filter(instituicao_regiao__instituicao__in=insts)
     return (registro_entrega.objects.filter(regiao__in=regioes)
             .select_related('meta_padrao_monitoramento', 'regiao'))
+
+
+def _nota_trimestre_ati(regioes_mostrar, trimestre_label, grupo, meses_trimestre):
+    """Fase 6, item H (19/10/2026) — "Ver nota do trimestre" do lado da própria ATI: reaproveita o
+    MESMO motor que o Consolidado da CAMF usa (`portal.revisao._notas_do_trimestre`, inclui a
+    linha sintética "Não Entregue" e a trava definitiva de entrega tardia, item E), só agregando
+    por TODAS as regiões da instituição (ex. Guaicuy R4+R5) em vez de uma região escolhida
+    livremente pela CAMF. Sem ações de devolver/desconsiderar — essa visão é só leitura."""
+    from portal.revisao import _notas_do_trimestre, _oculta_status_da_ati, _entregas_atrasadas_fora_do_trimestre
+    combinados = {'anexo_i1': [], 'participacao_informada': []}
+    atrasadas_combinadas = {'anexo_i1': [], 'participacao_informada': []}
+    for reg_obj in regioes_mostrar:
+        blocos, _resultados, _resultados_sem = _notas_do_trimestre(
+            reg_obj, trimestre_label, grupo, meses_trimestre)
+        atrasadas = _entregas_atrasadas_fora_do_trimestre(reg_obj, grupo, meses_trimestre)
+        for chave in combinados:
+            combinados[chave].extend(blocos.get(chave, []))
+            atrasadas_combinadas[chave].extend(atrasadas.get(chave, []))
+
+    # Achado 19/10/2026: "Incompleto"/"Rejeitado" ainda são só um rascunho de veredito enquanto a
+    # CAMF não devolver de fato (mesma régua do panorama principal, `estado_de`/
+    # `_relatorio_estado_pill.html`) — a própria ATI não pode ver esse rascunho aqui antes da
+    # devolução. Marca a linha pra o template mostrar "Pendente" no lugar.
+    for linha in combinados['anexo_i1'] + combinados['participacao_informada']:
+        if linha['tipo'] == 'registro':
+            reg = linha['reg']
+            oculto = _oculta_status_da_ati(reg)
+            linha['oculta_status'] = oculto
+            # "Rejeitado" zera nota_item de verdade e na hora (ver portal.revisao, item C) — mas
+            # enquanto não devolvida, isso ainda é só rascunho interno (achado 19/10/2026): usa o
+            # snapshot de ANTES da rejeição (nota_item_pre_rejeicao e companhia) tanto na linha
+            # quanto na soma do trimestre abaixo, não o 0 oficial — senão a nota do trimestre
+            # inteiro já cairia antes da CAMF decidir de fato devolver.
+            if oculto and reg.status == 'rejeitado':
+                linha['nota_contribuicao'] = reg.nota_item_pre_rejeicao
+                linha['nota_contribuicao_sem_pesquisa'] = reg.nota_item_sem_pesquisa_pre_rejeicao
+            linha['nota_oculta_tambem'] = oculto and reg.status == 'rejeitado' and reg.nota_item_pre_rejeicao is None
+            # Janela de complementação aberta (Fase 5, item E, confirmado 17/10/2026 — "precisa
+            # aparecer marcada... pra ATI enxergar de relance, sem precisar abrir a meta, que
+            # aquele item do trimestre ainda está pendente de resposta dela"). Só existe depois de
+            # devolvida (`complementacao_prazo` só é gravado na devolução), então não conflita com
+            # o mascaramento de status acima — nesse ponto `oculta_status` já é False.
+            linha['complementacao_prazo'] = reg.complementacao_prazo
+            if reg.complementacao_prazo:
+                linha['complementacao_dias_restantes'] = (reg.complementacao_prazo - timezone.now().date()).days
+
+    def _media_ponderada(linhas, campo):
+        validas = [l for l in linhas if l[campo] is not None]
+        soma_peso = sum(l['peso'] for l in validas)
+        soma_ponderada = sum(l['peso'] * l[campo] for l in validas)
+        return soma_ponderada / soma_peso if soma_peso else None
+
+    resultados, resultados_sem = {}, {}
+    # Carry-over/"Não Entregue" numa lista PRÓPRIA, destacada à parte — nunca na tabela principal
+    # (refinamento por comentário no mockup, 17/10/2026: "isso já estava decidido no plano... mas
+    # eu tinha esquecido de aplicar nesse mockup"). O resultado/média continua somando as duas
+    # (o 0 do "Não Entregue" já pesa na conta), só a EXIBIÇÃO que separa.
+    nao_entregues = {}
+    for chave, linhas in combinados.items():
+        resultados[chave] = _media_ponderada(linhas, 'nota_contribuicao')
+        resultados_sem[chave] = _media_ponderada(linhas, 'nota_contribuicao_sem_pesquisa')
+        nao_entregues[chave] = [l for l in linhas if l['tipo'] == 'nao_entregue']
+        combinados[chave] = [l for l in linhas if l['tipo'] == 'registro']
+    return combinados, resultados, resultados_sem, nao_entregues, atrasadas_combinadas
 
 
 @login_required(login_url='portal:login')
@@ -143,7 +225,11 @@ def relatorio_lista_view(request):
         normalmente; aqui é só o rótulo do panorama que trata esse caso específico como vazio)."""
         if registro is None:
             return 'vazio'
-        if registro.status == 'incompleto':
+        # Fase 5, item C/G (16/10/2026): status 'incompleto'/'rejeitado' sozinho NÃO significa mais
+        # devolvida — desde que a Avaliação da Meta parou de zerar `enviado_em` direto (item C), um
+        # veredito pode ficar salvo como rascunho/represado sem nunca ter sido de fato devolvido.
+        # "Devolvido" só quando o Consolidado JÁ reabriu de verdade (enviado_em nulo de novo).
+        if registro.status in ('incompleto', 'rejeitado') and registro.enviado_em is None:
             return 'devolvido'
         if not registro.situacao_execucao or not registro.situacao_prazo:
             return 'vazio'
@@ -153,7 +239,15 @@ def relatorio_lista_view(request):
             return 'validado'
         if registro.status == 'rejeitado':
             return 'rejeitado'
+        if registro.status == 'pendente' and _campos_faltando(registro):
+            # Enviado mesmo incompleto (item I, Fase 1c, 15/10/2026) — ainda sem revisão da CAMF.
+            return 'enviado_incompleto'
         return 'enviado_pendente'
+
+    def faltando_rotulos(registro):
+        """Só os rótulos (sem a chave) — alimenta o `confirm()` do botão Enviar quando incompleto
+        (item I, Fase 1c)."""
+        return [f['rotulo'] for f in _campos_faltando(registro)] if registro else []
 
     ORDEM = ['Anexo I.1', 'Participação Informada']
     planos = {k: [] for k in ORDEM}        # metas do mês, por plano
@@ -168,10 +262,19 @@ def relatorio_lista_view(request):
             registro = feitos.get((reg.id, meta.id))
             estado = estado_de(registro)
             if info['ativo']:
-                linha = {'meta': meta, 'regiao': reg, 'entregas': info['prazos'],
+                # Achado do João, 16/10/2026: a janela de uma meta pode abrir ANTES do mês exato
+                # da entrega (início do trimestre, ou pra fechar o "buraco" de ciclo longo —
+                # `_janelas_todas_entregas`), de propósito, pra ATI já ver a obrigação chegando. O
+                # rótulo "Vence este mês" só vale quando a `data_prevista` cai de fato no mês
+                # visualizado — senão é só uma prévia de um mês futuro, com a data literal.
+                entregas = [{'data_prevista': p.data_prevista, 'n_entrega': p.n_entrega,
+                            'vence_neste_mes': bool(p.data_prevista)
+                                               and (p.data_prevista.year, p.data_prevista.month) == (ano, mes)}
+                           for p in info['prazos']]
+                linha = {'meta': meta, 'regiao': reg, 'entregas': entregas,
                          'registro': registro, 'preenchida': registro is not None,
-                         'estado': estado, 'pode_enviar': estado == 'rascunho_completo',
-                         'disponivel': True}
+                         'estado': estado, 'pode_enviar': estado in RASCUNHO_ENVIAVEL,
+                         'faltando': faltando_rotulos(registro), 'disponivel': True}
                 total += 1
                 feitas += 1 if registro else 0
             else:
@@ -200,7 +303,8 @@ def relatorio_lista_view(request):
             planos['Participação Informada' if eh_pi(meta) else 'Anexo I.1'].append(
                 {'meta': meta, 'regiao': reg, 'entregas': [], 'observacao': observacao,
                  'registro': registro, 'preenchida': registro is not None, 'estado': estado,
-                 'pode_enviar': liberada and estado == 'rascunho_completo', 'disponivel': liberada})
+                 'pode_enviar': liberada and estado in RASCUNHO_ENVIAVEL,
+                 'faltando': faltando_rotulos(registro), 'disponivel': liberada})
             if liberada:
                 total += 1
                 feitas += 1 if registro else 0
@@ -221,7 +325,8 @@ def relatorio_lista_view(request):
                  'observacao': f'Mesmos dados da meta {meta_espelho.espelha_meta.codigo} '
                                f'(entrega {meta_espelho.espelha_n_entrega})',
                  'registro': registro, 'preenchida': True, 'estado': estado,
-                 'pode_enviar': estado == 'rascunho_completo', 'disponivel': True})
+                 'pode_enviar': estado in RASCUNHO_ENVIAVEL,
+                 'faltando': faltando_rotulos(registro), 'disponivel': True})
             total += 1
             feitas += 1
 
@@ -234,7 +339,30 @@ def relatorio_lista_view(request):
             sem_planos['Participação Informada' if eh_pi(meta) else 'Anexo I.1'].append(
                 {'meta': meta, 'regiao': reg, 'liberada': liberada, 'registro': registro,
                  'preenchida': registro is not None, 'estado': estado,
-                 'pode_enviar': estado == 'rascunho_completo'})
+                 'pode_enviar': estado in RASCUNHO_ENVIAVEL,
+                 'faltando': faltando_rotulos(registro)})
+
+        # Carry-over (Fase 4, redesenhado 14/10/2026, caso real ADAI): entrega datada cujo mês já
+        # passou e que ainda não tem registro CONCLUÍDO pra aquele período específico reaparece
+        # como "Atrasada desde <mês>" em todo mês seguinte — "o sumiço é o bug", não trava o envio
+        # das outras metas. Ao resolver (concluída), o registro grava no período ORIGINAL (não no
+        # mês em que foi de fato preenchida), e a linha para de aparecer aqui.
+        for p in cat.prazos_vencidos(ano, mes, reg.grupo_plano_trabalho):
+            meta = p.meta_padrao_monitoramento
+            periodo_original = cat.mes_valor(p.data_prevista.year, p.data_prevista.month)
+            registro_original = _registros_da_conta(insts).filter(
+                meta_padrao_monitoramento=meta, regiao=reg, periodo_avaliatorio=periodo_original).first()
+            if registro_original is not None and registro_original.situacao_execucao == 'concluida':
+                continue  # resolvida — some da lista de atrasadas
+            estado = estado_de(registro_original)
+            planos['Participação Informada' if eh_pi(meta) else 'Anexo I.1'].append(
+                {'meta': meta, 'regiao': reg, 'entregas': [],
+                 'observacao': f'Atrasada desde {cat.mes_display(p.data_prevista.year, p.data_prevista.month)}',
+                 'atrasada': True, 'periodo_original': periodo_original,
+                 'registro': registro_original, 'preenchida': registro_original is not None,
+                 'estado': estado, 'pode_enviar': estado in RASCUNHO_ENVIAVEL,
+                 'faltando': faltando_rotulos(registro_original), 'disponivel': True})
+            # Não soma em total/feitas — é de outro período, fora do "X de Y preenchidas" deste mês.
 
     # As metas especiais sem data e as espelho (acima) entram na tabela DEPOIS do loop principal,
     # cada uma já ordenada dentro do próprio loop — mas como são laços separados, ficavam em
@@ -256,6 +384,13 @@ def relatorio_lista_view(request):
 
     trimestre_label = cat._rotulo_do_periodo(_date(ano, mes, 1), grupo)
     tri_inicio, tri_fim = cat.intervalo_do_periodo(trimestre_label, grupo)
+    # Fase 6, item B (16-17/10/2026): prazo-limite da ATI (Cláusula 3.4), destacado — dinâmico nos
+    # dois sentidos (dias restantes / dias em atraso), igual o template decide pelo sinal de
+    # `prazo_dias_restantes`. Nunca bloqueia o envio (só o "Envio do Relatório Trimestral",
+    # mecanismo próprio, decide isso de fato) — aqui é só exibição + aviso.
+    prazo_limite = cat.prazo_limite_ati(tri_fim, grupo)
+    prazo_dias_restantes = (prazo_limite - timezone.now().date()).days
+    prazo_dias_atraso = -prazo_dias_restantes if prazo_dias_restantes < 0 else 0
     meses_trimestre, ano_t, mes_t = [], tri_inicio.year, tri_inicio.month
     while (ano_t, mes_t) <= (tri_fim.year, tri_fim.month):
         meses_trimestre.append(cat.mes_valor(ano_t, mes_t))
@@ -265,13 +400,33 @@ def relatorio_lista_view(request):
         situacao_execucao='concluida', nota_item__isnull=False).values_list('nota_item', flat=True))
     nota_media_trimestre = round(sum(notas_tri) / len(notas_tri), 2) if notas_tri else None
 
+    # Fase 6, item H (19/10/2026): "Ver nota do trimestre" — síntese autodeclarada do trimestre
+    # corrente, mesma lógica que a CAMF vê no Consolidado (inclui "Não Entregue" quando o prazo
+    # contratual já passou sem conclusão).
+    blocos_tri, resultados_tri, resultados_tri_sem, nao_entregues_tri, atrasadas_tri = _nota_trimestre_ati(
+        regioes_mostrar, trimestre_label, grupo, meses_trimestre)
+    blocos_trimestre_view = [
+        {'rotulo': 'Anexo I.1', 'linhas': blocos_tri.get('anexo_i1', []),
+         'linhas_nao_entregues': nao_entregues_tri.get('anexo_i1', []),
+         'resultado': resultados_tri.get('anexo_i1'), 'resultado_sem_pesquisa': resultados_tri_sem.get('anexo_i1'),
+         'atrasadas': atrasadas_tri.get('anexo_i1', [])},
+        {'rotulo': 'Participação Informada', 'linhas': blocos_tri.get('participacao_informada', []),
+         'linhas_nao_entregues': nao_entregues_tri.get('participacao_informada', []),
+         'resultado': resultados_tri.get('participacao_informada'),
+         'resultado_sem_pesquisa': resultados_tri_sem.get('participacao_informada'),
+         'atrasadas': atrasadas_tri.get('participacao_informada', [])},
+    ]
+
     return render(request, 'portal/relatorio_lista.html', _contexto(request, insts, {
         'meses': meses, 'mes_valor': mes_sel, 'mes_display': cat.mes_display(ano, mes),
         'regioes': regioes, 'regiao_sel': regiao_sel,
         'blocos': blocos,
         'total': total, 'feitas': feitas,
-        'trimestre_label': trimestre_label,
+        'trimestre_label': trimestre_label, 'trimestre_fim': tri_fim,
+        'prazo_limite_ati': prazo_limite, 'prazo_dias_restantes': prazo_dias_restantes,
+        'prazo_dias_atraso': prazo_dias_atraso,
         'nota_media_mes': nota_media_mes, 'nota_media_trimestre': nota_media_trimestre,
+        'blocos_trimestre_view': blocos_trimestre_view,
         'pode_registrar': _inst_unica(insts) is not None,
     }))
 
@@ -281,21 +436,28 @@ def relatorio_enviar_view(request, pk):
     """Ação "Enviar" — PRIORIDADE do João, 08/10: mora no panorama (lista), não no formulário
     individual. Reaproveita a trava e a trilha de auditoria que o Paulo já implementou (achava
     nota 2 no módulo de revisão): grava `enviado_em` + `preenchido_por` e um evento 'enviado' em
-    `registro_entrega_historico`, só quando não falta nenhum campo bloqueante."""
+    `registro_entrega_historico`.
+
+    Enviar incompleto é PERMITIDO desde 15/10/2026 (Fase 1c, item I, pedido do João): na prática a
+    ATI às vezes entrega parcialmente, e travar o envio só forçava "completar" artificialmente ou
+    represava o relatório indefinidamente — mesmo padrão que "Salvar rascunho" já seguia (avisa,
+    não bloqueia). O JS do panorama pede confirmação explícita antes do POST quando está
+    incompleto; aqui só varia a mensagem."""
     insts = instituicoes_do_usuario(request.user)
     registro = get_object_or_404(_registros_da_conta(insts), pk=pk)
     if request.method == 'POST' and registro.enviado_em is None:
         faltando = _campos_faltando(registro)
+        with transaction.atomic():
+            registro.enviado_em = timezone.now()
+            registro.preenchido_por = request.user
+            registro.save(update_fields=['enviado_em', 'preenchido_por'])
+            registro_entrega_historico.objects.create(
+                registro_entrega=registro, tipo_evento='enviado', usuario=request.user)
         if faltando:
-            messages.warning(request, 'Não dá para enviar — ainda falta: '
-                             + ', '.join(faltando) + '.')
+            messages.warning(request, 'Relatório enviado — a edição fica travada até a CAMF '
+                             'revisar. Enviado como incompleto (faltava: '
+                             + ', '.join(f['rotulo'] for f in faltando) + '); a CAMF vai ver essa pendência.')
         else:
-            with transaction.atomic():
-                registro.enviado_em = timezone.now()
-                registro.preenchido_por = request.user
-                registro.save(update_fields=['enviado_em', 'preenchido_por'])
-                registro_entrega_historico.objects.create(
-                    registro_entrega=registro, tipo_evento='enviado', usuario=request.user)
             messages.success(request, 'Relatório enviado — a edição fica travada até a CAMF revisar.')
     return redirect(f"{reverse('portal:relatorio')}?mes={registro.periodo_avaliatorio}")
 
@@ -361,6 +523,8 @@ def relatorio_novo_view(request):
             dados['meta_padrao_monitoramento'] = int(g['meta'])
         if g.get('mes'):
             dados['periodo_avaliatorio'] = g['mes']
+        if g.get('atrasada') == '1':
+            dados['atrasada'] = '1'
     if request.method == 'POST':
         dados = request.POST
         reg = regioes.filter(id=dados.get('regiao')).first()
@@ -414,10 +578,15 @@ def relatorio_novo_view(request):
                     r.n_entrega = int(dados['entrega_rotulo'])
                 _aplicar_campos(r, dados)
                 r.save()
-                notas = regras.calcular_notas(r)
-                for campo, valor in notas.items():
-                    setattr(r, campo, valor)
-                r.save()
+                # Nota só faz sentido quando a meta está Concluída (item H, Fase 1c) e sem "sem
+                # demanda" marcada (`_vale_nota`) — mesma régua do editar_view, pro caso raro de
+                # já nascer Concluída na criação (o "novo" nem tem o checkbox, então aqui é sempre
+                # False, mas reusa o mesmo helper por consistência).
+                if _vale_nota(r):
+                    notas = regras.calcular_notas(r)
+                    for campo, valor in notas.items():
+                        setattr(r, campo, valor)
+                    r.save()
                 registro_entrega_historico.objects.create(
                     registro_entrega=r, tipo_evento='criado', usuario=request.user)
                 _sincronizar_vinculos(r, inst, dados)
@@ -427,7 +596,8 @@ def relatorio_novo_view(request):
                 messages.success(request, 'Relatório iniciado.')
             faltando = _campos_faltando(r)
             if faltando:
-                messages.warning(request, 'Ainda falta preencher: ' + ', '.join(faltando) + '.')
+                messages.warning(request, 'Ainda falta preencher: '
+                                 + ', '.join(f['rotulo'] for f in faltando) + '.')
             return redirect('portal:relatorio_editar', pk=r.pk)
 
     grupos = list({r.grupo_plano_trabalho for r in regioes})
@@ -494,6 +664,20 @@ def relatorio_novo_view(request):
                 'avisos_espelho': _avisos_espelho(meta),
                 'descricoes_dinamicas': descricoes_dinamicas}
 
+    # Aviso de registro já existente ANTES de salvar (Fase 1c, item C, achado do João 15/10/2026):
+    # antes só avisava no POST (redirect automático); quem chega pelo botão solto "Novo relatório"
+    # perdia o que tinha digitado. Agora o JS já mostra o aviso ao escolher região/meta/mês, com um
+    # botão explícito "Abrir registro existente" — o redirect automático do POST continua existindo
+    # como rede de segurança, mas deixa de ser a primeira vez que a ATI fica sabendo.
+    registros_existentes = {
+        f'{r.regiao_id}|{r.meta_padrao_monitoramento_id}|{r.periodo_avaliatorio}': {
+            'pk': r.pk,
+            'situacao_execucao': r.get_situacao_execucao_display() if r.situacao_execucao else None,
+            'enviado_em': r.enviado_em.strftime('%d/%m/%Y') if r.enviado_em else None,
+        }
+        for r in _registros_da_conta(insts)
+    }
+
     metas_padrao = meta_padrao_monitoramento.objects.filter(
         grupo_plano_trabalho__in=[r.grupo_plano_trabalho for r in regioes])
     rotulo_tipo = dict(TIPO_PLANO_CHOICES)
@@ -501,21 +685,35 @@ def relatorio_novo_view(request):
                        .values_list('tipo_plano', flat=True).distinct())
     tipos_plano = [{'value': t, 'label': rotulo_tipo.get(t, t)}
                    for t in ('anexo_i1', 'participacao_informada') if t in tipos_presentes]
+    espacos_novo = _espacos_do_mes_ref(inst, dados.get('periodo_avaliatorio'))
+
+    # Carry-over (Fase 4): quem chega pelo link "Registrar" de uma pendência atrasada (panorama,
+    # `?atrasada=1&mes=<período original>`) não escolhe mais o mês — ele é fixo no período
+    # original da obrigação, pra não ser trocado por engano pro mês corrente sendo visualizado.
+    referente_mes_original = None
+    if dados.get('atrasada') == '1' and dados.get('periodo_avaliatorio'):
+        mes_ref = cat.parse_mes(dados['periodo_avaliatorio'])
+        if mes_ref:
+            referente_mes_original = cat.mes_display(*mes_ref)
+
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': False, 'erros': erros, 'dados': dados,
+        'referente_mes_original': referente_mes_original,
         'regioes': regioes,
         'tipos_plano': tipos_plano,
         'meses': meses,
         'catalogo_mes': catalogo_mes,
         'sem_data_por_mes': sem_data_por_mes,
         'metas_extra_info': metas_extra_info,
+        'registros_existentes': registros_existentes,
         'metas_padrao': metas_padrao,
         'metas_info': {m.id: {'codigo': m.codigo, 'descricao': m.descricao} for m in metas_padrao},
         'atividades_principais': _mapa_principais(regioes, metas_padrao),
         'secundarias_map': _secundarias_map(regioes, inst),
         'principal_id': None,
-        'espacos': espaco_participativo.objects.filter(atividade__plano__instituicao=inst)
-                   .select_related('atividade')[:500],
+        'espacos': espacos_novo,
+        'espacos_info': _espacos_info(espacos_novo),
+        'espacos_trimestre': None, 'espacos_trimestre_total': None, 'espacos_trimestre_label': None,
         'sel_atividades': set(), 'sel_espacos': set(),
         'situacao_execucao_choices': _choices('situacao_execucao'),
         'situacao_prazo_choices': _choices('situacao_prazo'),
@@ -538,18 +736,47 @@ def relatorio_editar_view(request, pk):
     erros = []
     if request.method == 'POST' and pode_editar:
         acao = request.POST.get('acao')
+        if acao in ('evidencia', 'remover_evidencia', 'declarar_atendido_por_produto'):
+            _autosave_execucao_pendente(registro, request.POST)
         if acao == 'evidencia':
             erros = _adicionar_evidencia(request, registro)
             if not erros:
                 messages.success(request, 'Evidência anexada.')
                 tipo = request.POST.get('tipo') or 'produto_principal'
-                ancora = 'produto-principal' if tipo != 'criterio' else f"criterio-{request.POST.get('criterio')}"
+                if tipo == 'criterio':
+                    ancora = f"criterio-{request.POST.get('criterio')}"
+                elif tipo == 'produto_principal':
+                    ancora = 'produto-principal'
+                else:
+                    ancora = 'outros-documentos'
                 return redirect(f"{reverse('portal:relatorio_editar', args=[pk])}#{ancora}")
         elif acao == 'remover_evidencia':
             registro_entrega_evidencia.objects.filter(
                 registro_entrega=registro, id=request.POST.get('evidencia_id')).delete()
             messages.success(request, 'Evidência removida.')
             return redirect('portal:relatorio_editar', pk=pk)
+        elif acao == 'declarar_atendido_por_produto':
+            # Achado do João, 16/10/2026: algumas ATIs resolvem mais de um critério dentro do
+            # MESMO arquivo do produto principal (ex. o próprio produto já traz uma seção com
+            # listas de presença/fotos — "Dados de Participação"). Em vez de obrigar reanexar o
+            # mesmo arquivo no slot do critério, a ATI declara que o produto principal já atende
+            # — clona a REFERÊNCIA do arquivo (mesmo caminho em disco, sem duplicar upload) pro
+            # slot do critério, com descrição explicando a origem pra CAMF não estranhar na
+            # revisão. Conta pra nota de qualidade automaticamente (mesma query de sempre).
+            criterio_id = request.POST.get('criterio')
+            criterio = criterio_qualidade_meta.objects.filter(id=criterio_id).first()
+            produto_evidencias = registro_entrega_evidencia.objects.filter(
+                registro_entrega=registro, tipo='produto_principal')
+            if criterio is None or not produto_evidencias.exists():
+                messages.error(request, 'Não foi possível declarar — anexe o produto principal primeiro.')
+            else:
+                for ev in produto_evidencias:
+                    registro_entrega_evidencia.objects.create(
+                        registro_entrega=registro, tipo='criterio', criterio_qualidade_meta=criterio,
+                        arquivo=ev.arquivo.name,
+                        descricao='Mesmo arquivo do produto principal — declarado pela ATI que já atende este critério.')
+                messages.success(request, 'Critério marcado como atendido pelo produto principal.')
+            return redirect(f"{reverse('portal:relatorio_editar', args=[pk])}#criterio-{criterio_id}")
         else:
             situacao_antiga = registro.situacao_execucao
             limpou = False
@@ -577,23 +804,38 @@ def relatorio_editar_view(request, pk):
                     registro.dt_entrega = None
                     registro.qtd_metas_aplicadas = None
                     limpou = True
-                notas = regras.calcular_notas(registro)
-                for campo, valor in notas.items():
-                    setattr(registro, campo, valor)
+                # Nota só faz sentido quando a meta está Concluída (item H, Fase 1c, achado do
+                # João 14/10/2026) E sem a declaração de "sem demanda" marcada (item D, redesenho
+                # 16/10/2026 — ver `_vale_nota`): nesses casos não há nada real a avaliar — grava
+                # None (não 0), igual já acontece quando a meta DEIXA de ser Concluída (limpeza
+                # acima).
+                if _vale_nota(registro):
+                    notas = regras.calcular_notas(registro)
+                    for campo, valor in notas.items():
+                        setattr(registro, campo, valor)
+                else:
+                    for campo in ('nota_prazo', 'nota_qualidade', 'nota_quantidade',
+                                  'nota_item', 'nota_item_sem_pesquisa'):
+                        setattr(registro, campo, None)
                 registro.save()
                 _sincronizar_vinculos(registro, inst, request.POST)
             if limpou:
                 messages.success(request, 'Relatório salvo — como a situação deixou de ser '
                                           '"Concluída", as evidências, a data de entrega e a '
                                           'quantidade foram apagadas.')
-            else:
+            elif _vale_nota(registro):
                 messages.success(request, 'Relatório salvo. Nota recalculada.')
+            else:
+                messages.success(request, 'Relatório salvo.')
             faltando = _campos_faltando(registro)
             if faltando:
-                messages.warning(request, 'Ainda falta preencher: ' + ', '.join(faltando) + '.')
+                messages.warning(request, 'Ainda falta preencher: '
+                                 + ', '.join(f['rotulo'] for f in faltando) + '.')
             return redirect('portal:relatorio_editar', pk=pk)
 
-    notas = regras.calcular_notas(registro)
+    # Sem cálculo quando a declaração de "sem demanda" está marcada, mesmo com Execução
+    # "Concluída" (achado do João, 16/10/2026 — ver `_vale_nota`): não há nada a avaliar.
+    notas = regras.calcular_notas(registro) if _vale_nota(registro) else {}
     principal = cat_ativ.atividade_principal(registro.meta_padrao_monitoramento, registro.regiao)
     plano_meta = cat_ativ.plano_da_meta(registro.meta_padrao_monitoramento, registro.regiao)
     secundarias = _secundarias_do_plano(
@@ -601,6 +843,25 @@ def relatorio_editar_view(request, pk):
     sel_codigos = set(registro_entrega_atividade.objects
                       .filter(registro_entrega=registro, principal=False)
                       .values_list('atividade__codigo', flat=True))
+    espacos_editar = _espacos_do_mes_ref(inst, registro.periodo_avaliatorio) if inst else []
+    # Já vinculados antes deste filtro por mês entrar (ou de um mês diferente, por qualquer
+    # motivo) continuam aparecendo no checklist — só não aparecem NOVOS espaços de fora do mês.
+    ids_ja_na_lista = {e.id for e in espacos_editar}
+    espacos_ja_vinculados = (espaco_participativo.objects
+                            .filter(registro_entrega_espaco__registro_entrega=registro)
+                            .exclude(id__in=ids_ja_na_lista)
+                            .select_related('atividade', 'categoria_espaco_participativo'))
+    espacos_editar = list(espacos_editar) + list(espacos_ja_vinculados)
+
+    # Quadro "Espaços Participativos (acumulado)" (Fase 5, item B — refinado 17/10/2026, corrigido
+    # 19/10/2026): só quando Concluída, no final da Seção 3 (após as evidências anexadas) — soma
+    # TODOS os espaços vinculados a essa meta+região dentro do trimestre da conclusão, não só os
+    # do mês. Reaproveita `_espacos_trimestre`, já implementada e testada do lado da CAMF
+    # (`portal/revisao.py`, usada na Avaliação da Meta) — mesmo quadro que a CAMF vê na revisão.
+    espacos_trimestre_lista = espacos_trimestre_total = espacos_trimestre_label = None
+    if registro.situacao_execucao == 'concluida':
+        from portal.revisao import _espacos_trimestre
+        espacos_trimestre_lista, espacos_trimestre_total, espacos_trimestre_label = _espacos_trimestre(registro)
 
     # Entrega e Evidências (Fase 1): um slot por critério, com o texto de apoio desta meta
     # (meta_padrao_monitoramento_criterio.texto_apoio) e as evidências já anexadas àquele critério.
@@ -611,9 +872,23 @@ def relatorio_editar_view(request, pk):
         meta_padrao_monitoramento_criterio.objects
         .filter(meta_padrao_monitoramento=registro.meta_padrao_monitoramento)
         .select_related('criterio_qualidade').order_by('criterio_qualidade__nome'))
+    # Comentário por item da CAMF (Fase 5, item B, 19/10/2026) — só visível depois que a meta foi
+    # de fato devolvida (mesma régua de `_oculta_status_da_ati`: antes disso é rascunho interno
+    # da CAMF, a ATI não deveria ver). Cada comentário aparece junto do slot correspondente,
+    # nunca num bloco solto.
+    from portal.revisao import _oculta_status_da_ati
+    comentarios_item = {}
+    if not _oculta_status_da_ati(registro):
+        comentarios_item = {
+            (c.tipo, c.criterio_qualidade_meta_id): c.comentario
+            for c in registro_entrega_comentario_item.objects.filter(registro_entrega=registro)}
+    comentario_produto_principal_camf = comentarios_item.get(('produto_principal', None), '')
+    comentario_prazo_camf = comentarios_item.get(('prazo', None), '')
+    comentario_quantidade_camf = comentarios_item.get(('quantidade', None), '')
     for info in criterios_info:
         info.evidencias = [e for e in evidencias
                            if e.tipo == 'criterio' and e.criterio_qualidade_meta_id == info.criterio_qualidade_id]
+        info.comentario_camf = comentarios_item.get(('criterio', info.criterio_qualidade_id), '')
 
     # Prévia ao vivo (Nota de Prazo e Nota de Quantidade, sem round-trip — pedido do João em
     # 07/10/2026): o navegador só precisa da régua fixa de dias de atraso (já embutida no JS) e
@@ -652,13 +927,53 @@ def relatorio_editar_view(request, pk):
     if meta_atual.periodicidade_sem_data == 'ultimo_mes_trimestre':
         entrega_info['periodicidade'] = 'ultimo_mes_trimestre'
 
+    # Origem do registro (Fase 1c, item A.5/E): criado por quem, enviado quando, devolvido pela
+    # CAMF e por quê — usa dado que já existe (dt_criacao, enviado_em, registro_entrega_historico),
+    # nenhum schema novo. Só na edição (achado do João, 14/10/2026).
+    historico_criado = (registro_entrega_historico.objects
+                        .filter(registro_entrega=registro, tipo_evento='criado')
+                        .select_related('usuario').order_by('dt_evento').first())
+    historico_revisado = (registro_entrega_historico.objects
+                          .filter(registro_entrega=registro, tipo_evento='revisado')
+                          .order_by('-dt_evento').first())
+    origem_partes = []
+    if historico_criado:
+        quem = historico_criado.usuario.get_full_name() or historico_criado.usuario.username
+        origem_partes.append(f'Criado em {historico_criado.dt_evento:%d/%m/%Y} por {quem}')
+    if registro.enviado_em:
+        origem_partes.append(f'Enviado em {registro.enviado_em:%d/%m/%Y}')
+    if registro.status in ('incompleto', 'rejeitado') and historico_revisado:
+        motivo = f' — {historico_revisado.comentario}' if historico_revisado.comentario else ''
+        origem_partes.append(f'Devolvido pela CAMF em {historico_revisado.dt_evento:%d/%m/%Y}{motivo}')
+        # Fase 5, item E (16/10/2026): alerta de prazo — a ATI precisa saber até quando pode
+        # complementar, não só que foi devolvida. Só mostra enquanto estiver de fato reaberta.
+        if registro.enviado_em is None and registro.complementacao_prazo:
+            origem_partes.append(f'Prazo pra complementar: até {registro.complementacao_prazo:%d/%m/%Y}')
+    if origem_partes:
+        entrega_info['origem'] = ' · '.join(origem_partes)
+
+    # Resposta da CAMF ao alerta de acompanhamento (Fase 5, item A) — visível à ATI no painel
+    # "Contexto da Entrega" deste mês/meta, desde que a CAMF já tenha respondido.
+    if registro.resposta_acomp_camf:
+        entrega_info['resposta_acomp'] = (
+            f'CAMF respondeu em {registro.dt_resposta_acomp_camf:%d/%m/%Y}: '
+            f'{registro.resposta_acomp_camf}')
+
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': True, 'registro': registro, 'erros': erros, 'dados': _dados_de(registro),
+        # Achado 19/10/2026: igual ao "Ver nota do trimestre" (item H), o comentário geral do
+        # veredito só pode aparecer pra ATI depois que a meta for DEVOLVIDA de fato — antes disso
+        # é rascunho interno da CAMF. O template antigo só checava `status == 'incompleto'`, sem
+        # olhar `enviado_em` — vazava o comentário assim que a CAMF salvava qualquer rascunho.
+        'mostra_retorno_camf': (registro.status in ('incompleto', 'rejeitado')
+                                and registro.enviado_em is None and bool(registro.comentario)),
         'regioes': _regioes_da_conta(inst) if inst else regiao.objects.none(),
         'metas_padrao': meta_padrao_monitoramento.objects.filter(
             grupo_plano_trabalho=registro.regiao.grupo_plano_trabalho),
-        'espacos': (espaco_participativo.objects.filter(atividade__plano__instituicao=inst)
-                    .select_related('atividade')[:500] if inst else espaco_participativo.objects.none()),
+        'espacos': espacos_editar,
+        'espacos_info': _espacos_info(espacos_editar),
+        'espacos_trimestre': espacos_trimestre_lista, 'espacos_trimestre_total': espacos_trimestre_total,
+        'espacos_trimestre_label': espacos_trimestre_label,
         'atividade_principal_atual': ({'id': principal.id, 'codigo': principal.codigo,
                                        'descricao': principal.descricao} if principal else None),
         'principal_id': principal.id if principal else None,
@@ -675,10 +990,16 @@ def relatorio_editar_view(request, pk):
         'mapa_visibilidade': regras.mapa_visibilidade(),
         'metas_quantitativas': list(meta_padrao_monitoramento.objects
                                     .filter(indica_quantitativa=True).values_list('id', flat=True)),
-        'criterios_info': criterios_info,
+        # Fase 5, item D (redesenho 16/10/2026): o JS de visibilidade (`aplicar()`) decide se
+        # Fase 5, item D (redesenho 16/10/2026): o checkbox/opção de "sem demanda" só aparece pras
+        # metas elegíveis — meta fixa na edição, então decide no servidor mesmo, sem lista JS.
+        'permite_sem_demanda': registro.meta_padrao_monitoramento.permite_sem_demanda,
+        'criterios_info': criterios_info, 'comentario_produto_principal_camf': comentario_produto_principal_camf,
+        'comentario_prazo_camf': comentario_prazo_camf, 'comentario_quantidade_camf': comentario_quantidade_camf,
         'evidencias': evidencias,
         'evidencias_produto_principal': [e for e in evidencias if e.tipo == 'produto_principal'],
-        'evidencias_outras': [e for e in evidencias if e.tipo in ('relatorio', 'outro')],
+        # A declaração de sem demanda é anexada aqui mesmo, como mais um tipo de "Outros documentos".
+        'evidencias_outras': [e for e in evidencias if e.tipo in ('relatorio', 'outro', 'declaracao_sem_demanda')],
         'notas': notas,
         'pode_editar': pode_editar,
         'faixas_quantidade': faixas_quantidade,
@@ -687,6 +1008,10 @@ def relatorio_editar_view(request, pk):
         'entrega_info': entrega_info,
         'descricao_meta_exibida': descricao_meta_exibida,
         'indica_quantitativa': registro.meta_padrao_monitoramento.indica_quantitativa,
+        # Destaque visual dos campos faltantes (Fase 1c, item G) — só as chaves; o JS usa pra
+        # marcar o campo certo na tela e rolar até o primeiro, em vez de só listar em texto.
+        'campos_faltando_chaves': [f['chave'] for f in _campos_faltando(registro)],
+        'modelo_declaracao_sem_demanda': registro.meta_padrao_monitoramento.modelo_declaracao_sem_demanda,
     }))
 
 
@@ -696,12 +1021,64 @@ def _choices(campo):
     return registro_entrega._meta.get_field(campo).choices
 
 
+def _espacos_info(espacos_qs):
+    """{id: {...}} pro JS montar a tabela dinâmica de espaços participativos selecionados (Frente
+    A, achado do João 16/10/2026) — colunas iguais ao modelo de PDF do relatório mensal
+    (`ref_finalistico/Cópia de Proposta modelo relatorio mensal ATI.docx.pdf`): ID · Data ·
+    Local/território · Categoria da Atividade · Nº de participantes."""
+    return {
+        e.id: {
+            'data': e.dt_inicio.strftime('%d/%m/%Y'),
+            'local': e.municipio or '—',
+            'categoria': e.categoria_espaco_participativo.nome,
+            'participantes': e.num_participantes,
+        }
+        for e in espacos_qs
+    }
+
+
+def _vale_nota(registro):
+    """Se faz sentido calcular/mostrar nota pra este registro — "Concluída" (item H, Fase 1c) E
+    sem a declaração de "sem demanda" marcada (achado do João, 16/10/2026: marcar a declaração
+    não tem nada a avaliar, mesmo com Execução "Concluída" — não é "sem execução", é "sem nota")."""
+    return registro.situacao_execucao == 'concluida' and not registro.sem_demanda_no_mes
+
+
+def _autosave_execucao_pendente(registro, post):
+    """Os mini-formulários da Seção 3 (anexar/remover evidência, declarar critério atendido pelo
+    produto principal) são POSTs separados do formulário principal — o JS do template (ver
+    `relatorio_form.html`) leva junto a Execução/Prazo/"sem demanda" atuais da tela, mesmo que a
+    ATI ainda não tenha clicado "Salvar rascunho". Sem isso, uma mudança feita só no navegador
+    "voltaria" ao valor antigo no recarregamento disparado por qualquer uma dessas ações (achado
+    do João, 16/10/2026) — em vez de travar o usuário até salvar, a própria ação já persiste a
+    mudança pendente."""
+    nova_exec = post.get('situacao_execucao')
+    novo_sem_demanda = bool(post.get('sem_demanda_no_mes'))
+    if not nova_exec or (nova_exec == registro.situacao_execucao
+                         and novo_sem_demanda == registro.sem_demanda_no_mes):
+        return
+    registro.situacao_execucao = nova_exec
+    registro.situacao_prazo = post.get('situacao_prazo') or None
+    registro.sem_demanda_no_mes = novo_sem_demanda
+    if _vale_nota(registro):
+        for campo, valor in regras.calcular_notas(registro).items():
+            setattr(registro, campo, valor)
+    else:
+        for campo in ('nota_prazo', 'nota_qualidade', 'nota_quantidade', 'nota_item', 'nota_item_sem_pesquisa'):
+            setattr(registro, campo, None)
+    registro.save()
+
+
 def _aplicar_campos(registro, dados):
     for campo in CAMPOS_TEXTO:
         setattr(registro, campo, (dados.get(campo) or '').strip() or None)
     registro.situacao_execucao = dados.get('situacao_execucao') or None
     registro.situacao_prazo = dados.get('situacao_prazo') or None
     registro.necessita_acomp_camf = bool(dados.get('necessita_acomp_camf'))
+    # Fase 5, item D (redesenho 16/10/2026): declaração independente da Execução, só pras metas
+    # elegíveis — o checkbox só é renderizado no template quando `permite_sem_demanda`, mas o
+    # atributo do model não impõe isso (é a visão quem decide o que mostra).
+    registro.sem_demanda_no_mes = bool(dados.get('sem_demanda_no_mes'))
     registro.dt_entrega = dados.get('dt_entrega') or None
     # Campo texto (não "number"): "number" com vírgula decimal (comum no Brasil, ex. "150,5")
     # é inválido pro navegador, que silenciosamente reseta o campo pra vazio sem mostrar erro —
@@ -722,26 +1099,42 @@ def _campos_faltando(registro):
     """Campos que a situação atual exige (regra da Irla, `campos_visiveis`) e ainda estão vazios —
     vira aviso ao clicar "Salvar rascunho" (não bloqueia o salvar; rascunho pode ficar incompleto,
     a ATI volta depois). Consulta o banco direto, pra servir tanto o 'novo' quanto o 'editar' sem
-    precisar que quem chama já tenha os critérios/evidências em mãos."""
+    precisar que quem chama já tenha os critérios/evidências em mãos.
+
+    Devolve `[{'chave': ..., 'rotulo': ...}]` (não só texto) desde a Fase 1c, item G — `chave` bate
+    com o `id`/`data-bloco` real do campo no template, pra o JS destacar visualmente cada campo
+    pendente, não só listar em texto no topo da página. Quem só precisa do texto (mensagens) usa
+    `rotulo`."""
     if not registro.situacao_execucao or not registro.situacao_prazo:
-        return ['Situação de execução/prazo']
-    visiveis = regras.campos_visiveis(registro.situacao_execucao, registro.situacao_prazo)
+        return [{'chave': 'situacao_execucao', 'rotulo': 'Situação de execução/prazo'}]
+    visiveis = regras.campos_visiveis(registro.situacao_execucao, registro.situacao_prazo or '')
     faltando = []
     for bloco, rotulo in _ROTULO_TEXTO.items():
         if bloco in visiveis and not getattr(registro, bloco):
-            faltando.append(rotulo)
+            faltando.append({'chave': bloco, 'rotulo': rotulo})
     if 'acomp_camf' in visiveis and registro.necessita_acomp_camf and not registro.acomp_camf_descricao:
-        faltando.append('Descrição do acompanhamento CAMF')
+        faltando.append({'chave': 'acomp_camf_descricao', 'rotulo': 'Descrição do acompanhamento CAMF'})
     if 'data_entrega' in visiveis and not registro.dt_entrega:
-        faltando.append('Data de entrega')
+        faltando.append({'chave': 'data_entrega', 'rotulo': 'Data de entrega'})
+    # "Sem demanda no mês" (Fase 5, item D, redesenho 16/10/2026): a declaração (anexada em
+    # "Outros documentos", tipo=declaracao_sem_demanda) dispensa produto principal, critério de
+    # qualidade e quantidade — a CAMF decide na revisão se aceita ou exige o envio normal; aqui só
+    # exige o anexo em si.
+    if registro.sem_demanda_no_mes:
+        tem_declaracao = registro_entrega_evidencia.objects.filter(
+            registro_entrega=registro, tipo='declaracao_sem_demanda').exists()
+        if not tem_declaracao:
+            faltando.append({'chave': 'outros-documentos',
+                             'rotulo': 'Declaração de sem demanda (anexo em Outros documentos)'})
+        return faltando
     if ('quantidade' in visiveis and registro.meta_padrao_monitoramento.indica_quantitativa
             and registro.qtd_metas_aplicadas is None):
-        faltando.append('Quantidade aplicada')
+        faltando.append({'chave': 'qtd_metas_aplicadas', 'rotulo': 'Quantidade aplicada'})
     if 'documentacao' in visiveis:
         tem_produto_principal = registro_entrega_evidencia.objects.filter(
             registro_entrega=registro, tipo='produto_principal').exists()
         if not tem_produto_principal:
-            faltando.append('Produto principal (anexo)')
+            faltando.append({'chave': 'produto-principal', 'rotulo': 'Produto principal (anexo)'})
     if 'criterios_qualidade' in visiveis:
         exigidos = (meta_padrao_monitoramento_criterio.objects
                     .filter(meta_padrao_monitoramento=registro.meta_padrao_monitoramento)
@@ -751,7 +1144,8 @@ def _campos_faltando(registro):
         ).values_list('criterio_qualidade_meta_id', flat=True))
         for info in exigidos:
             if info.criterio_qualidade_id not in atendidos:
-                faltando.append(f'Critério de qualidade: {info.criterio_qualidade.nome}')
+                faltando.append({'chave': f'criterio-{info.criterio_qualidade_id}',
+                                 'rotulo': f'Critério de qualidade: {info.criterio_qualidade.nome}'})
     return faltando
 
 
@@ -783,20 +1177,37 @@ def _avisos_espelho(meta):
     correlacionada: "espelha" (ver `espelha_meta`) copia TUDO automaticamente (ex. meta 7 entrega
     4 → meta 12); "sugere" (ver `sugere_processo_de`) só pré-seleciona o MESMO processo quando
     essa outra meta for aberta, o conteúdo dela continua independente (ex. meta 7 entrega 1-3 →
-    meta 17/14). Mostrado no painel "Informações da Entrega", achado do João 14/10/2026."""
+    meta 17/14). Mostrado no painel "Contexto da Entrega", achado do João 14/10/2026.
+
+    Bidirecional desde 15/10/2026 (Fase 1c, item B): antes só o lado APONTADO (7/4) recebia aviso
+    — a 17/14 (lado que aponta, via `sugere_processo_de`) ficava sem nada daqui, só com o
+    `nota_redundancia` estático e desatualizado. Agora os dois lados recebem aviso desta função,
+    com o mesmo padrão de frase (o `nota_redundancia` continua existindo no banco como fallback
+    pra meta que tenha correlação mas não se encaixe nos dois mecanismos abaixo)."""
     avisos = {}
+    # Lado apontado: a própria `meta` espelha/é sugerida por outra — quem a referencia.
     for espelho in meta.espelhada_por.all():
         avisos[espelho.espelha_n_entrega] = (
-            f'Ao escolher este processo, o registro da meta {espelho.codigo} é gerado '
-            f'automaticamente (mesmos dados) — não precisa preencher de novo.')
+            f'Ao selecionar esse processo decisório, o registro da meta {espelho.codigo} é criado '
+            f'automaticamente com os mesmos dados — não precisa preencher nada nela.')
     for sugerida in meta.sugerida_por.all():
         ns = meta_prazo.objects.filter(
             meta_padrao_monitoramento=sugerida, rotulo__isnull=False).values_list('n_entrega', flat=True)
         for n in ns:
             avisos[n] = (
-                f'Esse processo também deixa o seletor da meta {sugerida.codigo} pré-selecionado '
-                f'quando você abrir ela (só o seletor — o conteúdo da {sugerida.codigo} continua '
-                f'independente).')
+                f'Ao selecionar esse processo decisório, o mesmo já vem pré-selecionado quando '
+                f'você abrir a meta {sugerida.codigo} — o conteúdo dela continua independente.')
+    # Lado que aponta: a própria `meta` sugere processo de outra — suas entregas rotuladas
+    # (1-3, ex. 17/14) recebem o aviso referenciando a meta de origem (ex. 7/4).
+    if meta.sugere_processo_de_id:
+        ns = meta_prazo.objects.filter(
+            meta_padrao_monitoramento=meta, rotulo__isnull=False).values_list('n_entrega', flat=True)
+        origem = meta.sugere_processo_de.codigo
+        for n in ns:
+            avisos[n] = (
+                f'Ao selecionar esse processo decisório, o mesmo já vem pré-selecionado quando '
+                f'você abrir a meta {origem} — o conteúdo desta entrega (evidências, descrição) '
+                f'continua independente.')
     return avisos
 
 
@@ -951,6 +1362,7 @@ def _dados_de(registro):
         'situacao_execucao': registro.situacao_execucao or '',
         'situacao_prazo': registro.situacao_prazo or '',
         'necessita_acomp_camf': registro.necessita_acomp_camf,
+        'sem_demanda_no_mes': registro.sem_demanda_no_mes,
         'dt_entrega': registro.dt_entrega.isoformat() if registro.dt_entrega else '',
         'qtd_metas_aplicadas': registro.qtd_metas_aplicadas if registro.qtd_metas_aplicadas is not None else '',
     })

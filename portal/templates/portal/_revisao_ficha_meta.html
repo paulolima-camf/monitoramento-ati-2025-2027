@@ -1,0 +1,47 @@
+{% comment %}Ficha de meta reutilizável (Fase 5, item F2, 16/10/2026): narrativa completa da ATI +
+espaços participativos do mês — mesma informação usada na página "Registro da ATI" e, inline, no
+"Relatório do Mês" (ATI × mês). Nunca mostra nota/evidência — isso é exclusivo da Avaliação da
+Meta. Espera `registro` no contexto, com `registro.espacos_mes` já calculado pela view
+(`portal.revisao._espacos_do_mes`).{% endcomment %}
+<div class="panel">
+  <div class="panel-body pad" style="display:flex;gap:28px;flex-wrap:wrap;">
+    <div><div class="field-hint">Status do mês</div><strong>{{ registro.get_situacao_execucao_display|default:"—" }}</strong></div>
+    <div><div class="field-hint">Situação em relação ao prazo</div><strong>{{ registro.get_situacao_prazo_display|default:"—" }}</strong></div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div><h3>Campos registrados pela ATI</h3></div></div>
+  <div class="panel-body pad">
+    <div class="form-grid">
+      <div class="field field-wide"><label>Justificativa</label><div class="valor-fixo">{{ registro.justificativa|default:"—"|linebreaksbr }}</div></div>
+      <div class="field field-wide"><label>Metodologia</label><div class="valor-fixo">{{ registro.metodologia|default:"—"|linebreaksbr }}</div></div>
+      <div class="field field-wide"><label>Desafios e dificuldades</label><div class="valor-fixo">{{ registro.desafios|default:"—"|linebreaksbr }}</div></div>
+      <div class="field field-wide"><label>Estratégias adotadas</label><div class="valor-fixo">{{ registro.estrategias|default:"—"|linebreaksbr }}</div></div>
+      <div class="field field-wide"><label>Próximos passos</label><div class="valor-fixo">{{ registro.proximos_passos|default:"—"|linebreaksbr }}</div></div>
+      <div class="field field-wide">
+        <label>Necessita acompanhamento da CAMF</label>
+        <div class="valor-fixo">{% if registro.necessita_acomp_camf %}Sim — {{ registro.acomp_camf_descricao|default:"(sem descrição)" }}{% else %}Não{% endif %}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div><h3>Espaços participativos — só {{ registro.periodo_avaliatorio }}</h3></div></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Data</th><th>Local/território</th><th>Categoria</th><th>Nº participantes</th></tr></thead>
+      <tbody>
+        {% for e in registro.espacos_mes %}
+        <tr>
+          <td>{{ e.dt_inicio|date:"d/m/Y" }}</td>
+          <td>{{ e.municipio|default:"—" }}</td>
+          <td>{{ e.categoria_espaco_participativo.nome }}</td>
+          <td>{{ e.num_participantes }}</td>
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="4">Nenhum espaço vinculado este mês.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>

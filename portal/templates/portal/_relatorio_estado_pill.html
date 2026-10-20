@@ -1,7 +1,6 @@
-{% if estado == 'devolvido' %}<span class="pill pill-warn">Devolvido pela CAMF</span>
+{% if estado == 'devolvido' %}<span class="pill pill-warn">Devolvido pela CAMF{% if l.registro.complementacao_prazo %} — complementar até {{ l.registro.complementacao_prazo|date:"d/m" }}{% endif %}</span>
 {% elif estado == 'rascunho_completo' %}<span class="pill pill-good">Completo</span>
-{% elif estado == 'rascunho_incompleto' %}<span class="pill pill-warn">Incompleto</span>
-{% elif estado == 'enviado_pendente' %}<span class="pill pill-accent">Enviado em {{ l.registro.enviado_em|date:"d/m/Y" }}</span>
-{% elif estado == 'validado' %}<span class="pill pill-good">Validado pela CAMF</span>
-{% elif estado == 'rejeitado' %}<span class="pill pill-warn">Rejeitado pela CAMF</span>
+{% elif estado == 'rascunho_incompleto' %}<span class="pill pill-warn">Em aberto</span>
+{% elif estado == 'enviado_incompleto' %}<span class="pill pill-warn">Enviado em {{ l.registro.enviado_em|date:"d/m/Y" }} — incompleto</span>
+{% elif estado == 'enviado_pendente' or estado == 'validado' or estado == 'rejeitado' %}<span class="pill pill-accent">Enviado em {{ l.registro.enviado_em|date:"d/m/Y" }}</span>
 {% else %}<span class="pill pill-muted">—</span>{% endif %}

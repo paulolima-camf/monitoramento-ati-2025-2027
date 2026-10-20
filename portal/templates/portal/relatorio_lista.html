@@ -1,4 +1,5 @@
 {% extends 'portal/_base_app.html' %}
+{% load portal_extras %}
 {% block titulo %}Relatório mensal{% endblock %}
 {% block titulo_pagina %}Relatório mensal{% endblock %}
 {% block subtitulo_pagina %}{% if instituicao_atual %}{{ instituicao_atual.nome }}{% endif %}{% endblock %}
@@ -9,11 +10,127 @@
     <h2>Relatório mensal — <strong>{{ mes_display }}</strong></h2>
     <p>Só aparecem as metas relevantes a este mês (do catálogo de datas), separadas por plano de
       trabalho. <strong>{{ feitas }} de {{ total }}</strong> preenchidas.</p>
-    <p class="field-hint">Indicadores provisórios — podem mudar: {{ trimestre_label }} ·
+    <p class="field-hint">Indicadores provisórios — podem mudar:
       nota média do mês: {% if nota_media_mes %}{{ nota_media_mes }}{% else %}—{% endif %} ·
       nota média do trimestre: {% if nota_media_trimestre %}{{ nota_media_trimestre }}{% else %}—{% endif %}</p>
   </div>
 </div>
+
+<div class="prazo-trimestre {% if prazo_dias_restantes < 0 %}atrasado{% elif prazo_dias_restantes <= 5 %}perto{% endif %}">
+  <div><span class="prazo-trimestre-campo">{{ trimestre_label }}</span> fecha em {{ trimestre_fim|date:"d/m" }}</div>
+  <div><span class="prazo-trimestre-campo">Prazo final pra enviar</span> <strong>{{ prazo_limite_ati|date:"d/m/Y" }}</strong></div>
+  <div>
+    {% if prazo_dias_restantes < 0 %}<span class="pill pill-bad">⚠ Atrasado há {{ prazo_dias_atraso }} dia(s)</span>
+    {% elif prazo_dias_restantes == 0 %}<span class="pill pill-bad">⏳ Vence hoje</span>
+    {% else %}<span class="pill {% if prazo_dias_restantes <= 5 %}pill-warn{% else %}pill-muted{% endif %}">⏳ {{ prazo_dias_restantes }} dia(s) restante(s)</span>{% endif %}
+  </div>
+  <div class="field-hint" style="margin:0;">Prazo contratual (Cláusula 3.4) — não trava o envio; metas sem registro depois dele entram como "Não Entregue" (nota 0) na nota do trimestre.</div>
+</div>
+
+<details class="panel">
+  <summary class="panel-head" style="cursor:pointer;"><div><h3>Ver nota do trimestre (autodeclarada) ▾</h3></div></summary>
+  <div class="panel-body pad">
+    <p class="field-hint">{{ trimestre_label }} — nota <strong>autodeclarada por você</strong>, sujeita à revisão da CAMF. Fecha de verdade só quando o
+      Relatório Trimestral for enviado e aceito.</p>
+    {% for b in blocos_trimestre_view %}
+    {% if b.linhas or b.linhas_nao_entregues or b.atrasadas %}
+    <h4 style="margin:16px 0 6px;">{{ b.rotulo }}</h4>
+    {% if b.linhas %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Meta</th><th>Mês</th><th>Execução/Status da revisão</th><th>Nota (com pesquisa)</th><th>Nota (sem pesquisa)</th><th>Peso</th><th>Complementação</th></tr></thead>
+        <tbody>
+          {% for l in b.linhas %}
+          <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_editar' l.reg.pk %}" aria-label="Abrir meta {{ l.reg.meta_padrao_monitoramento.codigo }}">
+            <td>{{ l.reg.meta_padrao_monitoramento.codigo }} — {{ l.reg.meta_padrao_monitoramento.descricao|truncatechars:40 }}</td>
+            <td>{{ l.reg.periodo_avaliatorio }}</td>
+            <td>
+              {{ l.reg.get_situacao_execucao_display }} ·
+              {% if l.oculta_status %}<span class="pill pill-muted" title="A CAMF ainda não devolveu — o veredito é só um rascunho interno até lá.">Pendente</span>
+              {% elif l.reg.status == 'validado' %}<span class="pill pill-good">Validado</span>
+              {% elif l.reg.status == 'incompleto' %}<span class="pill pill-warn">Incompleto</span>
+              {% elif l.reg.status == 'rejeitado' %}<span class="pill pill-bad">Rejeitado</span>
+              {% else %}<span class="pill pill-muted">Pendente</span>{% endif %}
+            </td>
+            {% if l.nota_oculta_tambem %}
+            <td colspan="2"><span class="field-hint" title="Em revisão pela CAMF, ainda não devolvida.">em revisão</span></td>
+            {% elif l.atrasada_demais %}
+            <td colspan="2"><span class="pill pill-bad" title="Entregue após o prazo contratual">0 — após o prazo</span></td>
+            {% else %}
+            <td>{{ l.nota_contribuicao|default:"—" }}</td>
+            <td>{{ l.nota_contribuicao_sem_pesquisa|default:"—" }}</td>
+            {% endif %}
+            <td>{{ l.peso }}</td>
+            <td>
+              {% if l.complementacao_prazo %}
+              <span class="pill {% if l.complementacao_dias_restantes < 0 %}pill-bad{% else %}pill-warn{% endif %}" title="A CAMF devolveu esta meta pra complementação">
+                Processo em aberto — complementar até {{ l.complementacao_prazo|date:"d/m" }}
+              </span>
+              {% else %}—{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p style="margin:6px 0 0;font-size:13px;">Nota do trimestre até agora (sem Pesquisa de Satisfação): <strong>{{ b.resultado_sem_pesquisa|floatformat:2|default:"—" }}</strong>
+      <span class="field-hint" style="display:inline;">— com pesquisa (antes da contribuição da Pesquisa de Satisfação, ainda manual): {{ b.resultado|floatformat:2|default:"—" }}</span></p>
+    <p class="field-hint">"Com pesquisa" tem teto 8,5 (sobram 1,5 pontos pra Pesquisa de Satisfação, ainda manual); "sem pesquisa" tem teto 10.</p>
+    {% endif %}
+    {% if b.linhas_nao_entregues %}
+    <div class="table-wrap" style="margin-top:10px;">
+      <table class="data">
+        <thead><tr><th>Meta</th><th>Mês</th><th>Execução/Status da revisão</th><th>Peso</th></tr></thead>
+        <tbody>
+          {% for l in b.linhas_nao_entregues %}
+          {% if l.situacao == 'nao_entregue' %}
+          <tr class="linha-alerta linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ l.periodo }}&meta={{ l.meta.id }}" aria-label="Registrar meta {{ l.meta.codigo }}">
+          {% elif l.situacao == 'pendente' %}
+          <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_editar' l.registro.pk %}" aria-label="Abrir meta {{ l.meta.codigo }}">
+          {% else %}
+          <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ l.periodo }}&meta={{ l.meta.id }}" aria-label="Registrar meta {{ l.meta.codigo }}">
+          {% endif %}
+            <td>{{ l.meta.codigo }} — {{ l.meta.descricao|truncatechars:50 }}</td>
+            <td>{{ l.periodo }}</td>
+            <td>
+              {% if l.situacao == 'nao_entregue' %}<span class="pill pill-bad" title="Prazo contratual do trimestre já vencido — trava a nota em 0 pra sempre neste trimestre.">Não entregue</span>
+              {% elif l.situacao == 'pendente' %}<span class="pill pill-warn" title="Já existe rascunho salvo, mas a meta ainda não foi marcada Concluída.">Pendente</span>
+              {% else %}<span class="pill pill-muted" title="Mês já vencido e nenhum registro foi criado ainda — provisório, ainda dá tempo de preencher antes do prazo contratual do trimestre.">Em branco/Sem Registro</span>{% endif %}
+            </td>
+            <td>{{ l.peso }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="field-hint">"Em branco/Sem Registro" e "Pendente" ainda são provisórios (contam 0 ou ficam fora da média por ora, mas dá tempo de corrigir antes do prazo contratual acima) —
+      só "Não entregue" é definitivo. Clique numa linha pra abrir/começar a ficha daquela meta.</p>
+    {% endif %}
+    {% if b.atrasadas %}
+    <div class="table-wrap" style="margin-top:10px;">
+      <table class="data">
+        <thead><tr><th colspan="2">Entregas atrasadas de outro trimestre (não contam pra nota deste período)</th></tr></thead>
+        <tbody>
+          {% for l in b.atrasadas %}
+          <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_editar' l.reg.pk %}" aria-label="Abrir meta {{ l.reg.meta_padrao_monitoramento.codigo }}">
+            <td>{{ l.reg.meta_padrao_monitoramento.codigo }} — {{ l.reg.meta_padrao_monitoramento.descricao|truncatechars:40 }}</td>
+            <td class="field-hint">
+              {% if l.motivo == 'entregue_tarde' %}Prevista pra {{ l.reg.periodo_avaliatorio }}, entregue tardiamente em {{ l.mes_entrega_real }} — não conta pra nota deste trimestre.
+              {% else %}Originalmente prevista pra {{ l.reg.periodo_avaliatorio }} (outro trimestre) — entregue aqui, mas não conta pra nota deste trimestre.{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+    {% endif %}
+    {% endfor %}
+    {% if not blocos_trimestre_view.0.linhas and not blocos_trimestre_view.1.linhas and not blocos_trimestre_view.0.linhas_nao_entregues and not blocos_trimestre_view.1.linhas_nao_entregues %}
+    <p class="field-hint">Nenhuma meta prevista neste trimestre ainda tem algo a mostrar.</p>
+    {% endif %}
+  </div>
+</details>
 
 <div class="panel">
   <div class="panel-head">
@@ -48,28 +165,26 @@
     {% if bloco.linhas %}
     <table class="data">
       <thead>
-        <tr><th>Meta</th><th>Descrição</th><th>Região</th><th>Entrega prevista</th><th>Envio</th><th>Status</th><th></th></tr>
+        <tr><th>Meta</th><th>Descrição</th><th>Região</th><th>Prazo</th><th>Execução</th><th>Status do envio</th><th></th></tr>
       </thead>
       <tbody>
         {% for l in bloco.linhas %}
         {% if l.registro %}
         <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_editar' l.registro.pk %}" aria-label="Abrir meta {{ l.meta.codigo }} — {{ l.regiao.codigo }}">
         {% elif pode_registrar and l.disponivel %}
-        <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ mes_valor }}&meta={{ l.meta.id }}" aria-label="Registrar meta {{ l.meta.codigo }} — {{ l.regiao.codigo }}">
+        <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ l.periodo_original|default:mes_valor }}&meta={{ l.meta.id }}{% if l.atrasada %}&atrasada=1{% endif %}" aria-label="Registrar meta {{ l.meta.codigo }} — {{ l.regiao.codigo }}">
         {% else %}
         <tr>
         {% endif %}
           <td>{{ l.meta.codigo }}</td>
           <td class="col-desc">{{ l.meta.descricao }}</td>
           <td>{{ l.regiao.codigo }}</td>
-          <td>
-            {% for e in l.entregas %}nº{{ e.n_entrega }}{% if e.data_prevista %} · {{ e.data_prevista|date:"d/m/Y" }}{% endif %}{% if not forloop.last %}<br>{% endif %}{% empty %}{{ l.observacao|default:"—" }}{% endfor %}
-          </td>
+          <td>{% include 'portal/_relatorio_prazo.html' with l=l %}</td>
+          <td>{% if l.registro and l.registro.situacao_execucao %}<span class="pill {{ l.registro.situacao_execucao|classe_execucao }}">{{ l.registro.get_situacao_execucao_display }}</span>{% else %}—{% endif %}</td>
           <td>{% include 'portal/_relatorio_estado_pill.html' with estado=l.estado l=l %}</td>
-          <td>{% if l.registro %}{{ l.registro.get_situacao_execucao_display|default:"—" }}{% else %}—{% endif %}</td>
           <td class="acoes">
             {% if l.pode_enviar %}
-            <form method="post" action="{% url 'portal:relatorio_enviar' l.registro.pk %}" class="inline-form">
+            <form method="post" action="{% url 'portal:relatorio_enviar' l.registro.pk %}" class="inline-form form-enviar" data-faltando="{{ l.faltando|join:', ' }}">
               {% csrf_token %}<button type="submit" class="btn btn-primary btn-sm">Enviar</button>
             </form>
             {% endif %}
@@ -90,7 +205,7 @@
       após o ciclo") — a ATI pode registrá-las em qualquer mês.</p>
     <div class="table-wrap">
       <table class="data">
-        <thead><tr><th>Meta</th><th>Descrição</th><th>Região</th><th>Envio</th><th></th></tr></thead>
+        <thead><tr><th>Meta</th><th>Descrição</th><th>Região</th><th>Status do envio</th><th></th></tr></thead>
         <tbody>
           {% for l in bloco.sem_data %}
           {% if l.registro %}
@@ -106,7 +221,7 @@
             <td>{% include 'portal/_relatorio_estado_pill.html' with estado=l.estado l=l %}</td>
             <td class="acoes">
               {% if l.pode_enviar %}
-              <form method="post" action="{% url 'portal:relatorio_enviar' l.registro.pk %}" class="inline-form">
+              <form method="post" action="{% url 'portal:relatorio_enviar' l.registro.pk %}" class="inline-form form-enviar" data-faltando="{{ l.faltando|join:', ' }}">
                 {% csrf_token %}<button type="submit" class="btn btn-primary btn-sm">Enviar</button>
               </form>
               {% elif not l.liberada %}<span class="field-hint">Só no último mês do trimestre</span>{% endif %}
@@ -138,6 +253,18 @@
       if (ev.key === 'Enter' || ev.key === ' ') {
         ev.preventDefault();
         window.location = tr.dataset.href;
+      }
+    });
+  });
+
+  // Enviar mesmo incompleto (Fase 1c, item I, 15/10/2026): antes o botão só aparecia quando o
+  // rascunho estava 100% completo; agora aparece também incompleto, com confirmação explícita
+  // aqui — cancelar não envia nada. `data-faltando` vem vazio quando já está completo (sem popup).
+  document.querySelectorAll('form.form-enviar').forEach(function (form) {
+    form.addEventListener('submit', function (ev) {
+      var faltando = form.dataset.faltando;
+      if (faltando && !window.confirm('Este relatório está incompleto: faltam ' + faltando + '. Enviar assim mesmo?')) {
+        ev.preventDefault();
       }
     });
   });

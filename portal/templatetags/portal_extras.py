@@ -69,6 +69,25 @@ def classe_situacao(situacao):
     return _CORES_SITUACAO.get(nome, 'pill-muted')
 
 
+# Achado do João, 16/10/2026: a coluna "Execução" do panorama era só texto puro, sem destaque
+# visual nenhum (diferente de "Status do envio"/"Prazo", que já são pílulas coloridas) — por
+# CÓDIGO (`situacao_execucao`, estável), não por nome exibido, já que o filtro é usado direto
+# sobre o campo do model, não sobre o texto traduzido.
+_CORES_EXECUCAO = {
+    'nao_iniciada': 'pill-muted',
+    'em_andamento': 'pill-accent',
+    'concluida': 'pill-good',
+    'sem_demanda': 'pill-warn',
+}
+
+
+@register.filter
+def classe_execucao(situacao_execucao):
+    """A classe de cor da pílula de "Execução" (panorama), a partir do CÓDIGO de
+    `situacao_execucao` (não do texto exibido — ver `classe_situacao` para esse caso)."""
+    return _CORES_EXECUCAO.get(situacao_execucao or '', 'pill-muted')
+
+
 _EXTENSOES_IMAGEM = {'jpg', 'jpeg', 'png', 'webp', 'gif'}
 
 

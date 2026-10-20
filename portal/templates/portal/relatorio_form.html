@@ -37,12 +37,20 @@
             </select>
           </div>
           <div class="field">
+            {% if referente_mes_original %}
+            <label>Mês do relatório</label>
+            <div class="valor-fixo contexto-data-prevista">Referente a <strong>{{ referente_mes_original }}</strong></div>
+            <input type="hidden" id="periodo_avaliatorio" name="periodo_avaliatorio" value="{{ dados.periodo_avaliatorio }}">
+            <input type="hidden" name="atrasada" value="1">
+            <div class="field-hint">Pendência atrasada — grava no mês original da obrigação, não no mês de hoje.</div>
+            {% else %}
             <label for="periodo_avaliatorio">Mês do relatório</label>
             <select id="periodo_avaliatorio" name="periodo_avaliatorio" required>
               <option value="">— escolha —</option>
               {% for m in meses %}<option value="{{ m.valor }}" {% if dados.periodo_avaliatorio == m.valor %}selected{% endif %}>{{ m.display }}</option>{% endfor %}
             </select>
             <div class="field-hint">Só as metas relevantes ao mês.</div>
+            {% endif %}
           </div>
         </div>
         {% endif %}
@@ -78,49 +86,6 @@
         {% if editando %}
         <div class="field"><label>ID Meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.codigo }}</div></div>
         <div class="field"><label>Descrição da meta</label><div class="valor-fixo" id="meta-desc">{{ descricao_meta_exibida }}</div></div>
-        {% if entrega_info.rotulos_opcoes or entrega_info.nota_redundancia or entrega_info.periodicidade %}
-        <div class="field">
-          <label>Informações da Entrega</label>
-          <div class="painel-entrega">
-            {% if entrega_info.rotulos_opcoes %}
-            {% if pode_editar %}
-            <label for="entrega-rotulo-edit">Qual processo decisório está sendo relatado?</label>
-            <select name="entrega_rotulo" id="entrega-rotulo-edit" form="form-relatorio" required>
-              <option value="">— escolha —</option>
-              {% for op in entrega_info.rotulos_opcoes %}
-              <option value="{{ op.n }}" {% if op.n == entrega_info.n_atual %}selected{% endif %}>{{ op.rotulo }}</option>
-              {% endfor %}
-            </select>
-            <div class="field-hint" id="aviso-espelho-edit"></div>
-            {{ entrega_info.avisos_espelho|json_script:"avisos-espelho-edit" }}
-            {{ entrega_info.descricoes_dinamicas|json_script:"descricoes-dinamicas-edit" }}
-            <script>
-              (function () {
-                var sel = document.getElementById('entrega-rotulo-edit');
-                var aviso = document.getElementById('aviso-espelho-edit');
-                var avisos = JSON.parse(document.getElementById('avisos-espelho-edit').textContent);
-                var descricoes = JSON.parse(document.getElementById('descricoes-dinamicas-edit').textContent);
-                var campoMeta = document.getElementById('meta-desc');
-                var descricaoOficial = '{{ registro.meta_padrao_monitoramento.descricao|escapejs }}';
-                function atualizar() {
-                  aviso.textContent = avisos[sel.value] || '';
-                  if (campoMeta) { campoMeta.textContent = descricoes[sel.value] || descricaoOficial; }
-                }
-                sel.addEventListener('change', atualizar);
-                atualizar();
-              })();
-            </script>
-            {% else %}
-            {% for op in entrega_info.rotulos_opcoes %}{% if op.n == entrega_info.n_atual %}
-            <div class="valor-fixo">Processo decisório: {{ op.rotulo }}</div>
-            {% endif %}{% endfor %}
-            {% endif %}
-            {% endif %}
-            {% if entrega_info.nota_redundancia %}<div class="field-hint">{{ entrega_info.nota_redundancia }}</div>{% endif %}
-            {% if entrega_info.periodicidade == 'ultimo_mes_trimestre' %}<div class="field-hint">Só pode ser registrada no último mês do trimestre.</div>{% endif %}
-          </div>
-        </div>
-        {% endif %}
         {% else %}
         <div class="field">
           <label for="meta_padrao_monitoramento">ID Meta</label>
@@ -129,7 +94,6 @@
             {% for m in metas_padrao %}<option value="{{ m.id }}" data-grupo="{{ m.grupo_plano_trabalho }}" {% if dados.meta_padrao_monitoramento == m.id %}selected{% endif %}>{{ m.codigo }}</option>{% endfor %}
           </select>
           <div class="field-hint" id="entrega-ref"></div>
-          <div id="entrega-extra"></div>
         </div>
         <div class="field">
           <label>Descrição da meta</label>
@@ -140,18 +104,83 @@
   </div>
 </div>
 
+{% if editando %}
+{% if entrega_info.rotulos_opcoes or entrega_info.nota_redundancia or entrega_info.periodicidade or registro.dt_prevista or entrega_info.origem or entrega_info.resposta_acomp %}
+<div class="panel" id="bloco-contexto-entrega">
+  <div class="panel-head"><div><h3>Contexto da Entrega</h3></div></div>
+  <div class="panel-body pad">
+    <div class="painel-entrega">
+      {% if registro.dt_prevista %}
+      <div class="contexto-data-prevista">Data prevista: <strong>{{ registro.dt_prevista|date:"d/m/Y" }}</strong></div>
+      {% else %}
+      <div class="contexto-data-prevista contexto-data-prevista-ausente">Sem data prevista cadastrada — depende de cronograma externo (ver nota da Nota de Prazo na Seção 3).</div>
+      {% endif %}
+      {% if entrega_info.rotulos_opcoes %}
+      {% if pode_editar %}
+      <label for="entrega-rotulo-edit">Qual processo decisório está sendo relatado?</label>
+      <select name="entrega_rotulo" id="entrega-rotulo-edit" form="form-relatorio" required>
+        <option value="">— escolha —</option>
+        {% for op in entrega_info.rotulos_opcoes %}
+        <option value="{{ op.n }}" {% if op.n == entrega_info.n_atual %}selected{% endif %}>{{ op.rotulo }}</option>
+        {% endfor %}
+      </select>
+      <div class="aviso-correlacao" id="aviso-espelho-edit"></div>
+      {{ entrega_info.avisos_espelho|json_script:"avisos-espelho-edit" }}
+      {{ entrega_info.descricoes_dinamicas|json_script:"descricoes-dinamicas-edit" }}
+      <script>
+        (function () {
+          var sel = document.getElementById('entrega-rotulo-edit');
+          var aviso = document.getElementById('aviso-espelho-edit');
+          var avisos = JSON.parse(document.getElementById('avisos-espelho-edit').textContent);
+          var descricoes = JSON.parse(document.getElementById('descricoes-dinamicas-edit').textContent);
+          var campoMeta = document.getElementById('meta-desc');
+          var descricaoOficial = '{{ registro.meta_padrao_monitoramento.descricao|escapejs }}';
+          function atualizar() {
+            aviso.textContent = avisos[sel.value] || '';
+            aviso.hidden = !avisos[sel.value];
+            if (campoMeta) { campoMeta.textContent = descricoes[sel.value] || descricaoOficial; }
+          }
+          sel.addEventListener('change', atualizar);
+          atualizar();
+        })();
+      </script>
+      {% else %}
+      {% for op in entrega_info.rotulos_opcoes %}{% if op.n == entrega_info.n_atual %}
+      <div class="valor-fixo">Processo decisório: {{ op.rotulo }}</div>
+      {% endif %}{% endfor %}
+      {% endif %}
+      {% endif %}
+      {% if entrega_info.nota_redundancia %}<div class="field-hint">{{ entrega_info.nota_redundancia }}</div>{% endif %}
+      {% if entrega_info.origem %}<div class="field-hint aviso-correlacao contexto-origem">{{ entrega_info.origem }}</div>{% endif %}
+      {% if entrega_info.resposta_acomp %}<div class="aviso-correlacao">{{ entrega_info.resposta_acomp }}</div>{% endif %}
+      {% if entrega_info.periodicidade == 'ultimo_mes_trimestre' %}<div class="field-hint">Só pode ser registrada no último mês do trimestre.</div>{% endif %}
+    </div>
+  </div>
+</div>
+{% endif %}
+{% else %}
+<div class="panel" id="bloco-contexto-entrega" hidden>
+  <div class="panel-head"><div><h3>Contexto da Entrega</h3></div></div>
+  <div class="panel-body pad">
+    <div class="painel-entrega" id="entrega-extra"></div>
+  </div>
+</div>
+{% endif %}
+
 <div class="panel">
   <div class="panel-head"><div><h3>2. Execução e acompanhamento</h3></div></div>
   <div class="panel-body pad">
       <div class="form-grid">
         <div class="field">
-          <label for="situacao_execucao">Status da meta</label>
+          <label for="situacao_execucao">Execução</label>
           <select id="situacao_execucao" name="situacao_execucao" {% if editando %}data-original="{{ registro.situacao_execucao|default:'' }}"{% endif %}>
             <option value="">— escolha —</option>
-            {% for val, label in situacao_execucao_choices %}<option value="{{ val }}" {% if dados.situacao_execucao == val %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            {% for val, label in situacao_execucao_choices %}
+            <option value="{{ val }}" {% if dados.situacao_execucao == val %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
           </select>
         </div>
-        <div class="field">
+        <div class="field" id="bloco-situacao-prazo">
           <label for="situacao_prazo">Situação em relação ao prazo</label>
           <select id="situacao_prazo" name="situacao_prazo">
             <option value="">— escolha —</option>
@@ -166,12 +195,19 @@
         </div>
 
         <div class="field field-wide" data-bloco="espaco">
-          <label>Espaços participativos vinculados (IDs de agenda)</label>
-          <div class="checkbox-lista">
+          <label>Espaços participativos vinculados (ID de espaço participativo)</label>
+          <div class="checkbox-lista" id="espacos-checkbox-lista">
             {% for e in espacos %}
-            <label class="chk"><input type="checkbox" name="espacos" value="{{ e.id }}" {% if e.id in sel_espacos %}checked{% endif %}> {{ e.dt_inicio|date:"d/m/y" }} · {{ e.atividade.codigo }} · {{ e.categoria_espaco_participativo.nome }}</label>
+            <label class="chk"><input type="checkbox" name="espacos" value="{{ e.id }}" {% if e.id in sel_espacos %}checked{% endif %}> {{ e.id }} · {{ e.dt_inicio|date:"d/m/y" }} · {{ e.atividade.codigo }} · {{ e.categoria_espaco_participativo.nome }}</label>
             {% empty %}<div class="field-hint">Nenhum espaço participativo cadastrado ainda.</div>{% endfor %}
           </div>
+          {% if espacos %}
+          <table class="data" id="tabela-espacos-selecionados">
+            <thead><tr><th>ID espaço participativo</th><th>Data</th><th>Local/território</th><th>Categoria da Atividade</th><th>Nº de participantes/pessoas atingidas</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <div class="field-hint" id="espacos-vazio-hint">Nenhum espaço participativo selecionado.</div>
+          {% endif %}
         </div>
 
         <div class="field field-wide" data-bloco="metodologia">
@@ -201,6 +237,43 @@
 </div>
 </form>
 
+{{ espacos_info|json_script:"espacos-info" }}
+<script>
+  // Tabela dinâmica de espaços participativos selecionados (Frente A, achado do João 16/10/2026):
+  // monta/atualiza a partir dos checkboxes marcados em #espacos-checkbox-lista, sem round-trip —
+  // colunas iguais ao modelo de PDF do relatório mensal. Roda em 'novo' e 'editar' (a Seção 2 é
+  // compartilhada pelos dois).
+  (function () {
+    var lista = document.getElementById('espacos-checkbox-lista');
+    var tabela = document.getElementById('tabela-espacos-selecionados');
+    var vazioHint = document.getElementById('espacos-vazio-hint');
+    var infoNode = document.getElementById('espacos-info');
+    if (!lista || !tabela || !infoNode) { return; }
+    var info = JSON.parse(infoNode.textContent);
+    var tbody = tabela.querySelector('tbody');
+    function atualizar() {
+      var marcados = Array.prototype.filter.call(
+        lista.querySelectorAll('input[name="espacos"]'), function (i) { return i.checked; });
+      tbody.innerHTML = '';
+      marcados.forEach(function (i) {
+        var dados = info[i.value];
+        if (!dados) { return; }
+        var tr = document.createElement('tr');
+        [i.value, dados.data, dados.local, dados.categoria, dados.participantes].forEach(function (v) {
+          var td = document.createElement('td'); td.textContent = v; tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      tabela.hidden = marcados.length === 0;
+      if (vazioHint) { vazioHint.hidden = marcados.length !== 0; }
+    }
+    lista.addEventListener('change', function (e) {
+      if (e.target.name === 'espacos') { atualizar(); }
+    });
+    atualizar();
+  })();
+</script>
+
 <!-- Bloco 3 (Entrega e Evidências): só existe na tela de EDIÇÃO (editando=True). No "novo", o
      registro ainda não tem id — evidência é FK pra registro_entrega, não tem onde anexar nada
      antes do primeiro save. Por consistência (achado do João em 07/10/2026), Data de entrega e
@@ -216,10 +289,10 @@
   <div class="panel-head"><div><h3>3. Entrega e evidências</h3><div class="nome-sql">produto principal · critérios de qualidade · quantidade</div></div></div>
   <div class="panel-body pad">
 
-    {% if pode_editar %}
-    <p class="field-hint">PDF, imagem, Word, Excel ou CSV, até 40 MB cada. Pode selecionar vários
-      arquivos de uma vez, ou subir um .zip com vários arquivos — cada um vira uma evidência
-      separada, no tipo/critério do slot onde foi anexado.</p>
+    {% if registro.complementacao_prazo and not registro.enviado_em %}
+    <div class="field-hint aviso-correlacao" style="margin-bottom:14px;">A CAMF devolveu esta meta pedindo complementação — reanexe/corrija o que
+      faltar aqui embaixo e reenvie até <strong>{{ registro.complementacao_prazo|date:"d/m/Y" }}</strong>.
+      {% if registro.comentario %}Comentário: "{{ registro.comentario }}"{% endif %}</div>
     {% endif %}
 
     <div class="field field-wide" data-bloco="data_entrega">
@@ -227,11 +300,13 @@
       <label for="dt_entrega">Data de entrega (real)</label>
       <input type="date" id="dt_entrega" name="dt_entrega" form="form-relatorio" value="{{ dados.dt_entrega }}">
       <div class="field-hint">A data real da entrega — é contra a data prevista que a nota de prazo é calculada.</div>
+      {% if comentario_prazo_camf %}<div class="field-hint aviso-correlacao">Comentário da CAMF: "{{ comentario_prazo_camf }}"</div>{% endif %}
     </div>
 
     <div class="anexo-slot" id="produto-principal">
       <div class="anexo-slot-info">Produto principal
         {% if registro.meta_padrao_monitoramento.produto_principal %}<div class="anexo-slot-apoio">Esperado: {{ registro.meta_padrao_monitoramento.produto_principal }}</div>{% endif %}
+        {% if permite_sem_demanda %}<div class="anexo-slot-apoio">Dispensado se "Não houve demanda/ocorrência este mês" (abaixo) estiver marcado e aceito pela CAMF.</div>{% endif %}
       </div>
       <div class="anexo-slot-arquivos">
         {% for ev in evidencias_produto_principal %}
@@ -246,6 +321,9 @@
         </span>
         {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
       </div>
+      {% if comentario_produto_principal_camf %}
+      <div class="field-hint aviso-correlacao">Comentário da CAMF: "{{ comentario_produto_principal_camf }}"</div>
+      {% endif %}
       {% if pode_editar %}
       <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
         {% csrf_token %}
@@ -260,6 +338,7 @@
     </div>
 
     <div data-bloco="criterios_qualidade">
+      {% if permite_sem_demanda %}<p class="field-hint">Os critérios abaixo ficam dispensados se "Não houve demanda/ocorrência este mês" (perto de "Outros documentos") estiver marcado e aceito pela CAMF.</p>{% endif %}
       {% for info in criterios_info %}
       <div class="anexo-slot" id="criterio-{{ info.criterio_qualidade.id }}">
         <div class="anexo-slot-info">{{ info.criterio_qualidade.nome }}
@@ -282,6 +361,9 @@
           </span>
           {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
         </div>
+        {% if info.comentario_camf %}
+        <div class="field-hint aviso-correlacao">Comentário da CAMF: "{{ info.comentario_camf }}"</div>
+        {% endif %}
         {% if pode_editar %}
         <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
           {% csrf_token %}
@@ -293,12 +375,36 @@
           <input type="text" name="descricao" maxlength="200" placeholder="Descrição (opcional)" class="anexo-desc-input" hidden>
           <button type="submit" class="btn btn-secondary btn-sm">Anexar</button>
         </form>
+        {% if not info.evidencias and evidencias_produto_principal %}
+        <form method="post" class="anexo-slot-form">
+          {% csrf_token %}
+          <input type="hidden" name="acao" value="declarar_atendido_por_produto">
+          <input type="hidden" name="criterio" value="{{ info.criterio_qualidade.id }}">
+          <button type="submit" class="btn btn-ghost btn-sm">✓ O produto principal já atende este critério</button>
+        </form>
+        {% endif %}
         {% endif %}
       </div>
       {% empty %}<p class="field-hint">Esta meta não exige critério de qualidade.</p>{% endfor %}
     </div>
 
-    <div class="anexo-slot">
+    {% if permite_sem_demanda %}
+    <!-- "Sem demanda no mês" (Fase 5, item D, redesenho 16/10/2026): reaproveita a estrutura de
+         "Outros documentos" abaixo — não é mais um bloco/slot dedicado. Marcar aqui dispensa
+         produto principal, critério de qualidade e quantidade (avisos nos blocos acima); a CAMF
+         decide na revisão se aceita a declaração ou se exige o envio normal. -->
+    <div class="field field-wide">
+      <label class="chk"><input type="checkbox" name="sem_demanda_no_mes" id="sem_demanda_no_mes" form="form-relatorio" {% if dados.sem_demanda_no_mes %}checked{% endif %}> Não houve demanda/ocorrência este mês</label>
+      <div class="aviso-correlacao" id="aviso-sem-demanda" {% if not dados.sem_demanda_no_mes %}hidden{% endif %}>
+        Anexe o documento de declaração abaixo, em "Outros documentos", com o tipo "Declaração de
+        sem demanda".
+        {% if modelo_declaracao_sem_demanda %}{{ modelo_declaracao_sem_demanda }}
+        {% else %}Modelo a definir — a CAMF vai enviar.{% endif %}
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="anexo-slot" id="outros-documentos">
       <div class="anexo-slot-info">Outros documentos</div>
       <div class="anexo-slot-arquivos">
         {% for ev in evidencias_outras %}
@@ -320,6 +426,7 @@
         <select name="tipo" class="anexo-slot-tipo">
           <option value="relatorio">Relatório</option>
           <option value="outro">Outro</option>
+          {% if permite_sem_demanda %}<option value="declaracao_sem_demanda">Declaração de sem demanda</option>{% endif %}
         </select>
         <input type="file" name="arquivo" required multiple class="anexo-slot-arquivo">
         <button type="button" class="anexo-desc-toggle">+ descrição</button>
@@ -329,19 +436,70 @@
       {% endif %}
     </div>
 
+    {% if pode_editar %}
+    <p class="field-hint">PDF, imagem, Word, Excel ou CSV, até 40 MB cada. Pode selecionar vários
+      arquivos de uma vez, ou subir um .zip com vários arquivos — cada um vira uma evidência
+      separada, no tipo/critério do slot onde foi anexado.</p>
+    {% endif %}
+
     <div class="field field-wide" data-bloco="quantidade">
       <div class="form-section-title">Quantidade</div>
       <label for="qtd_metas_aplicadas">Quantidade aplicada</label>
       <input type="text" inputmode="decimal" id="qtd_metas_aplicadas" name="qtd_metas_aplicadas" form="form-relatorio" value="{{ dados.qtd_metas_aplicadas }}">
-      <div class="field-hint">Só para metas quantitativas — define a nota de quantidade pela faixa da região. Use ponto ou vírgula para decimal.</div>
+      <div class="field-hint">Só para metas quantitativas — define a nota de quantidade pela faixa da região. Use ponto ou vírgula para decimal.{% if permite_sem_demanda %} Dispensada se "Não houve demanda/ocorrência este mês" estiver marcado e aceito pela CAMF.{% endif %}</div>
+      {% if comentario_quantidade_camf %}<div class="field-hint aviso-correlacao">Comentário da CAMF: "{{ comentario_quantidade_camf }}"</div>{% endif %}
     </div>
+
+    {% if espacos_trimestre is not None %}
+    <div class="field field-wide" data-bloco="espacos_acumulado">
+      <div class="form-section-title">Espaços Participativos (acumulado){% if espacos_trimestre_label %} — {{ espacos_trimestre_label }}{% endif %}</div>
+      <table class="data">
+        <thead><tr><th>Mês</th><th>Data</th><th>Local/território</th><th>Nº participantes</th></tr></thead>
+        <tbody>
+          {% for e in espacos_trimestre %}
+          <tr>
+            <td>{{ e.dt_inicio|date:"M/Y" }}</td>
+            <td>{{ e.dt_inicio|date:"d/m" }}</td>
+            <td>{{ e.municipio|default:"—" }}</td>
+            <td>{{ e.num_participantes }}</td>
+          </tr>
+          {% empty %}<tr class="empty-row"><td colspan="4">Nenhum espaço vinculado neste trimestre.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      <div class="field-hint aviso-correlacao">Total de participantes somado: <strong>{{ espacos_trimestre_total }}</strong> — considera tanto os espaços
+        marcados enquanto a meta estava "Em andamento" quanto os do mês em que foi Concluída, dentro deste trimestre. É o mesmo quadro que a CAMF
+        vê na revisão desta meta.</div>
+    </div>
+    {% endif %}
+
   </div>
 </div>
+<script>
+  // Checkbox "Não houve demanda/ocorrência este mês" (Fase 5, item D, redesenho 16/10/2026):
+  // alterna o aviso que aponta pro anexo em "Outros documentos" — sem esconder produto
+  // principal/critérios/quantidade (eles ficam visíveis, com o aviso de "dispensado" ao lado; a
+  // CAMF decide na revisão, não é uma trava automática aqui). Também esconde a tabela de Notas
+  // (prévia) ao vivo — achado do João, 16/10/2026: não há nada a calcular/mostrar nesse caso.
+  (function () {
+    var chk = document.getElementById('sem_demanda_no_mes');
+    var aviso = document.getElementById('aviso-sem-demanda');
+    var avisoSemNota = document.getElementById('aviso-sem-nota');
+    var tabelaNotas = document.getElementById('tabela-notas');
+    var legendaNotas = document.getElementById('legenda-notas');
+    if (!chk) { return; }
+    chk.addEventListener('change', function () {
+      if (aviso) { aviso.hidden = !chk.checked; }
+      if (avisoSemNota) { avisoSemNota.hidden = !chk.checked; }
+      if (tabelaNotas) { tabelaNotas.hidden = chk.checked; }
+      if (legendaNotas) { legendaNotas.hidden = chk.checked; }
+    });
+  })();
+</script>
 {% endif %}
 
 {% if not editando %}
 <div class="form-actions">
-  <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}">Voltar ao panorama</a>
+  <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}{% if dados.periodo_avaliatorio %}?mes={{ dados.periodo_avaliatorio }}{% endif %}">Voltar ao panorama</a>
   <!-- "Continuar" só quando Concluída está selecionada (é quando tem mais coisa — entrega,
        anexos, nota — pra continuar preenchendo); nas outras situações é só "Salvar" mesmo,
        não tem bloco 3 nenhum esperando. Texto trocado ao vivo pelo script de visibilidade. -->
@@ -353,7 +511,11 @@
 <div class="panel" data-bloco="avaliacao">
   <div class="panel-head"><div><h3>Notas (prévia)</h3><div class="nome-sql">ver explicação/monitoramento.md</div></div></div>
   <div class="panel-body pad">
-    <table class="data">
+    <div class="aviso-provisorio" id="aviso-sem-nota" {% if not registro.sem_demanda_no_mes %}hidden{% endif %}>
+      Sem cálculo de nota — declaração de "sem demanda" marcada. A CAMF decide na revisão se
+      aceita (nota fica fora do cálculo do mês) ou se a ATI precisa enviar normalmente.
+    </div>
+    <table class="data" id="tabela-notas" {% if registro.sem_demanda_no_mes %}hidden{% endif %}>
       <tbody>
         <tr><th>Nota de prazo</th><td id="nota-prazo-valor">{{ notas.nota_prazo|default:"—" }}</td><td class="field-hint" id="nota-prazo-faixa"></td></tr>
         <tr><th>Nota de qualidade</th><td id="nota-qualidade-valor">{{ notas.nota_qualidade|default:"—" }}</td><td class="field-hint">100% dos critérios = 10 · no mínimo 50% = 7 · abaixo de 50% = 4 · nenhum = 0</td></tr>
@@ -362,7 +524,7 @@
         <tr><th>Nota do item (sem pesquisa, teto 10)</th><td><strong id="nota-item-sp-valor">{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></td><td class="field-hint" id="composicao-sp"></td></tr>
       </tbody>
     </table>
-    <p class="field-hint">A de prazo e a de quantidade atualizam ao digitar (prévia, sem salvar);
+    <p class="field-hint" id="legenda-notas" {% if registro.sem_demanda_no_mes %}hidden{% endif %}>A de prazo e a de quantidade atualizam ao digitar (prévia, sem salvar);
       a de qualidade só atualiza depois de anexar um arquivo — e as notas do item, que somam as
       três, acompanham a mais lenta das duas. Tudo é recalculado de verdade ao salvar.</p>
   </div>
@@ -386,15 +548,19 @@
       </div>
       <div class="field field-wide"><label>Descrição da meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.descricao }}</div></div>
       <div class="campo-trio">
-        <div class="field"><label>Status da meta</label><div class="valor-fixo">{{ registro.get_situacao_execucao_display|default:"—" }}</div></div>
+        <div class="field"><label>Execução</label><div class="valor-fixo">{{ registro.get_situacao_execucao_display|default:"—" }}</div></div>
         <div class="field"><label>Situação em relação ao prazo</label><div class="valor-fixo">{{ registro.get_situacao_prazo_display|default:"—" }}</div></div>
         <div class="field"><label>Data de entrega (real)</label><div class="valor-fixo">{{ registro.dt_entrega|date:"d/m/Y"|default:"—" }}</div></div>
       </div>
+      {% if not registro.sem_demanda_no_mes %}
       <div class="campo-trio">
         <div class="field"><label>Nota do item (com pesquisa)</label><div class="valor-fixo"><strong>{{ notas.nota_item|default:"—" }}</strong></div></div>
         <div class="field"><label>Nota do item (sem pesquisa)</label><div class="valor-fixo"><strong>{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></div></div>
         <div class="field"></div>
       </div>
+      {% else %}
+      <div class="field field-wide"><div class="valor-fixo">Sem nota — declaração de "sem demanda" marcada.</div></div>
+      {% endif %}
     </div>
 
     <div class="form-section-title">Evidências anexadas</div>
@@ -426,7 +592,7 @@
   travada{% if registro.status == 'incompleto' %}; a CAMF marcou como incompleto{% endif %}.
 </div>
 {% endif %}
-{% if registro.status == 'incompleto' and registro.comentario %}
+{% if mostra_retorno_camf %}
 <div class="aviso-provisorio">
   <strong>Retorno da CAMF:</strong> {{ registro.comentario }}
 </div>
@@ -437,7 +603,7 @@
      continuar acessível quando a ATI corrige um "Concluída" marcado por engano — senão ela fica
      sem botão de salvar pra gravar a correção. -->
 <div class="form-actions">
-  <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}">Voltar ao panorama</a>
+  <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}?mes={{ registro.periodo_avaliatorio }}">Voltar ao panorama</a>
   {% if pode_editar %}
   <button type="submit" form="form-relatorio" class="btn btn-primary">Salvar rascunho</button>
   <span class="field-hint">O envio para a CAMF é feito no panorama, pela linha deste relatório.</span>
@@ -545,6 +711,8 @@
     }
 
     function recalcular() {
+      var chkSemDemanda = document.getElementById('sem_demanda_no_mes');
+      if (chkSemDemanda && chkSemDemanda.checked) { return; }   // nada a calcular/mostrar
       var prazo = notaPrazo(campoEntrega.value);
       var quant = campoQtd ? notaQuantidade(campoQtd.value) : {nota: null, rotulo: ''};
       elPrazo.textContent = fmt(prazo.nota);
@@ -576,6 +744,7 @@
     var selM = document.getElementById('meta_padrao_monitoramento');
     var metaFixa = document.getElementById('meta-atual');
     var botaoSalvarNovo = document.getElementById('botao-salvar-novo');
+    var execOriginal = exec.getAttribute('data-original') || '';
     function metaAtual() {
       if (selM && selM.tagName === 'SELECT') { return parseInt(selM.value, 10); }
       if (metaFixa) { return parseInt(metaFixa.value, 10); }
@@ -603,9 +772,8 @@
     // Mudar de "Concluída" pra outra situação apaga entrega/anexos/quantidade (pedido do João,
     // 07/10/2026) — a ATI confirma antes, porque isso só deveria acontecer por erro de
     // preenchimento (marcou Concluída errado) e não tem como desfazer depois.
-    var original = exec.getAttribute('data-original');
     var form = document.getElementById('form-relatorio');
-    if (form && original === 'concluida') {
+    if (form && execOriginal === 'concluida') {
       form.addEventListener('submit', function (e) {
         if (exec.value !== 'concluida') {
           var ok = confirm('Mudar de "Concluída" para outra situação vai apagar as evidências, ' +
@@ -615,6 +783,26 @@
         }
       });
     }
+
+    // Autosave leve de Execução/Prazo nos mini-formulários da Seção 3 (achado do João,
+    // 16/10/2026): anexar/remover evidência ou declarar critério atendido são POSTs separados do
+    // formulário principal — sem isso, uma mudança de Execução feita no navegador mas ainda não
+    // salva "voltaria" ao valor antigo no recarregamento disparado por qualquer um deles. Em vez
+    // de travar o usuário até ele salvar, o próprio anexo já leva a mudança pendente junto.
+    document.querySelectorAll('.panel-body form').forEach(function (f) {
+      if (f.id === 'form-relatorio') { return; }
+      f.addEventListener('submit', function () {
+        [['situacao_execucao', exec.value], ['situacao_prazo', prazo.value]].forEach(function (par) {
+          var campo = f.querySelector('input[name="' + par[0] + '"]');
+          if (!campo) {
+            campo = document.createElement('input');
+            campo.type = 'hidden'; campo.name = par[0];
+            f.appendChild(campo);
+          }
+          campo.value = par[1];
+        });
+      });
+    });
   })();
 </script>
 
@@ -665,6 +853,8 @@
 {{ atividades_principais|json_script:"ativ-principais" }}
 {{ secundarias_map|json_script:"secundarias-map" }}
 {{ metas_info|json_script:"metas-info" }}
+{{ registros_existentes|json_script:"registros-existentes" }}
+<span id="url-relatorio-editar-template" data-url="{% url 'portal:relatorio_editar' pk=999999 %}" hidden></span>
 <script>
   // Coordena os seletores do 'novo'. Região e Mês definem quais metas valem (o mês filtra pelo
   // cronograma). ID Atividade e ID Meta são dois caminhos para o MESMO par meta↔atividade principal:
@@ -677,6 +867,8 @@
     var catalogo = JSON.parse(document.getElementById('catalogo-mes').textContent);
     var semDataPorMes = JSON.parse(document.getElementById('sem-data-por-mes').textContent);
     var metasExtra = JSON.parse(document.getElementById('metas-extra-info').textContent);
+    var registrosExistentes = JSON.parse(document.getElementById('registros-existentes').textContent);
+    var urlEditarTemplate = document.getElementById('url-relatorio-editar-template').dataset.url;
     var principais = JSON.parse(document.getElementById('ativ-principais').textContent);
     var secMap = JSON.parse(document.getElementById('secundarias-map').textContent);
     var metasInfo = JSON.parse(document.getElementById('metas-info').textContent);
@@ -689,6 +881,7 @@
     var painel = document.getElementById('sec-dd-painel');
     var ref = document.getElementById('entrega-ref');
     var extra = document.getElementById('entrega-extra');
+    var blocoContexto = document.getElementById('bloco-contexto-entrega');
     var selT = document.getElementById('plano-tipo');
     if (!selM) { return; }
 
@@ -793,14 +986,29 @@
           : ('Entregas no período: ' + ents.length));
       }
       if (extra) {
-        extra.innerHTML = ''; extra.className = '';
+        extra.innerHTML = '';
         var info = meta ? metasExtra[meta] : null;
+        // Data prevista (item A/D, Fase 1c): meta datada comum usa a entrega do catálogo do mês;
+        // meta "sem data" (info) não tem dt_prevista — mostra o aviso de cronograma externo.
+        var ents = meta ? ((catalogo[mes()] || {})[meta]) : null;
+        var dtPrevista = (ents && ents.length === 1) ? ents[0].data : null;
+        // Aviso de registro já existente (Fase 1c, item C): antes só avisava no POST, redirecionando
+        // sozinho. Agora avisa assim que região+meta+mês batem com algo que a ATI já criou, com um
+        // botão explícito — ela decide se quer abrir, não é levada pra lá sem perceber.
+        var chaveExistente = (regiao() && meta && mes()) ? (regiao() + '|' + meta + '|' + mes()) : null;
+        var existente = chaveExistente ? registrosExistentes[chaveExistente] : null;
+        if (blocoContexto) { blocoContexto.hidden = !(info || dtPrevista || existente); }
+        if (dtPrevista) {
+          var linhaData = document.createElement('div'); linhaData.className = 'contexto-data-prevista';
+          linhaData.innerHTML = 'Data prevista: <strong>' + dtPrevista.split('-').reverse().join('/') + '</strong>';
+          extra.appendChild(linhaData);
+        } else if (info) {
+          var linhaSemData = document.createElement('div');
+          linhaSemData.className = 'contexto-data-prevista contexto-data-prevista-ausente';
+          linhaSemData.textContent = 'Sem data prevista cadastrada — depende de cronograma externo (ver nota da Nota de Prazo na Seção 3).';
+          extra.appendChild(linhaSemData);
+        }
         if (info) {
-          extra.className = 'painel-entrega';
-          var titulo = document.createElement('div');
-          titulo.innerHTML = '<strong>Informações da Entrega</strong>';
-          titulo.style.marginBottom = '6px';
-          extra.appendChild(titulo);
           if (info.rotulos && info.rotulos.length) {
             var lab = document.createElement('label');
             lab.textContent = 'Qual processo decisório está sendo relatado?';
@@ -820,7 +1028,7 @@
             // Aviso de espelho/sugestão (14/10/2026): avisa ANTES de salvar o que esse processo
             // específico aciona em outra meta (ex. 4 → meta 12 espelha tudo; 1-3 → meta 17/14
             // só pré-seleciona o seletor).
-            var avisoEspelho = document.createElement('div'); avisoEspelho.className = 'field-hint';
+            var avisoEspelho = document.createElement('div'); avisoEspelho.className = 'aviso-correlacao'; avisoEspelho.hidden = true;
             extra.appendChild(avisoEspelho);
             // Descrição curta e dinâmica (14/10/2026): troca o texto oficial completo pelo
             // específico do processo escolhido — volta ao texto oficial se desmarcar.
@@ -828,6 +1036,7 @@
             function atualizarAvisoEEDescricao() {
               var texto = (info.avisos_espelho || {})[sel.value];
               avisoEspelho.textContent = texto || '';
+              avisoEspelho.hidden = !texto;
               if (campoMeta) {
                 var dinamica = (info.descricoes_dinamicas || {})[sel.value];
                 campoMeta.textContent = dinamica || descricaoOficial;
@@ -846,6 +1055,22 @@
             extra.appendChild(aviso);
           }
         }
+        if (existente) {
+          var avisoExistente = document.createElement('div'); avisoExistente.className = 'aviso-correlacao';
+          var situacaoTxt = existente.situacao_execucao ? ('situação: ' + existente.situacao_execucao) : 'ainda sem situação escolhida';
+          var envioTxt = existente.enviado_em ? (', enviado em ' + existente.enviado_em) : '';
+          avisoExistente.innerHTML = '⚠ Já existe um registro desta meta neste mês/região (' + situacaoTxt + envioTxt + '). Confira se é o período certo antes de continuar.';
+          var botaoAbrir = document.createElement('button');
+          botaoAbrir.type = 'button'; botaoAbrir.className = 'btn btn-secondary btn-sm';
+          botaoAbrir.style.marginTop = '8px';
+          botaoAbrir.textContent = 'Abrir registro existente';
+          botaoAbrir.addEventListener('click', function () {
+            window.location.href = urlEditarTemplate.replace('999999', existente.pk);
+          });
+          avisoExistente.appendChild(document.createElement('br'));
+          avisoExistente.appendChild(botaoAbrir);
+          extra.appendChild(avisoExistente);
+        }
       }
     }
 
@@ -858,6 +1083,27 @@
     // Meta pré-selecionada (vinda do panorama): alinha o Plano de Trabalho a ela antes de montar.
     if (selT && selM.value && metasInfo[selM.value]) { selT.value = tipoDe(metasInfo[selM.value].codigo); }
     reconstruir();
+  })();
+</script>
+{% endif %}
+
+{% if editando %}
+{{ campos_faltando_chaves|json_script:"campos-faltando-chaves" }}
+<script>
+  // Destaque visual dos campos faltantes (Fase 1c, item G, achado do João 15/10/2026): antes só
+  // havia o aviso em texto no topo da página ("Ainda falta preencher: ..."); agora cada campo
+  // listado ganha uma borda de atenção e a tela rola até o primeiro, pra não precisar caçar na mão.
+  (function () {
+    var chaves = JSON.parse(document.getElementById('campos-faltando-chaves').textContent);
+    if (!chaves.length) { return; }
+    var primeiro = null;
+    chaves.forEach(function (chave) {
+      var alvo = document.querySelector('[data-bloco="' + chave + '"]') || document.getElementById(chave);
+      if (!alvo) { return; }
+      alvo.classList.add('campo-pendente');
+      if (!primeiro) { primeiro = alvo; }
+    });
+    if (primeiro) { primeiro.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
   })();
 </script>
 {% endif %}

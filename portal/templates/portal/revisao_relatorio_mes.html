@@ -1,0 +1,57 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Relatório do Mês — {{ instituicao.nome }}{% endblock %}
+{% block titulo_pagina %}Relatório do Mês — {{ instituicao.nome }} · {{ periodo }}{% endblock %}
+{% block subtitulo_pagina %}Quadro Resumo + fichas completas, só leitura{% endblock %}
+
+{% block conteudo %}
+<p><a href="{% url 'portal:revisao' %}?aba=geral" class="field-hint">← Voltar à Revisão</a></p>
+
+<div class="panel">
+  <div class="panel-head"><div><h3>Quadro Resumo</h3></div></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>ID Meta</th><th>Meta</th><th>Produto</th><th>Prazo</th><th>Execução</th><th>Espaços Participativos</th><th>Evidências</th><th>Status da revisão</th></tr></thead>
+      <tbody>
+        {% for reg in registros %}
+        <tr>
+          <td><a href="#ficha-{{ reg.pk }}">{{ reg.meta_padrao_monitoramento.codigo }}</a></td>
+          <td class="col-desc">{{ reg.meta_padrao_monitoramento.descricao|truncatechars:50 }}</td>
+          <td>{{ reg.meta_padrao_monitoramento.produto_principal|default:"—"|truncatechars:30 }}</td>
+          <td>{{ reg.dt_prevista|date:"d/m/Y"|default:"—" }}</td>
+          <td>{{ reg.get_situacao_execucao_display|default:"—" }}</td>
+          <td>{{ reg.espacos_mes|length }}</td>
+          <td>{{ reg.n_evidencias }}</td>
+          <td>
+            {% if reg.situacao_execucao != 'concluida' %}
+              {% if reg.resposta_acomp_camf %}<span class="pill pill-good">Respondido em {{ reg.dt_resposta_acomp_camf|date:"d/m" }}</span>
+              {% else %}<span class="pill pill-muted">Não aplicável</span>{% endif %}
+            {% elif reg.status == 'validado' %}<span class="pill pill-good">Validado</span>
+            {% elif reg.status == 'incompleto' %}<span class="pill pill-warn">Incompleto</span>
+            {% elif reg.status == 'rejeitado' %}<span class="pill pill-bad">Rejeitado</span>
+            {% else %}<span class="pill pill-muted">Pendente</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% for reg in registros %}
+<div class="panel" id="ficha-{{ reg.pk }}">
+  <div class="panel-head">
+    <div>
+      <h3>{{ reg.meta_padrao_monitoramento.codigo }} — {{ reg.meta_padrao_monitoramento.descricao }}</h3>
+      <div class="nome-sql">{{ reg.regiao.codigo }}</div>
+    </div>
+    <div class="btn-row">
+      <a href="{% url 'portal:revisao_individual' reg.pk %}" class="btn btn-ghost btn-sm">Ver Registro da ATI</a>
+      {% if reg.situacao_execucao == 'concluida' %}
+      <a href="{% url 'portal:revisao_detalhe' reg.pk %}" class="btn btn-ghost btn-sm">Ir pra Avaliação da Meta</a>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% include 'portal/_revisao_ficha_meta.html' with registro=reg %}
+{% endfor %}
+{% endblock %}

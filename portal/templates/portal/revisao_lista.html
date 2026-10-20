@@ -1,17 +1,18 @@
 {% extends 'portal/_base_app.html' %}
-{% block titulo %}Revisão do relatório mensal{% endblock %}
-{% block titulo_pagina %}Revisão do relatório mensal{% endblock %}
+{% block titulo %}Monitoramento Metas{% endblock %}
+{% block titulo_pagina %}Monitoramento Metas{% endblock %}
 {% block subtitulo_pagina %}<div class="topbar-sub">Relatórios enviados pelas ATIs · aguardando ou já revisados</div>{% endblock %}
 
 {% block conteudo %}
+<p style="text-align:right;"><a href="{% url 'portal:revisao_consolidado' %}" class="btn btn-ghost btn-sm">Ver consolidado trimestral →</a></p>
 <div class="stat-grid">
   <div class="stat-card">
-    <div class="stat-label">Enviados (filtro atual)</div>
-    <div class="stat-value">{{ total }}</div>
+    <div class="stat-label">Pendentes de veredito</div>
+    <div class="stat-value {% if pendentes %}preench-ruim{% endif %}">{{ pendentes }}</div>
   </div>
   <div class="stat-card">
-    <div class="stat-label">Aguardando revisão</div>
-    <div class="stat-value {% if pendentes %}preench-ruim{% endif %}">{{ pendentes }}</div>
+    <div class="stat-label">Alertas de acompanhamento (abertos)</div>
+    <div class="stat-value {% if alertas_abertos %}preench-ruim{% endif %}">{{ alertas_abertos }}</div>
   </div>
 </div>
 
@@ -19,6 +20,7 @@
   <div class="panel-head"><div><h3>Filtros</h3></div></div>
   <div class="panel-body pad">
     <form method="get" class="form-grid">
+      <input type="hidden" name="aba" value="{{ aba }}">
       <div class="field">
         <label for="f-ati">ATI</label>
         <select id="f-ati" name="ati" onchange="this.form.submit()">
@@ -33,6 +35,7 @@
           {% for p in periodos %}<option value="{{ p }}" {% if periodo_sel == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
         </select>
       </div>
+      {% if aba == 'pendentes' %}
       <div class="field">
         <label for="f-status">Status</label>
         <select id="f-status" name="status" onchange="this.form.submit()">
@@ -40,33 +43,117 @@
           {% for v, l in status_choices %}<option value="{{ v }}" {% if status_sel == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
         </select>
       </div>
+      {% endif %}
     </form>
   </div>
 </div>
 
 <div class="panel">
-  <div class="panel-head"><div><h3>{{ total }} relatório(s)</h3></div></div>
+  <div class="panel-head">
+    <div class="tab-bar tab-bar-simples">
+      <a href="?aba=geral{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}"
+         class="tab-link {% if aba == 'geral' %}active{% endif %}">Relatório Mensal ({{ total_relatorios }})</a>
+      <a href="?aba=pendentes{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}"
+         class="tab-link {% if aba == 'pendentes' %}active{% endif %}">Revisão ({{ total_pendentes }})</a>
+      <a href="?aba=alertas{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}"
+         class="tab-link {% if aba == 'alertas' %}active{% endif %}">Alertas de acompanhamento ({{ total_alertas }})</a>
+    </div>
+  </div>
+
+  {% if aba == 'geral' %}
+  <p class="field-hint" style="padding:0 20px;">Uma linha por <strong>ATI × mês</strong> — clique pra abrir o relatório completo daquele mês, com todas as metas já preenchidas por extenso.</p>
   <div class="table-wrap">
     <table class="data">
-      <thead><tr><th>ATI</th><th>Região</th><th>Meta</th><th>Mês</th><th>Enviado em</th><th>Status</th></tr></thead>
+      <thead><tr><th>ATI</th><th>Mês</th><th>Metas enviadas</th><th></th></tr></thead>
       <tbody>
-        {% for l in linhas %}
+        {% for g in relatorios_mensais %}
         <tr>
-          <td><a href="{% url 'portal:revisao_detalhe' l.reg.pk %}">{{ l.inst.nome|default:"—" }}</a></td>
-          <td>{{ l.reg.regiao.codigo }}</td>
-          <td>{{ l.reg.meta_padrao_monitoramento.codigo }} — {{ l.reg.meta_padrao_monitoramento.descricao|truncatechars:40 }}</td>
-          <td>{{ l.reg.periodo_avaliatorio }}</td>
-          <td>{{ l.reg.enviado_em|date:"d/m/Y H:i" }}</td>
-          <td>
-            {% if l.reg.status == 'validado' %}<span class="pill pill-good">Validado</span>
-            {% elif l.reg.status == 'incompleto' %}<span class="pill pill-warn">Incompleto</span>
-            {% elif l.reg.status == 'rejeitado' %}<span class="pill pill-bad">Rejeitado</span>
-            {% else %}<span class="pill pill-muted">Pendente</span>{% endif %}
-          </td>
+          <td>{{ g.inst.nome }}</td>
+          <td>{{ g.periodo }}</td>
+          <td>{{ g.qtd }}</td>
+          <td><a href="{% url 'portal:revisao_relatorio_mes' g.inst.id g.periodo %}">Abrir relatório completo →</a></td>
         </tr>
-        {% empty %}<tr class="empty-row"><td colspan="6">Nenhum relatório enviado ainda com este filtro.</td></tr>{% endfor %}
+        {% empty %}<tr class="empty-row"><td colspan="4">Nenhum relatório mensal enviado com este filtro.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>
+  {% elif aba == 'pendentes' %}
+  <p class="field-hint" style="padding:0 20px;">Metas <strong>Concluídas</strong>, com evidência enviada, aguardando validação da CAMF. A
+    devolução pra ATI (meta a meta ou em lote) acontece aqui — salvar na Avaliação da Meta só grava o rascunho do veredito, nunca devolve.</p>
+  <form method="post" action="{% url 'portal:revisao_devolver' %}">
+    {% csrf_token %}
+    <input type="hidden" name="ati" value="{{ ati_sel }}">
+    <input type="hidden" name="periodo" value="{{ periodo_sel }}">
+    <input type="hidden" name="status" value="{{ status_sel }}">
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr>
+          <th><input type="checkbox" onclick="document.querySelectorAll('input[name=devolver]').forEach(c=>c.checked=this.checked)"></th>
+          <th>ATI</th><th>Região</th><th>Meta</th><th>Mês</th><th>Enviado em</th><th>Status</th>
+        </tr></thead>
+        <tbody>
+          {% for l in linhas_pendentes %}
+          <tr>
+            <td>{% if l.reg.pk in pks_aguardando_devolucao %}<input type="checkbox" name="devolver" value="{{ l.reg.pk }}">{% endif %}</td>
+            <td><a href="{% url 'portal:revisao_detalhe' l.reg.pk %}">{{ l.inst.nome|default:"—" }}</a></td>
+            <td>{{ l.reg.regiao.codigo }}</td>
+            <td>{{ l.reg.meta_padrao_monitoramento.codigo }} — {{ l.reg.meta_padrao_monitoramento.descricao|truncatechars:40 }}</td>
+            <td>{{ l.reg.periodo_avaliatorio }}</td>
+            <td>{{ l.reg.enviado_em|date:"d/m/Y H:i" }}</td>
+            <td>
+              {% if l.reg.status == 'validado' %}<span class="pill pill-good">Validado</span>
+              {% elif l.reg.status == 'incompleto' %}<span class="pill pill-warn">{% if l.reg.pk in pks_aguardando_devolucao %}Incompleto — rascunho, não devolvido{% else %}Incompleto — devolvido{% endif %}</span>
+              {% elif l.reg.status == 'rejeitado' %}<span class="pill pill-bad">{% if l.reg.pk in pks_aguardando_devolucao %}Rejeitado — rascunho, não devolvido{% else %}Rejeitado — devolvido{% endif %}</span>
+              {% else %}<span class="pill pill-muted">Pendente</span>{% endif %}
+            </td>
+          </tr>
+          {% empty %}<tr class="empty-row"><td colspan="7">Nenhuma meta Concluída aguardando revisão com este filtro.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if total_aguardando_devolucao %}
+    <div class="form-actions" style="padding:0 20px 16px;align-items:center;">
+      <label for="prazo_dias" class="field-inline-label">Prazo de complementação</label>
+      <input type="number" id="prazo_dias" name="prazo_dias" min="{{ prazo_min }}" max="{{ prazo_max }}" value="10" style="width:60px;"> dias
+      <button type="submit" class="btn btn-primary btn-sm" title="Devolve só as marcadas acima">Devolver selecionadas pra ATI</button>
+      <button type="submit" name="devolver_todas" value="1" class="btn btn-ghost btn-sm" title="Devolve todas as {{ total_aguardando_devolucao }} aguardando devolução DENTRO do filtro aplicado acima (ATI/Mês/Status) — nunca mais que isso.">Devolver todas (deste filtro) — {{ total_aguardando_devolucao }}</button>
+    </div>
+    {% endif %}
+  </form>
+  {% else %}
+  <p class="field-hint" style="padding:0 20px;">A ATI marcou "necessita acompanhamento da CAMF" numa meta ainda não Concluída —
+    não é revisão de nota, é um pedido de apoio.</p>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>ATI</th><th>Região</th><th>Meta</th><th>Mês</th><th>Situação</th><th>Pedido da ATI</th><th>Resposta da CAMF</th></tr></thead>
+      <tbody>
+        {% for l in linhas_alertas %}
+        <tr>
+          <td>{{ l.inst.nome|default:"—" }}</td>
+          <td>{{ l.reg.regiao.codigo }}</td>
+          <td>{{ l.reg.meta_padrao_monitoramento.codigo }} — {{ l.reg.meta_padrao_monitoramento.descricao|truncatechars:40 }}</td>
+          <td>{{ l.reg.periodo_avaliatorio }}</td>
+          <td>{{ l.reg.get_situacao_execucao_display|default:"—" }}</td>
+          <td class="col-desc">{{ l.reg.acomp_camf_descricao|default:"—" }}</td>
+          <td>
+            {% if l.reg.resposta_acomp_camf %}
+            <span class="pill pill-good">Respondido em {{ l.reg.dt_resposta_acomp_camf|date:"d/m" }}</span>
+            {% else %}
+            <details>
+              <summary class="field-hint" style="cursor:pointer;">Responder</summary>
+              <form method="post" action="{% url 'portal:revisao_responder_acomp' l.reg.pk %}" class="inline-form" style="margin-top:8px;">
+                {% csrf_token %}
+                <textarea name="resposta_acomp_camf" rows="2" style="width:220px;" required></textarea>
+                <button type="submit" class="btn btn-primary btn-sm">Enviar resposta</button>
+              </form>
+            </details>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="7">Nenhum alerta de acompanhamento com este filtro.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
 </div>
 {% endblock %}

@@ -1,0 +1,32 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Registro da ATI — {{ registro.meta_padrao_monitoramento.codigo }}{% endblock %}
+{% block titulo_pagina %}Registro da ATI — {{ registro.meta_padrao_monitoramento.codigo }} · {{ registro.regiao.codigo }}{% endblock %}
+{% block subtitulo_pagina %}{{ instituicao.nome|default:"—" }} · {{ registro.periodo_avaliatorio }} · só leitura{% endblock %}
+
+{% block conteudo %}
+<p><a href="{% url 'portal:revisao_detalhe' registro.pk %}" class="field-hint">Ir para a página Avaliação da Meta →</a></p>
+
+{% include 'portal/_revisao_ficha_meta.html' with registro=registro %}
+<p class="field-hint" style="margin:-10px 0 16px;">A soma do trimestre inteiro (usada pra conferir quantidade e critério de qualidade) só aparece na página Avaliação da Meta.</p>
+
+<div class="panel">
+  <div class="panel-head"><div><h3>Histórico</h3></div></div>
+  <div class="panel-body pad" style="display:flex;flex-direction:column;gap:12px;">
+    {% if registro.situacao_execucao == 'concluida' %}
+    <div class="aviso-correlacao">
+      {% if registro.status == 'pendente' %}Esta meta está Concluída e aguarda revisão da CAMF.
+      {% else %}Esta meta já foi revisada — status: {{ registro.get_status_display }}.{% endif %}
+      <a href="{% url 'portal:revisao_detalhe' registro.pk %}">Ir para Avaliação da Meta →</a>
+    </div>
+    {% endif %}
+    {% if registro_anterior %}
+    <div class="field-hint">Mês anterior ({{ registro_anterior.periodo_avaliatorio }}, {{ registro_anterior.get_situacao_execucao_display|default:"—" }}):
+      {% if registro_anterior.metodologia %}"{{ registro_anterior.metodologia|truncatechars:160 }}"{% endif %}
+      <a href="{% url 'portal:revisao_individual' registro_anterior.pk %}">Ver registro de {{ registro_anterior.periodo_avaliatorio }} →</a>
+    </div>
+    {% else %}
+    <p class="field-hint">Nenhum registro anterior enviado desta meta/região.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

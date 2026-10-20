@@ -646,6 +646,47 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
 .painel-entrega .field:last-child { margin-bottom: 0; }
 .painel-entrega .field-hint { margin-top: 0; }
 
+/* Painel "Contexto da Entrega" (Fase 1c, 15/10/2026): data prevista precisa se destacar — não é
+   mais um field-hint apagado, é a primeira coisa que a ATI vê ao abrir a meta. */
+.contexto-data-prevista { font-size: 14px; margin-bottom: 8px; }
+.contexto-data-prevista-ausente { color: var(--muted); font-size: 13px; }
+.contexto-origem { margin-top: 6px; }
+
+/* Aviso de correlação entre metas (ex. 7 ↔ 12/17) — antes era um field-hint cinza de 12px, fácil
+   de ignorar; agora é a informação mais importante da tela quando existe (achado do João). */
+.aviso-correlacao {
+  margin: 8px 0; padding: 10px 12px; border-radius: var(--radius-sm);
+  background: var(--accent-soft); color: var(--accent-strong); font-size: 13px; line-height: 1.5;
+}
+
+/* Destaque de campo faltante ao salvar rascunho (Fase 1c, item G, 15/10/2026) — antes só existia
+   o aviso em texto no topo; agora o campo em si ganha borda de atenção, mesma cor do aviso âmbar
+   já usado em `.aviso-provisorio`/`.messages li.warning`. */
+.campo-pendente {
+  border: 1px solid var(--warn) !important; border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+}
+
+/* Prazo-limite do trimestre, destacado (Fase 6, item B, 16-17/10/2026) — antes era um field-hint
+   discreto no meio do texto das notas médias; agora é bloco próprio, com pílula dinâmica que
+   muda de "dias restantes" pra "atrasado" sem travar nada (o envio real só é bloqueado pelo
+   "Envio do Relatório Trimestral", mecanismo separado). Mesma família de cor dos pill-* já
+   existentes — sem paleta nova. */
+.prazo-trimestre {
+  display: flex; gap: 24px; flex-wrap: wrap; align-items: center;
+  margin: 14px 0; padding: 12px 16px; border-radius: var(--radius-sm);
+  background: var(--line-soft); border: 1px solid var(--line); font-size: 13.5px;
+}
+.prazo-trimestre.perto { background: var(--warn-soft); border-color: var(--warn); }
+.prazo-trimestre.atrasado { background: var(--bad-soft); border-color: var(--bad); }
+.prazo-trimestre-campo { color: var(--muted); text-transform: uppercase; font-size: 11px; letter-spacing: .02em; margin-right: 4px; }
+.prazo-trimestre .field-hint { flex-basis: 100%; }
+.linha-alerta td { background: var(--bad-soft); }
+
+/* `.form-enviar` (Fase 1c, item I) é só um gancho de JS pro confirm() de envio incompleto — sem
+   estilo próprio além do que `.inline-form` já dá (as duas classes convivem no mesmo elemento). */
+.form-enviar { margin: 0; }
+
 /* Botão de ação destrutiva, preenchido — diferente do `.btn-danger`, que é só texto vermelho
    numa listagem. Aqui é o "Excluir" que confirma de verdade. */
 /* `color: #fff` aqui ficaria ilegível no escuro: `--bad` virou salmão claro, e branco sobre
@@ -745,4 +786,16 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
 @media (max-width: 760px) {
   .preench-campo, .preench-form { width: 100%; }
   .preench-campo select, .preench-busca input { min-width: 0; width: 100%; }
+}
+
+/* Avaliação da Meta (19/10/2026): "Notas (calculadas)" + "Veredito da CAMF" num quadro fixo à
+   direita (mesmo desenho do mockup do artefato) — o resto (produto/critérios/espaços/campos da
+   ATI/histórico) fica na coluna principal, à esquerda. Sticky só a partir de telas largas o
+   bastante pra caber as duas colunas lado a lado; em tela estreita empilha normalmente. */
+.revisao-grid { display: flex; gap: 20px; align-items: flex-start; }
+.revisao-col-principal { flex: 1 1 0; min-width: 0; }
+.revisao-col-lateral { flex: 0 0 360px; position: sticky; top: 16px; }
+@media (max-width: 900px) {
+  .revisao-grid { flex-direction: column; }
+  .revisao-col-lateral { position: static; flex-basis: auto; width: 100%; }
 }

@@ -30,6 +30,12 @@ def campos_visiveis(execucao, prazo):
     meta em andamento não é avaliada (regra do João, 01/10). `quantidade` abre em "Concluída" mas o
     formulário ainda a esconde quando a meta não é quantitativa (JS, por `indica_quantitativa`).
 
+    `declaracao_sem_demanda` (Fase 5, item D, redesenho 16/10/2026) NÃO depende desta matriz —
+    é uma declaração independente da Execução/Prazo, mostrada na Seção 3 (Entrega e Evidências)
+    sempre que a meta for elegível (`meta_padrao_monitoramento.permite_sem_demanda=True`),
+    qualquer que seja o valor de `execucao`/`prazo`. Ver `portal/relatorio.py` e o JS do
+    formulário — a elegibilidade decide essa visibilidade, não esta função.
+
     Fonte: reflexões.csv. Duas combinações não constam da planilha e foram inferidas de forma
     conservadora (abrem o mesmo que a variante "Atenção"/"Em atraso"): "Não iniciada + Em atraso"
     e "Em andamento/Concluída + Atenção". A inferência só ADICIONA campo, nunca esconde."""
@@ -98,8 +104,14 @@ def nota_prazo(registro):
     no prazo = 10; até 10 dias de atraso = 9; até 20 = 8; até 30 = 7; mais de 30 dias mas ainda
     dentro do período avaliatório (trimestre de `dt_prevista`) = 6; fora do período = 0.
 
-    `None` quando falta `dt_entrega` ou `dt_prevista` — ex. metas "sob demanda", sem data fixa no
-    catálogo (tratamento específico ainda pendente, ver o plano da Fase 1)."""
+    `None` quando falta `dt_entrega` — nada foi relatado ainda, nada a avaliar.
+
+    Meta sem `dt_prevista` cadastrada (sem cronograma próprio, ex. depende de calendário de
+    terceiros) mas já com `dt_entrega`: nota automática **10**, igual ao sistema legado — fica
+    documentado nas evidências (espaços participativos preparatórios/decisórios/devolutivos
+    dentro do ciclo da Entidade Gestora), sujeito a ajuste manual pela CAMF no módulo de revisão
+    se a data não for considerada válida (achado do João, 14/10/2026 — vale pra qualquer meta sem
+    data prevista, não só Anexo I.1/Cáritas)."""
     from datetime import date as _date
     from django.utils.dateparse import parse_date
 
@@ -110,8 +122,10 @@ def nota_prazo(registro):
 
     dt_entrega = _as_date(registro.dt_entrega)
     dt_prevista = _as_date(registro.dt_prevista)
-    if dt_entrega is None or dt_prevista is None:
+    if dt_entrega is None:
         return None
+    if dt_prevista is None:
+        return Decimal('10')
     atraso = (dt_entrega - dt_prevista).days
     if atraso <= 0:
         return Decimal('10')
@@ -127,20 +141,28 @@ def nota_prazo(registro):
     return Decimal('6') if dt_entrega <= fim else Decimal('0')
 
 
-def nota_qualidade(registro):
+def nota_qualidade(registro, recusados=None):
     """Por faixa de critérios atendidos (fonte: Dicionário de Metas, aba "Critérios Gerais",
     confirmado com o João em 07/10/2026 — substitui a fórmula contínua antiga, que estava
     errada): 100% atendidos = 10; no mínimo 50% = 7; abaixo de 50% (mas acima de 0%) = 4;
     nenhum atendido = 0. "Atendido" = tem evidência do tipo 'criterio' apontando para aquele
-    critério. Sem critério exigido, devolve None (não entra na conta)."""
+    critério. Sem critério exigido, devolve None (não entra na conta).
+
+    `recusados` (Fase 5, item B, per-critério — 17/10/2026): conjunto opcional de ids de
+    `criterio_qualidade_meta` que a CAMF recusou nesta revisão (`registro_entrega_criterio_revisao`,
+    aceito=False) mesmo havendo evidência anexada — saem da contagem de "atendidos". `None`
+    (padrão) preserva o comportamento de sempre, usado pelo lado da ATI."""
     from camf.models import registro_entrega_evidencia
     total = registro.meta_padrao_monitoramento.criterios_qualidade.count()
     if total == 0:
         return None
-    atendidos = (registro_entrega_evidencia.objects
-                 .filter(registro_entrega=registro, tipo='criterio',
-                         criterio_qualidade_meta__isnull=False)
-                 .values('criterio_qualidade_meta').distinct().count())
+    ids_atendidos = set(registro_entrega_evidencia.objects
+                        .filter(registro_entrega=registro, tipo='criterio',
+                                criterio_qualidade_meta__isnull=False)
+                        .values_list('criterio_qualidade_meta', flat=True).distinct())
+    if recusados:
+        ids_atendidos -= set(recusados)
+    atendidos = len(ids_atendidos)
     fracao = Decimal(min(atendidos, total)) / Decimal(total)
     if fracao >= 1:
         return Decimal('10')
@@ -151,12 +173,13 @@ def nota_qualidade(registro):
     return Decimal('0')
 
 
-def calcular_notas(registro, com_pesquisa=True):
+def calcular_notas(registro, com_pesquisa=True, recusados=None):
     """Devolve dict com nota_prazo, nota_qualidade, nota_quantidade, nota_item (com pesquisa, teto
-    8,5) e nota_item_sem_pesquisa (teto 10). Não grava nada — quem chama decide persistir."""
+    8,5) e nota_item_sem_pesquisa (teto 10). Não grava nada — quem chama decide persistir.
+    `recusados`: ver `nota_qualidade` (per-critério, Fase 5 item B) — repassado direto."""
     meta = registro.meta_padrao_monitoramento
     n_prazo = nota_prazo(registro)
-    n_qual = nota_qualidade(registro)
+    n_qual = nota_qualidade(registro, recusados=recusados)
     n_quant = nota_quantidade(meta, registro.regiao, registro.qtd_metas_aplicadas)
 
     prazo = Decimal(n_prazo) if n_prazo is not None else Decimal('0')
