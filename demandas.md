@@ -1,5 +1,86 @@
 # Demandas — painel
 
+## 🚀 20–21/10/2026 — Relatório mensal v2, e-mail, regras do envio, avisos para a CAMF
+
+> Backlog montado em Scrum em 20/10 e validado pelo Paulo; implementado, testado no localhost pelo
+> Paulo e **colocado em produção em 21/10**. Este é o registro técnico para quem chega ao
+> repositório; o roteiro de teste e o painel diário ficam no workspace local do Paulo.
+
+### Commits (todos em `main` e `João-Dev`, push direto, sem PR)
+
+| Commit | Conteúdo |
+|---|---|
+| `c990552` | Sprints 1, 2, 3 + espaço participativo por código de atividade |
+| `447b6c0` | Regras de conteúdo no envio (itens H e I) + `limpar_dados_fora_das_regras` |
+| `ca8abfa` | Contato da TI vira `suporte@camf.org.br` (`EMAIL_SUPORTE`) |
+| `700c5dd` | Login: sai a frase "Cada login enxerga só os dados da própria ATI." |
+| `0034a4e` | Avisos na tela da CAMF (item J), nome original da evidência, ajustes de regra |
+
+### Mudanças de schema (todas fora das tabelas do contrato com as ATIs, exceto a do espaço)
+
+| Migration | O quê |
+|---|---|
+| `camf.0036` | `registro_entrega.situacao_prazo` perde a opção `atencao` (sem dado real com ela) |
+| `ati_acomp.0007` | `espaco_participativo.atividade` volta a ser **obrigatória**; saem `plano_bruto`, `atividade_bruta`, `atividades_secundarias_bruto`. Apaga antes os espaços sem atividade (produção: 0) |
+| `camf.0037` | `registro_entrega_evidencia.nome_original` |
+| `camf.0038` | tabela nova `camf.aviso_envio` |
+
+Nenhuma coluna nova em `lancamento`, `atividade`, `meta`, `orcamento_*`, `fornecedor`,
+`funcionario`, `timesheet` (regra de ouro nº 6).
+
+### Decisões do Paulo que mudam registros antigos
+
+- **Revogada a decisão de 07/10** (evidência como link do Drive): o upload continua no sistema; o
+  backup para o Drive é manual, pelo botão "Backup das evidências".
+- **Revogada a tela de vínculo de 08/10** ("Vincular espaços participativos"): espaço
+  participativo exige plano + código da atividade no envio (região + plano + código — só o código
+  é ambíguo no Guaicuy). Volta à P12 de 14/08.
+- "Situação em relação ao prazo": sai "Atenção"; o sistema sugere dentro/atraso pela data.
+- Devolução "Incompleto": a ATI só edita os critérios recusados. "Rejeitado": libera tudo.
+- A nota revisada pela CAMF passa a ser GRAVADA na devolução e ao validar (antes era só prévia —
+  era o bug "a nota continuava a da ATI").
+- Nenhum valor negativo, nem em `lancamento`; período válido 2025-01-01 a 2027-12-31 para todas.
+- Erro bloqueia só o que quebra o dado; "fora de época", orçamento das atividades × rubrica e
+  horas planejadas × carga são AVISO. Contas de RH (bruto/líquido): sem regra ("dá muita
+  confusão" — o bruto vinha menor que a soma em 33 de 931 linhas; líquido não fechava em nenhuma).
+- CNPJ alfanumérico (emitido desde jul/2026) aceito; CPF não muda.
+- Contas com senha padrão continuam assim — risco aceito, atenuado pela verificação em 2 etapas.
+
+### Módulos novos
+
+| Arquivo | Papel |
+|---|---|
+| `portal/regras_tabelas.py` | regras de conteúdo por linha e por lote (erro × aviso), CNPJ |
+| `portal/avisos.py` | avisos para a CAMF: registro do envio + conferência ao vivo + "visto" |
+| `portal/acesso.py` | verificação em 2 etapas, "lembrar 30 dias", esqueci minha senha, admin pelo login do portal |
+| `portal/emails.py` | envio de e-mail (falha nunca derruba a ação) |
+| `portal/backup.py` | ZIP das evidências por mês, em fluxo |
+| comandos | `auditar_contas_email`, `gerar_pagina_fora_do_ar`, `limpar_dados_fora_das_regras` |
+
+### Auditoria do envio de script SQL (21/10)
+
+28 ataques pelo caminho real do upload, sem gravar: só-INSERT e FK real já resistiam (21/21);
+as regras de conteúdo furavam 7. Depois das regras: **0 falhas em 28**. O script da auditoria
+fica no workspace local do Paulo (`historico/.../explicação/auditoria_sql.py`; só valida, nunca
+grava, exige o banco LOCAL) — refazer a cada mudança grande no importador:
+`manage.py shell -c "exec(open(r'<caminho>/auditoria_sql.py', encoding='utf-8').read())"`
+⚠️ `<caminho>` é marcador: troque pelo caminho real da pasta `explicação/`.
+
+### Produção (21/10/2026)
+
+- VM estava em `a007743`, **atrás** do merge do João: o primeiro `pull` trouxe 28 migrations.
+- E-mail: conta `suporte@camf.org.br` no **Google Workspace** (não Microsoft 365 — o domínio é do
+  Google e o SMTP AUTH da Microsoft está sendo desligado), senha de app no `.env`.
+- `DOIS_FATORES_ATIVO=True`. Todas as 20 contas ativas com e-mail.
+- `error_page 502 503 504 /static/fora_do_ar.html;` no bloco 443 do nginx; `client_max_body_size 45M`.
+- `limpar_dados_fora_das_regras` em produção: nada fora das regras.
+- Ubuntu atualizado e reiniciado (kernel 7.0.0-1014-gcp). `do-release-upgrade` NÃO feito, de propósito.
+- Testes: **391** (`manage.py test --settings=ati.settings_test`). Um intermitente conhecido
+  (`EdicaoOtimistaRascunho...token_desatualizado`) — relógio do Windows.
+
+---
+
+
 ## ⚠️ 14/10/2026 — Meta 7 (e 17/14): mais de um processo decisório no mesmo mês — NÃO suportado, ponto de ajuste futuro
 
 **Pergunta do João**: se a ATI registrar, no mesmo mês, dois processos decisórios diferentes da

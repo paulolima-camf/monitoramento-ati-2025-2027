@@ -21,7 +21,7 @@ todo nível, exceto os modelos com placeholder em `exemplo_envio/`. Nunca faça 
 | `ati_orc` | **O planejado** — metas, atividades, orçamento mês a mês |
 | `ati_acomp` | **O executado** — RH, folha, lançamentos, timesheet, espaços participativos |
 | `camf` | O que a CAMF registra ao acompanhar (eventos, avaliação de desempenho, monitoramento de metas, trilha de auditoria do relatório mensal) |
-| `portal` | Telas para as ATIs preencherem os próprios dados **e** telas só-CAMF de revisão. **Sem models** — só views, forms, templates. Cobre 13 tabelas de preenchimento (Orçamento 4, Acompanhamento 2, RH 7) + relatório mensal, espaço participativo, e as 3 telas de revisão (`revisao.py`, `revisao_espaco.py`, `preenchimento.py`) |
+| `portal` | Telas para as ATIs preencherem os próprios dados **e** telas só-CAMF de revisão. **Sem models** — só views, forms, templates. Cobre 13 tabelas de preenchimento (Orçamento 4, Acompanhamento 2, RH 7) + relatório mensal, espaço participativo, e as telas só-CAMF (`revisao.py`, `preenchimento.py` com os avisos, `backup.py`) |
 
 O `portal` aceita preenchimento manual, grade tipo planilha (colar do Excel) e envio em lote por
 `.xlsx`/CSV/SQL. Texto enviado **nunca** é executado como SQL — é parseado e validado antes de virar
@@ -45,7 +45,7 @@ Admin em `/admin/`, portal das ATIs em `/portal/`. Nenhum segredo tem valor padr
 ## Testes — rode antes de todo push
 
 ```bash
-python manage.py test --settings=ati.settings_test        # 71 verificações, ~6s, SQLite em memória
+python manage.py test --settings=ati.settings_test        # 391 verificações, ~10s, SQLite em memória
 ```
 
 `settings_test` usa SQLite porque o usuário do projeto não tem privilégio para criar banco de teste
@@ -57,7 +57,7 @@ detalhe está em [portal/tests/__init__.py](portal/tests/__init__.py).
 Três verificações contra o banco local que a suíte não substitui:
 
 ```bash
-python manage.py verificar_telas          # as 118 telas com o dado que existe
+python manage.py verificar_telas          # as 148 telas com o dado que existe
 python manage.py verificar_mapa_arquivos  # campo de arquivo fora do controle de acesso
 python manage.py seed_planos --dry-run    # planos e regiões como devem estar
 ```
@@ -70,9 +70,22 @@ python manage.py seed_planos --dry-run    # planos e regiões como devem estar
 - **`orcamento_rubrica` e `orcamento_atividade` descrevem o mesmo dinheiro** por eixos diferentes.
   Não se somam — se conferem.
 - **Uma atividade pertence a uma única meta** (é o que torna possível somar custo por meta).
-- **`espaco_participativo.atividade` é OPCIONAL desde 08/10/2026** (reverteu a decisão P12). A ATI
-  envia sem vínculo; a atividade/plano vêm como texto bruto (`plano_bruto`/`atividade_bruta`) e a
-  CAMF vincula depois na tela `/portal/revisao-espaco/` (automático ou manual). `None` = pendente.
+- **`espaco_participativo.atividade` é OBRIGATÓRIA de novo desde 21/10/2026** (`ati_acomp.0007`,
+  volta à P12). O envio resolve a atividade por **região + plano + código** (`MA04`) — só o código
+  é ambíguo (Guaicuy repete códigos entre planos e entre R4/R5). Saíram a tela de vínculo e os
+  campos de texto bruto.
+- **Regras de conteúdo do envio moram em `portal/regras_tabelas.py`** e valem para os 4 caminhos
+  (SQL, CSV, XLSX, grade). ERRO bloqueia; ALERTA grava, avisa quem enviou e vira registro em
+  `camf.aviso_envio` para a CAMF (tela "Preenchimento das ATIs", `portal/avisos.py`). Regra nova
+  vai lá, com teste em `portal/tests/test_regras_tabelas.py` — e rode
+  `limpar_dados_fora_das_regras` (só lista) para ver o que já está no banco quebrando a regra.
+- **Devolução do relatório mensal:** a nota revisada pela CAMF é gravada na devolução e ao validar
+  (`portal.revisao.notas_vigentes`); devolvida como "Incompleto", a ATI só edita os critérios
+  recusados (trava no servidor).
+- **E-mail e acesso:** `portal/emails.py` (falha de envio nunca derruba a ação), `portal/acesso.py`
+  (verificação em 2 etapas, ligada em produção; "lembrar 30 dias" é cookie assinado que morre na
+  troca de senha). Contato da TI = `settings.EMAIL_SUPORTE` (`suporte@camf.org.br`) — use a tag
+  `{% email_suporte %}`, nunca escreva o endereço à mão.
 - **Relatório mensal: envio trava edição.** `registro_entrega.enviado_em` preenchido = read-only
   para a ATI; a CAMF revisa em `/portal/revisao/` e marcar "incompleto" zera `enviado_em` (reabre).
   Toda mudança de estado vira linha em `registro_entrega_historico` (só `INSERT`, imutável).

@@ -34,7 +34,7 @@ validado antes de virar objeto.
 python manage.py test --settings=ati.settings_test
 ```
 
-71 verificações, ~6 segundos. **Rode antes de todo push.** Cada teste corresponde a um defeito que
+391 verificações, ~10 segundos. **Rode antes de todo push.** Cada teste corresponde a um defeito que
 o sistema teve ou a uma regra cuja quebra corrompe dado em silêncio — o detalhe de cada arquivo
 está em [`portal/tests/__init__.py`](portal/tests/__init__.py).
 
@@ -46,7 +46,7 @@ escrito em [`ati/settings_test.py`](ati/settings_test.py); para rodar em MySQL, 
 Contra o banco local de verdade, três verificações que a suíte não substitui:
 
 ```bash
-python manage.py verificar_telas          # as 118 telas com o dado que existe
+python manage.py verificar_telas          # as 148 telas com o dado que existe
 python manage.py verificar_mapa_arquivos  # campo de arquivo fora do controle de acesso
 python manage.py seed_planos --dry-run    # planos e regiões como devem estar
 ```
@@ -66,7 +66,12 @@ python manage.py createsuperuser
 python manage.py runserver
 ```
 
-O admin fica em `/admin/` e o portal das ATIs em `/portal/`.
+O admin fica em `/admin/` e o portal das ATIs em `/portal/`. O `/admin/login/` redireciona para o
+login do portal — é por lá que passa a verificação em duas etapas.
+
+Em desenvolvimento, **sem `EMAIL_HOST` no `.env`, todo e-mail vira arquivo em `emails_dev/`**
+(fora do Git): é ali que se lê o código de acesso e o link de "esqueci minha senha". Para testar a
+verificação em duas etapas localmente, suba com `DOIS_FATORES_ATIVO=True` no ambiente.
 
 > Nenhum segredo tem valor padrão no código. Se o `.env` estiver faltando, o Django avisa qual
 > variável não foi definida em vez de subir com uma chave embutida.
@@ -97,6 +102,14 @@ Os que existem para produzir o que é enviado às ATIs:
 | `cadastrar_atis_2025_2027` | Cadastra as 4 ATIs e os 6 planos do ciclo (tem `--dry-run`) |
 | `popular_nacab_orc_v2` | Recarrega o `ati_orc` da NACAB a partir das planilhas oficiais |
 | `importar_espaco_participativo` | Importa a planilha de espaços participativos |
+
+Os de operação do servidor (21/10/2026):
+
+| Comando | O que faz |
+|---|---|
+| `auditar_contas_email` | Lista contas ativas **sem e-mail** (não recebem o código da verificação em 2 etapas) e e-mails repetidos. Só lê |
+| `limpar_dados_fora_das_regras` | Acha o que já está no banco quebrando as regras de conteúdo do envio (`portal/regras_tabelas.py`). Só lista; `--aplicar` apaga |
+| `gerar_pagina_fora_do_ar` | Gera `static/fora_do_ar.html`, que o nginx mostra quando o Django cai. Rodar depois de todo `collectstatic` |
 
 Os dumps gerados **nunca contêm dado de outra ATI** — o isolamento é auditado a cada geração.
 
@@ -198,8 +211,11 @@ nada, e não existe senha compartilhada.
 Criadas à mão pelo admin, no padrão `nome.ati` (`rodrigo.nacab`, `sarah.nacab`, …). Cada ATI pode
 ter quantas contas precisar. Três passos, todos no `/admin/`:
 
-1. **Criar o usuário** em *Usuários*. `is_staff` **não é necessário** — o portal tem login próprio
-   e não passa pelo admin. Só marque se a pessoa também for usar o admin.
+1. **Criar o usuário** em *Usuários*, **com e-mail**. `is_staff` **não é necessário** — o portal
+   tem login próprio. Só marque se a pessoa também for usar o admin.
+   ⚠️ **Em produção a verificação em duas etapas está ligada** (`DOIS_FATORES_ATIVO=True`, desde
+   21/10/2026): o código de acesso vai por e-mail, e **conta ativa sem e-mail não entra**. Rode
+   `auditar_contas_email` depois de criar ou importar contas.
 2. **Pôr no grupo `ATI`** — dá add/change/view (sem delete) só nas tabelas que a ATI preenche.
    Catálogos, avaliação de desempenho e monitoramento continuam exclusivos da CAMF.
 3. **Vincular à instituição** em *Usuário ↔ Instituição*. É esse vínculo que define o que a pessoa
@@ -209,6 +225,25 @@ O escopo por instituição vale em toda consulta do portal e do admin — não �
 filtro de queryset.
 
 ---
+
+## O que mudou em 20–21/10/2026 (resumo para quem chega)
+
+Tudo em produção. Detalhe e decisões em [`demandas.md`](demandas.md), seção "20–21/10/2026".
+
+- **Relatório mensal:** salvamento automático dos textos; prévia de PDF; prazo sugerido (sem
+  "Atenção"); a devolução leva a **nota da CAMF** (gravada na devolução) e só os critérios
+  recusados ficam editáveis; botões "Salvar rascunho"/"Enviar devolutiva"; nome original do arquivo.
+- **E-mail** pela conta `suporte@camf.org.br` (Google Workspace, senha de app no `.env`): aviso
+  de devolução, "esqueci minha senha", **verificação em duas etapas** com "lembrar 30 dias".
+  O contato da TI em telas e e-mails vem de `EMAIL_SUPORTE`.
+- **Envio de dados das ATIs:** regras de conteúdo em `portal/regras_tabelas.py` — ERRO bloqueia
+  (mês/ano/data fora do ciclo, negativo, percentual > 100, 24 h/dia, orçamento > contratado, CNPJ
+  inválido — aceita o alfanumérico...), AVISO sobe e avisa (fora de época, orçamento das
+  atividades × rubrica, horas planejadas × carga). Mensagem diz onde, o quê e como corrigir.
+- **Avisos para a CAMF** na tela "Preenchimento das ATIs" (`portal/avisos.py`, tabela
+  `camf.aviso_envio`): o analista marca como visto.
+- **Espaço participativo:** plano + código da atividade obrigatórios no envio; saiu a tela de vínculo.
+- **Operação:** "Backup das evidências" (ZIP por mês), página de "fora do ar" no nginx.
 
 ## Licença e dados
 
