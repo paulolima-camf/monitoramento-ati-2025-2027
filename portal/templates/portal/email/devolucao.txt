@@ -1,4 +1,4 @@
-{% autoescape off %}Olá,
+{% load portal_extras %}{% autoescape off %}Olá,
 
 A CAMF avaliou o relatório mensal da {{ instituicao.nome }} e devolveu {% if metas|length == 1 %}uma meta{% else %}{{ metas|length }} metas{% endif %} para complementação:
 {% for m in metas %}
@@ -7,5 +7,5 @@ A CAMF avaliou o relatório mensal da {{ instituicao.nome }} e devolveu {% if me
 A avaliação, os critérios a corrigir e os comentários da CAMF estão no sistema:
 {{ link }}
 
-Este é um aviso automático do Sistema de Monitoramento da CAMF — não responda a este e-mail.
+Aviso do Sistema de Monitoramento da CAMF. Dúvidas: responda este e-mail ou escreva para {% email_suporte %}.
 {% endautoescape %}

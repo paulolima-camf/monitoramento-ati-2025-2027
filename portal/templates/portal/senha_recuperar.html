@@ -1,10 +1,11 @@
 {% extends 'portal/_tela_acesso.html' %}
+{% load portal_extras %}
 {% block titulo %}Esqueci minha senha{% endblock %}
 {% block cabecalho %}Esqueci minha senha{% endblock %}
 {% block subtitulo %}{% if indisponivel %}Recuperação por e-mail indisponível{% else %}Informe o e-mail cadastrado na sua conta. Enviaremos um link para criar uma senha nova.{% endif %}{% endblock %}
 {% block corpo %}
       {% if indisponivel %}
-      <div class="login-erro">A recuperação de senha por e-mail ainda não está ativa neste sistema. Peça a troca à TI da CAMF: ti@camf.org.br.</div>
+      <div class="login-erro">A recuperação de senha por e-mail ainda não está ativa neste sistema. Peça a troca à TI da CAMF: {% email_suporte %}.</div>
       {% else %}
       <form method="post">
         {% csrf_token %}

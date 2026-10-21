@@ -166,8 +166,14 @@ else:
     EMAIL_BACKEND = 'django.core.mail.backends.dummy.EmailBackend'
 EMAIL_TIMEOUT = 15   # segundos — SMTP travado não pode segurar o worker do gunicorn (timeout 120s)
 DEFAULT_FROM_EMAIL = os.environ.get(
-    'EMAIL_REMETENTE', f"Monitoramento CAMF <{os.environ.get('EMAIL_HOST_USER', 'nao-responda@camf.org.br')}>")
+    'EMAIL_REMETENTE', f"Monitoramento CAMF <{os.environ.get('EMAIL_HOST_USER', 'suporte@camf.org.br')}>")
 EMAIL_CONFIGURADO = EMAIL_BACKEND != 'django.core.mail.backends.dummy.EmailBackend'
+
+# A caixa que a TI LÊ (decisão do Paulo, 21/10/2026): aparece nas telas de erro, na página de
+# "fora do ar" e nos e-mails como o contato para dúvidas. Em produção é também a conta que envia
+# (EMAIL_HOST_USER), então "Responder" num e-mail do sistema cai nela. Trocar aqui troca em tudo
+# — telas e e-mails leem pela tag {% email_suporte %} (portal/templatetags/portal_extras.py).
+EMAIL_SUPORTE = os.environ.get('EMAIL_SUPORTE', 'suporte@camf.org.br')
 
 # Link de "esqueci minha senha": 1 hora. O token do Django já é de uso único (embute o hash da
 # senha — trocou a senha, o link morre).

@@ -106,3 +106,12 @@ def e_imagem(nome):
 def e_pdf(nome):
     """Idem, para decidir `<iframe>` inline."""
     return _extensao(nome) == 'pdf'
+
+
+@register.simple_tag
+def email_suporte():
+    """O e-mail de contato da TI (`settings.EMAIL_SUPORTE`). Tag e não context processor de
+    propósito: a tela de erro 500, a página estática de "fora do ar" e os e-mails são renderizados
+    SEM request, e context processor só roda com request."""
+    from django.conf import settings
+    return settings.EMAIL_SUPORTE

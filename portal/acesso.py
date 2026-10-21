@@ -113,14 +113,14 @@ def iniciar_login(request, user, proximo):
     if not (user.email or '').strip():
         return render(request, 'portal/login.html', {
             'erro': 'Sua conta não tem e-mail cadastrado, e o código de acesso é enviado por '
-                    'e-mail. Peça à TI da CAMF (ti@camf.org.br) para cadastrar.',
+                    f'e-mail. Peça à TI da CAMF ({settings.EMAIL_SUPORTE}) para cadastrar.',
             'recuperacao_ativa': settings.EMAIL_CONFIGURADO, 'proximo': proximo})
     request.session[_CHAVE_SESSAO] = {'reenvios': 0, 'proximo': proximo}
     if not _enviar_codigo(request, user):
         request.session.pop(_CHAVE_SESSAO, None)
         return render(request, 'portal/login.html', {
             'erro': 'Não foi possível enviar o código de acesso agora. Tente de novo em alguns '
-                    'minutos; se persistir, avise a TI (ti@camf.org.br).',
+                    f'minutos; se persistir, avise a TI ({settings.EMAIL_SUPORTE}).',
             'recuperacao_ativa': settings.EMAIL_CONFIGURADO, 'proximo': proximo})
     return redirect('portal:verificar_codigo')
 

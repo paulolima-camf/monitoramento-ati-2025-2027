@@ -80,7 +80,7 @@ class BackupDasEvidencias(MonitoramentoBase):
 
 
 class SistemaForaDoAr(MonitoramentoBase):
-    TEXTO = 'ti@camf.org.br'
+    TEXTO = 'suporte@camf.org.br'
 
     def test_500_traz_o_email_da_ti(self):
         html = render_to_string('500.html')

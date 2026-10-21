@@ -83,7 +83,7 @@ def _id_inst(insts):
 # também recusam a ATI no servidor (senão bastaria digitar a URL).
 ATI_PODE_EDITAR_FINANCEIRO = False
 # E-mail mostrado à ATI na mensagem de bloqueio. Deixe '' para a mensagem sair sem endereço.
-EMAIL_CONTATO_CAMF = ''
+EMAIL_CONTATO_CAMF = settings.EMAIL_SUPORTE   # 21/10/2026: a caixa da TI
 
 
 def _e_da_camf(user):

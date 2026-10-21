@@ -12,7 +12,7 @@ com `error_page`. A base `_erro.html` já é autocontida — estilo e logo embut
 {% include "_erro_contingencia.html" %}
   <p>O que você já tinha enviado antes desta tela continua gravado.</p>
 {% endblock %}
-{% block acoes %}
+{% block acoes %}{% load portal_extras %}{% email_suporte as suporte %}
   <a class="erro-btn" href="javascript:location.reload()">Tentar de novo</a>
-  <a class="erro-btn-sec" href="mailto:ti@camf.org.br">Escrever para ti@camf.org.br</a>
+  <a class="erro-btn-sec" href="mailto:{{ suporte }}">Escrever para {{ suporte }}</a>
 {% endblock %}

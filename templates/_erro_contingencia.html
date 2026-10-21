@@ -3,6 +3,7 @@ US-6.2 (20/10/2026, pedido do Paulo): quando o sistema cai, a ATI precisa saber 
 que ia entregar. Usado pelo 500 (Django de pé, erro no código) e pela `fora_do_ar.html` (Django
 fora — quem mostra é o nginx). Mudou o texto? Muda aqui, e os dois acompanham.
 {% endcomment %}
+{% load portal_extras %}{% email_suporte as suporte %}
   <p><strong>Envie os documentos e o relatório para o e-mail
-     <a href="mailto:ti@camf.org.br">ti@camf.org.br</a>.</strong> Já estamos trabalhando para
+     <a href="mailto:{{ suporte }}">{{ suporte }}</a>.</strong> Já estamos trabalhando para
      colocar o sistema de volta no ar.</p>
