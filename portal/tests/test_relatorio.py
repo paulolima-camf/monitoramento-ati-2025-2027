@@ -71,7 +71,7 @@ class NotaEVisibilidade(MonitoramentoBase):
 
     def test_visibilidade_matriz(self):
         self.assertEqual(regras.campos_visiveis('nao_iniciada', 'dentro'), set())
-        self.assertEqual(regras.campos_visiveis('nao_iniciada', 'atencao'), {'justificativa', 'acomp_camf'})
+        self.assertEqual(regras.campos_visiveis('nao_iniciada', 'atraso'), {'justificativa', 'acomp_camf'})
         self.assertIn('metodologia', regras.campos_visiveis('em_andamento', 'dentro'))
         concl = regras.campos_visiveis('concluida', 'dentro')
         self.assertIn('data_entrega', concl)
@@ -489,7 +489,7 @@ class EnvioRelatorio(MonitoramentoBase):
         reg = registro_entrega.objects.create(
             id_externo='env2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
             regiao=self.r3, periodo_avaliatorio='2026-09',
-            situacao_execucao='nao_iniciada', situacao_prazo='atencao')  # exige justificativa
+            situacao_execucao='nao_iniciada', situacao_prazo='atraso')  # exige justificativa
         r = self.entrar(self.user_nacab).post(
             reverse('portal:relatorio_enviar', args=[reg.pk]), follow=True)
         self.assertContains(r, 'Enviado como incompleto')

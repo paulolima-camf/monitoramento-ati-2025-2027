@@ -2,10 +2,12 @@
 <details class="revisao-evidencia">
   <summary>{{ ev.nome_arquivo }}{% if ev.descricao %} — {{ ev.descricao }}{% endif %}</summary>
   {% if ev.nome_arquivo|e_imagem %}
+    <p class="field-hint"><a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener">Abrir em nova aba</a></p>
     <img src="{{ ev.arquivo.url }}" alt="{{ ev.nome_arquivo }}" class="revisao-evidencia-img">
   {% elif ev.nome_arquivo|e_pdf %}
-    <iframe src="{{ ev.arquivo.url }}" class="revisao-evidencia-pdf"></iframe>
+    <p class="field-hint"><a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener">Abrir em nova aba</a></p>
+    <iframe src="{{ ev.arquivo.url }}" class="revisao-evidencia-pdf" title="{{ ev.nome_arquivo }}" loading="lazy"></iframe>
   {% else %}
-    <p class="field-hint">Pré-visualização não disponível para este tipo de arquivo — <a href="{{ ev.arquivo.url }}">abrir/baixar</a>.</p>
+    <p class="field-hint">Pré-visualização não disponível para este tipo de arquivo — <a href="{{ ev.arquivo.url }}">baixar</a>.</p>
   {% endif %}
 </details>

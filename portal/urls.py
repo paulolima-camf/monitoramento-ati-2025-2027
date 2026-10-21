@@ -1,11 +1,17 @@
 from django.urls import path
 
-from . import espaco, preenchimento, relatorio, revisao, revisao_espaco, views
+from . import acesso, backup, espaco, preenchimento, relatorio, revisao, views
 
 app_name = 'portal'
 urlpatterns = [
     path('', views.login_view, name='login'),
     path('logout/', views.logout_view, name='logout'),
+    # Sprint 2 (20/10/2026) — verificação em duas etapas e "esqueci minha senha". Ver portal/acesso.py.
+    path('codigo/', acesso.verificar_codigo_view, name='verificar_codigo'),
+    path('esqueci-senha/', acesso.recuperar_senha_view, name='recuperar_senha'),
+    path('esqueci-senha/enviado/', acesso.recuperar_senha_enviado_view, name='recuperar_senha_enviado'),
+    path('nova-senha/<uidb64>/<token>/', acesso.redefinir_senha_view, name='redefinir_senha'),
+    path('nova-senha/concluida/', acesso.redefinir_senha_ok_view, name='redefinir_senha_ok'),
     path('minha-senha/', views.alterar_senha_view, name='alterar_senha'),
     path('dashboard/', views.dashboard_view, name='dashboard'),
     path('atividades/', views.atividades_view, name='atividades'),
@@ -51,13 +57,11 @@ urlpatterns = [
         name='revisao_responder_acomp'),
     path('revisao/<int:pk>/individual/', revisao.revisao_individual_view, name='revisao_individual'),
     path('revisao-consolidado/', revisao.revisao_consolidado_view, name='revisao_consolidado'),
+    # Backup das evidências para o Drive (US-6.1, só superusuário) — ver portal/backup.py.
+    path('backup-evidencias/', backup.backup_evidencias_view, name='backup_evidencias'),
     path('revisao-consolidado/desconsiderar/', revisao.revisao_desconsiderar_view, name='revisao_desconsiderar'),
     path('revisao-relatorio-mes/<int:instituicao_id>/<str:periodo>/', revisao.revisao_relatorio_mes_view,
         name='revisao_relatorio_mes'),
-
-    # Revisão de vínculo do espaço participativo (CAMF) — ver portal/revisao_espaco.py.
-    path('revisao-espaco/', revisao_espaco.revisao_espaco_lista_view, name='revisao_espaco'),
-    path('revisao-espaco/<int:pk>/', revisao_espaco.revisao_espaco_detalhe_view, name='revisao_espaco_detalhe'),
 
     path('t/<slug:tabela_slug>/grade/', views.grade_view, name='grade'),
     path('t/<slug:tabela_slug>/novo/', views.crud_form_view, name='crud_novo'),

@@ -45,6 +45,7 @@ import urllib.parse
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.http import FileResponse, Http404, HttpResponse
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 
 # Prefixo que o nginx expõe como `internal` — NÃO é o mesmo por onde o pedido chega.
 # Se fosse o mesmo (`/arquivos/`), o nginx recusaria a requisição original com 404 antes de ela
@@ -90,9 +91,16 @@ def _registro_dono(caminho):
     return None
 
 
+@xframe_options_sameorigin
 @login_required(login_url='portal:login')
 def servir_arquivo(request, caminho):
-    """Entrega um arquivo do MEDIA_ROOT, se o usuário logado puder vê-lo."""
+    """Entrega um arquivo do MEDIA_ROOT, se o usuário logado puder vê-lo.
+
+    `SAMEORIGIN` só aqui (US-4.2, 20/10/2026): o sistema todo é `X_FRAME_OPTIONS = 'DENY'`, e a
+    prévia de PDF é um `<iframe>` apontando para esta view — com DENY o navegador recusava e
+    mostrava erro no lugar do PDF (imagem é `<img>`, que não passa por essa trava; por isso só
+    ela funcionava). Liberar para a própria origem não abre nada para fora: outro site continua
+    sem poder embutir o arquivo."""
     from portal.views import instituicoes_do_usuario
 
     # `posixpath.normpath` colapsa `..`; se o caminho mudar, veio torto e não se discute.

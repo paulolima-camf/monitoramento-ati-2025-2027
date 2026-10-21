@@ -249,6 +249,7 @@ def revisao_devolver_view(request):
 
     hoje = timezone.now().date()
     qtd = 0
+    devolvidas = []
     with transaction.atomic():
         for pk in pks_selecionadas:
             reg = candidatas.get(pk)
@@ -260,15 +261,53 @@ def revisao_devolver_view(request):
             prazo = min(hoje + timedelta(days=n_dias), limite_legal)
             reg.complementacao_prazo = prazo
             reg.enviado_em = None
+            # US-5.2/5.3 (20/10/2026): é na devolução que a revisão da CAMF vira oficial — a
+            # prévia de `revisar_dados` (critérios recusados, data/quantidade revisadas) passa a
+            # ser a nota gravada, e é ela que volta para a ATI. "Rejeitado" já está zerado.
+            if reg.status == 'incompleto':
+                _aplicar_notas_ao_registro(reg, notas_vigentes(reg))
             reg.save()
             registro_entrega_historico.objects.create(
                 registro_entrega=reg, tipo_evento='revisado', usuario=request.user,
                 status_anterior=reg.status, status_novo=reg.status,
                 comentario=f'Devolvida pela aba Revisão — prazo de complementação até {prazo:%d/%m/%Y}.')
             qtd += 1
+            devolvidas.append(reg)
     if qtd:
         messages.success(request, f'{qtd} meta(s) devolvida(s) com prazo de complementação.')
+        _avisar_ati_por_email(request, devolvidas)
     return redirect(volta)
+
+
+def _avisar_ati_por_email(request, devolvidas):
+    """US-2.1 (20/10/2026): devolveu, a ATI recebe e-mail — um por ATI, listando as metas, para
+    todos os usuários ativos dela. Roda DEPOIS da transação: a devolução já está gravada, e
+    falha de envio só vira aviso na tela (ver `portal/emails.py`). O e-mail não leva nota nem
+    comentário — só o aviso e o link; o conteúdo fica atrás do login."""
+    from . import emails
+    por_ati = {}
+    for reg in devolvidas:
+        inst = _instituicao_do_registro(reg)
+        if inst is not None:
+            por_ati.setdefault(inst, []).append(reg)
+    for inst, regs in por_ati.items():
+        com_email, sem_email = emails.destinatarios_da_ati(inst)
+        if sem_email:
+            messages.warning(request, f'{inst.nome}: sem e-mail cadastrado, não recebe o aviso — '
+                                      f'{", ".join(sem_email)}. Corrija no admin (Usuários).')
+        if not com_email:
+            continue
+        metas = [{'codigo': r.meta_padrao_monitoramento.codigo, 'regiao': r.regiao.codigo,
+                  'periodo': r.periodo_avaliatorio, 'prazo': r.complementacao_prazo} for r in regs]
+        mes = regs[0].periodo_avaliatorio
+        link = request.build_absolute_uri(f"{reverse('portal:relatorio')}?mes={mes}")
+        enviados = emails.enviar(
+            f'CAMF devolveu o relatório mensal ({inst.nome}) para complementação',
+            com_email, 'portal/email/devolucao.txt',
+            {'instituicao': inst, 'metas': metas, 'link': link})
+        if enviados < len(com_email):
+            messages.warning(request, f'{inst.nome}: o aviso por e-mail não pôde ser enviado — a '
+                                      'devolução foi feita; avise a ATI por outro meio.')
 
 
 @login_required(login_url='portal:login')
@@ -347,6 +386,27 @@ def _salvar_comentario_item(reg, tipo, texto, usuario, criterio=None):
 
 NOTAS_ZERADAS = {'nota_prazo': Decimal('0'), 'nota_qualidade': Decimal('0'), 'nota_quantidade': Decimal('0'),
                  'nota_item': Decimal('0'), 'nota_item_sem_pesquisa': Decimal('0')}
+
+
+def notas_vigentes(reg):
+    """A nota que vale para este registro agora, do ponto de vista da ATI (US-5.2/5.3, 20/10/2026).
+
+    Bug relatado pelo Paulo: a CAMF avaliava, devolvia, e a ATI continuava vendo a nota que ela
+    mesma declarou — `revisar_dados` só calcula PRÉVIA, a devolução nunca gravava nada, e a tela da
+    ATI recalculava com `calcular_notas(registro)` sem olhar critério recusado nem data/quantidade
+    revisadas (e ainda gravava esse valor por cima a cada "Salvar"). Regra única agora:
+
+    - rascunho da CAMF ainda não devolvido (`_oculta_status_da_ati` e nunca devolvida): a ATI vê o
+      que declarou — o rascunho é interno;
+    - "Rejeitado" já visível/devolvido: zero (mesma régua do veredito);
+    - qualquer outro caso: a nota com as revisões da CAMF aplicadas. Sem revisão nenhuma, isso dá
+      exatamente o mesmo que `calcular_notas`, então serve também ao rascunho normal da ATI."""
+    from camf import monitoramento_regras as regras
+    if _oculta_status_da_ati(reg) and reg.complementacao_prazo is None:
+        return regras.calcular_notas(reg)
+    if reg.status == 'rejeitado':
+        return dict(NOTAS_ZERADAS)
+    return _notas_revisadas(reg, regras)
 
 
 def _oculta_status_da_ati(reg):
@@ -447,7 +507,7 @@ def revisao_detalhe_view(request, pk):
                 # Status automático (Fase 5, item C, achado 19/10/2026 — regra já estava no plano,
                 # nunca tinha sido codificada): sem nenhum ajuste -> Validado automático; qualquer
                 # ajuste (critério recusado, ou data/quantidade revisada) -> Incompleto automático.
-                # "Rejeitado" nunca é automático nos dois sentidos — só a aba "Veredito da CAMF",
+                # "Rejeitado" nunca é automático nos dois sentidos — só o painel "Avaliação da CAMF",
                 # abaixo, mexe nele. O analista ainda pode trocar manualmente depois, se discordar
                 # do que o sistema sugeriu.
                 status_anterior = reg.status
@@ -455,13 +515,18 @@ def revisao_detalhe_view(request, pk):
                     tem_ajuste = (bool(_recusados_de(reg)) or reg.dt_entrega_revisada is not None
                                  or reg.qtd_metas_aplicadas_revisada is not None)
                     reg.status = 'incompleto' if tem_ajuste else 'validado'
+                # Validado não tem devolução — é ali que a nota vira oficial (US-5.2, 20/10/2026).
+                # Sem ajuste, ela coincide com a declarada; o que muda é que uma revisão desfeita
+                # (critério recusado e depois aceito de novo) deixa de ficar presa na nota antiga.
+                if reg.status == 'validado':
+                    _aplicar_notas_ao_registro(reg, _notas_revisadas(reg, regras))
 
                 reg.save()
                 registro_entrega_historico.objects.create(
                     registro_entrega=reg, tipo_evento='revisao_rascunho', usuario=request.user,
                     status_anterior=status_anterior, status_novo=reg.status,
-                    comentario='Critérios/data/quantidade/comentários revisados — veredito recalculado automaticamente.')
-            messages.success(request, f'Revisão salva — veredito automático: {reg.get_status_display()}. '
+                    comentario='Critérios/data/quantidade/comentários revisados — avaliação recalculada automaticamente.')
+            messages.success(request, f'Revisão salva — avaliação automática: {reg.get_status_display()}. '
                                        'A ATI só vê isso depois que a meta for devolvida na aba "Revisão".')
             return redirect('portal:revisao_detalhe', pk=pk)
 
@@ -501,6 +566,8 @@ def revisao_detalhe_view(request, pk):
                 reg.nota_prazo_pre_rejeicao = reg.nota_qualidade_pre_rejeicao = None
                 reg.nota_quantidade_pre_rejeicao = None
                 reg.nota_item_pre_rejeicao = reg.nota_item_sem_pesquisa_pre_rejeicao = None
+            elif novo_status == 'validado':
+                _aplicar_notas_ao_registro(reg, _notas_revisadas(reg, regras))   # US-5.2
 
             reg.status = novo_status
             reg.comentario = comentario

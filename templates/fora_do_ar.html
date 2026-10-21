@@ -1,0 +1,18 @@
+{% extends "_erro.html" %}
+{% comment %}
+Página para quando o DJANGO está fora (gunicorn parado, travado, reiniciando): o nginx não tem a
+quem repassar e responde 502/503/504. Ele não renderiza template, então esta página é gerada como
+HTML estático por `manage.py gerar_pagina_fora_do_ar` (dentro de STATIC_ROOT) e o nginx a serve
+com `error_page`. A base `_erro.html` já é autocontida — estilo e logo embutidos — de propósito.
+{% endcomment %}
+{% block titulo %}Sistema fora do ar{% endblock %}
+{% block codigo %}Sistema temporariamente fora do ar{% endblock %}
+{% block cabecalho %}O sistema está fora do ar neste momento{% endblock %}
+{% block explicacao %}
+{% include "_erro_contingencia.html" %}
+  <p>O que você já tinha enviado antes desta tela continua gravado.</p>
+{% endblock %}
+{% block acoes %}
+  <a class="erro-btn" href="javascript:location.reload()">Tentar de novo</a>
+  <a class="erro-btn-sec" href="mailto:ti@camf.org.br">Escrever para ti@camf.org.br</a>
+{% endblock %}

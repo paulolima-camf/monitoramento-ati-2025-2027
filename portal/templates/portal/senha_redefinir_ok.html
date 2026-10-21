@@ -1,0 +1,7 @@
+{% extends 'portal/_tela_acesso.html' %}
+{% block titulo %}Senha alterada{% endblock %}
+{% block cabecalho %}Senha alterada{% endblock %}
+{% block subtitulo %}A senha nova já vale. Entre com ela.{% endblock %}
+{% block corpo %}
+      <a class="btn btn-primary btn-block" href="{% url 'portal:login' %}">Ir para o login</a>
+{% endblock %}

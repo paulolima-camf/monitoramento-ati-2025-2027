@@ -1,21 +1,8 @@
-{% load static %}<!doctype html>
-<html lang="pt-br">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Portal das ATIs — CAMF</title>
-  <link rel="stylesheet" href="{% static 'portal/style.css' %}">
-</head>
-<body>
-  {% if ambiente_dev %}<div class="proto-badge" title="Esta faixa não aparece em produção">ambiente de desenvolvimento · banco local</div>{% endif %}
-  <div class="login-screen">
-    <div class="login-card">
-      <img class="login-mark" src="{% static 'portal/camf-logo.png' %}" alt="CAMF" width="56" height="52">
-      <h1>Portal de Dados das ATIs</h1>
-      <p class="login-sub">Sistema de Monitoramento CAMF · ciclo 2025–2027</p>
-      {% if erro %}<div class="login-erro">{{ erro }}</div>{% endif %}
+{% extends 'portal/_tela_acesso.html' %}
+{% block corpo %}
       <form method="post">
         {% csrf_token %}
+        {% if proximo %}<input type="hidden" name="next" value="{{ proximo }}">{% endif %}
         <div class="field">
           <label for="username">Usuário</label>
           <input id="username" name="username" autocomplete="username" autofocus>
@@ -26,8 +13,6 @@
         </div>
         <button type="submit" class="btn btn-primary btn-block">Entrar</button>
       </form>
+      {% if recuperacao_ativa %}<div class="login-link"><a href="{% url 'portal:recuperar_senha' %}">Esqueci minha senha</a></div>{% endif %}
       <div class="login-foot">Cada login enxerga só os dados da própria ATI.</div>
-    </div>
-  </div>
-</body>
-</html>
+{% endblock %}

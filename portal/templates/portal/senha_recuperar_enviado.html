@@ -1,0 +1,7 @@
+{% extends 'portal/_tela_acesso.html' %}
+{% block titulo %}Verifique seu e-mail{% endblock %}
+{% block cabecalho %}Verifique seu e-mail{% endblock %}
+{% block subtitulo %}Se houver uma conta com esse e-mail, enviamos um link para criar uma senha nova. Ele vale por 1 hora e só pode ser usado uma vez.{% endblock %}
+{% block corpo %}
+      <div class="login-foot">Não chegou? Confira a caixa de spam, ou peça ajuda à TI: ti@camf.org.br. <a href="{% url 'portal:login' %}">Voltar ao login</a></div>
+{% endblock %}

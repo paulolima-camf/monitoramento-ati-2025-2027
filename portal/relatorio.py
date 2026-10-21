@@ -17,6 +17,7 @@ import uuid
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -698,6 +699,7 @@ def relatorio_novo_view(request):
 
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': False, 'erros': erros, 'dados': dados,
+        'hoje_iso': timezone.now().date().isoformat(),
         'referente_mes_original': referente_mes_original,
         'regioes': regioes,
         'tipos_plano': tipos_plano,
@@ -732,15 +734,34 @@ def relatorio_editar_view(request, pk):
     # Trava real (Fase 1): registro enviado vira read-only pela ATI. Reabre automaticamente quando
     # a CAMF marca "Incompleto" no módulo de revisão (`portal/revisao.py` zera `enviado_em`).
     pode_editar = inst is not None and registro.enviado_em is None
+    # US-5.4 (20/10/2026): devolvida como "Incompleto", a ATI só mexe nos critérios de qualidade
+    # que a CAMF recusou. None = sem restrição.
+    criterios_editaveis = _criterios_editaveis_na_devolucao(registro)
+
+    if request.method == 'POST' and request.POST.get('acao') == 'autosave':
+        return _autosave_textos(registro, request.POST, pode_editar and criterios_editaveis is None)
 
     erros = []
     if request.method == 'POST' and pode_editar:
         acao = request.POST.get('acao')
-        if acao in ('evidencia', 'remover_evidencia', 'declarar_atendido_por_produto'):
-            _autosave_execucao_pendente(registro, request.POST)
+        if criterios_editaveis is not None and acao not in (
+                'evidencia', 'remover_evidencia', 'declarar_atendido_por_produto'):
+            # "Salvar rascunho" na devolução restrita (US-5.5): os campos travados não mudam, e o
+            # que é editável (anexo de critério recusado) já foi gravado ao anexar.
+            messages.success(request, 'Rascunho salvo. Nesta devolução só os critérios recusados '
+                                      'pela CAMF podem ser alterados — os anexos já ficam gravados.')
+            return redirect('portal:relatorio_editar', pk=pk)
+        if criterios_editaveis is not None:
+            bloqueio = _bloqueio_na_devolucao(registro, request.POST, criterios_editaveis)
+            if bloqueio:
+                messages.error(request, bloqueio)
+                return redirect('portal:relatorio_editar', pk=pk)
+        elif acao in ('evidencia', 'remover_evidencia', 'declarar_atendido_por_produto'):
+            _autosave_pendente(registro, request.POST)
         if acao == 'evidencia':
             erros = _adicionar_evidencia(request, registro)
             if not erros:
+                _regravar_notas(registro)
                 messages.success(request, 'Evidência anexada.')
                 tipo = request.POST.get('tipo') or 'produto_principal'
                 if tipo == 'criterio':
@@ -753,6 +774,7 @@ def relatorio_editar_view(request, pk):
         elif acao == 'remover_evidencia':
             registro_entrega_evidencia.objects.filter(
                 registro_entrega=registro, id=request.POST.get('evidencia_id')).delete()
+            _regravar_notas(registro)
             messages.success(request, 'Evidência removida.')
             return redirect('portal:relatorio_editar', pk=pk)
         elif acao == 'declarar_atendido_por_produto':
@@ -775,6 +797,7 @@ def relatorio_editar_view(request, pk):
                         registro_entrega=registro, tipo='criterio', criterio_qualidade_meta=criterio,
                         arquivo=ev.arquivo.name,
                         descricao='Mesmo arquivo do produto principal — declarado pela ATI que já atende este critério.')
+                _regravar_notas(registro)
                 messages.success(request, 'Critério marcado como atendido pelo produto principal.')
             return redirect(f"{reverse('portal:relatorio_editar', args=[pk])}#criterio-{criterio_id}")
         else:
@@ -804,19 +827,7 @@ def relatorio_editar_view(request, pk):
                     registro.dt_entrega = None
                     registro.qtd_metas_aplicadas = None
                     limpou = True
-                # Nota só faz sentido quando a meta está Concluída (item H, Fase 1c, achado do
-                # João 14/10/2026) E sem a declaração de "sem demanda" marcada (item D, redesenho
-                # 16/10/2026 — ver `_vale_nota`): nesses casos não há nada real a avaliar — grava
-                # None (não 0), igual já acontece quando a meta DEIXA de ser Concluída (limpeza
-                # acima).
-                if _vale_nota(registro):
-                    notas = regras.calcular_notas(registro)
-                    for campo, valor in notas.items():
-                        setattr(registro, campo, valor)
-                else:
-                    for campo in ('nota_prazo', 'nota_qualidade', 'nota_quantidade',
-                                  'nota_item', 'nota_item_sem_pesquisa'):
-                        setattr(registro, campo, None)
+                _regravar_notas(registro, salvar=False)
                 registro.save()
                 _sincronizar_vinculos(registro, inst, request.POST)
             if limpou:
@@ -835,7 +846,7 @@ def relatorio_editar_view(request, pk):
 
     # Sem cálculo quando a declaração de "sem demanda" está marcada, mesmo com Execução
     # "Concluída" (achado do João, 16/10/2026 — ver `_vale_nota`): não há nada a avaliar.
-    notas = regras.calcular_notas(registro) if _vale_nota(registro) else {}
+    notas = _notas_vigentes(registro) if _vale_nota(registro) else {}
     principal = cat_ativ.atividade_principal(registro.meta_padrao_monitoramento, registro.regiao)
     plano_meta = cat_ativ.plano_da_meta(registro.meta_padrao_monitoramento, registro.regiao)
     secundarias = _secundarias_do_plano(
@@ -889,6 +900,8 @@ def relatorio_editar_view(request, pk):
         info.evidencias = [e for e in evidencias
                            if e.tipo == 'criterio' and e.criterio_qualidade_meta_id == info.criterio_qualidade_id]
         info.comentario_camf = comentarios_item.get(('criterio', info.criterio_qualidade_id), '')
+        info.recusado = criterios_editaveis is not None and info.criterio_qualidade_id in criterios_editaveis
+        info.editavel = pode_editar and (criterios_editaveis is None or info.recusado)
 
     # Prévia ao vivo (Nota de Prazo e Nota de Quantidade, sem round-trip — pedido do João em
     # 07/10/2026): o navegador só precisa da régua fixa de dias de atraso (já embutida no JS) e
@@ -959,8 +972,21 @@ def relatorio_editar_view(request, pk):
             f'CAMF respondeu em {registro.dt_resposta_acomp_camf:%d/%m/%Y}: '
             f'{registro.resposta_acomp_camf}')
 
+    # US-4.4 (20/10/2026): prazo ainda não escolhido abre sugerido pela data prevista × hoje.
+    dados = _dados_de(registro)
+    prazo_sugerido = False
+    if pode_editar and not dados['situacao_prazo']:
+        sugestao = regras.sugerir_situacao_prazo(registro.dt_prevista, timezone.now().date())
+        if sugestao:
+            dados['situacao_prazo'] = sugestao
+            prazo_sugerido = True
+
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
-        'editando': True, 'registro': registro, 'erros': erros, 'dados': _dados_de(registro),
+        'editando': True, 'registro': registro, 'erros': erros, 'dados': dados,
+        'prazo_sugerido': prazo_sugerido,
+        'devolucao_restrita': criterios_editaveis is not None,
+        'devolvida': _devolvida(registro),
+        'motivos_nota_camf': _motivos_nota_camf(registro, criterios_info) if _devolvida(registro) else [],
         # Achado 19/10/2026: igual ao "Ver nota do trimestre" (item H), o comentário geral do
         # veredito só pode aparecer pra ATI depois que a meta for DEVOLVIDA de fato — antes disso
         # é rascunho interno da CAMF. O template antigo só checava `status == 'incompleto'`, sem
@@ -1044,29 +1070,145 @@ def _vale_nota(registro):
     return registro.situacao_execucao == 'concluida' and not registro.sem_demanda_no_mes
 
 
-def _autosave_execucao_pendente(registro, post):
+_CAMPOS_NOTA = ('nota_prazo', 'nota_qualidade', 'nota_quantidade', 'nota_item', 'nota_item_sem_pesquisa')
+
+
+def _notas_vigentes(registro):
+    """A nota que vale para a ATI — com a revisão da CAMF aplicada depois da devolução (US-5.2,
+    20/10/2026). A regra mora em `portal.revisao.notas_vigentes`, para os dois lados usarem a
+    mesma; antes a tela da ATI chamava `calcular_notas` direto e ignorava a revisão."""
+    from portal.revisao import notas_vigentes
+    return notas_vigentes(registro)
+
+
+def _regravar_notas(registro, salvar=True):
+    """Recalcula e grava as notas do registro. Nota só faz sentido quando a meta está Concluída
+    (item H, Fase 1c) E sem a declaração de "sem demanda" (item D — ver `_vale_nota`): fora disso
+    grava None (não 0). Chamado também depois de anexar/remover evidência — a nota de qualidade
+    depende do que está anexado, e até 20/10/2026 ela só era regravada no "Salvar rascunho"."""
+    notas = _notas_vigentes(registro) if _vale_nota(registro) else dict.fromkeys(_CAMPOS_NOTA)
+    for campo, valor in notas.items():
+        setattr(registro, campo, valor)
+    if salvar:
+        registro.save()
+
+
+def _devolvida(registro):
+    """A CAMF devolveu e a janela de complementação está aberta (a ATI pode mexer de novo)."""
+    return (registro.status in ('incompleto', 'rejeitado') and registro.enviado_em is None
+            and registro.complementacao_prazo is not None)
+
+
+def _criterios_editaveis_na_devolucao(registro):
+    """US-5.4 (20/10/2026, decisão do Paulo): devolvida como "Incompleto", a ATI só altera os
+    critérios de qualidade que a CAMF recusou — o resto já foi aceito e fica travado. Devolve o
+    conjunto de ids de `criterio_qualidade_meta` editáveis, ou None quando não há restrição.
+
+    "Rejeitado" fica SEM restrição de propósito: é a avaliação de "sem condições de avaliar" —
+    a ATI precisa poder refazer o relatório, não um critério."""
+    if not _devolvida(registro) or registro.status != 'incompleto':
+        return None
+    from portal.revisao import _recusados_de
+    return _recusados_de(registro)
+
+
+def _bloqueio_na_devolucao(registro, post, criterios_editaveis):
+    """Trava do lado do servidor para a US-5.4 — a tela já esconde os controles, mas um POST
+    montado à mão não pode passar. Devolve a mensagem de recusa, ou None se a ação é permitida."""
+    acao = post.get('acao')
+    recusa = ('Nesta devolução, só os critérios de qualidade recusados pela CAMF podem ser '
+              'alterados — o restante já foi aceito.')
+    if acao == 'evidencia':
+        ok = (post.get('tipo') == 'criterio' and (post.get('criterio') or '').isdigit()
+              and int(post['criterio']) in criterios_editaveis)
+        return None if ok else recusa
+    if acao == 'declarar_atendido_por_produto':
+        ok = (post.get('criterio') or '').isdigit() and int(post['criterio']) in criterios_editaveis
+        return None if ok else recusa
+    if acao == 'remover_evidencia':
+        ok = registro_entrega_evidencia.objects.filter(
+            registro_entrega=registro, id=post.get('evidencia_id'), tipo='criterio',
+            criterio_qualidade_meta_id__in=criterios_editaveis).exists()
+        return None if ok else recusa
+    return recusa   # "Salvar rascunho" do formulário principal: textos/execução/datas travados
+
+
+def _autosave_textos(registro, post, permitido):
+    """US-4.1 (20/10/2026): salvamento automático dos campos de texto, chamado pelo navegador
+    alguns segundos depois de a pessoa parar de digitar. Bug relatado: digitava os textos, anexava
+    uma imagem e o recarregamento da página apagava o que ainda não tinha sido salvo. Só grava os
+    campos de texto que vieram no pedido — nada de nota, situação ou vínculo."""
+    if not permitido:
+        return JsonResponse({'ok': False}, status=403)
+    campos = [c for c in CAMPOS_TEXTO if c in post]
+    for campo in campos:
+        setattr(registro, campo, (post.get(campo) or '').strip() or None)
+    if campos:
+        registro.save(update_fields=campos + ['dt_atualizacao'])
+    return JsonResponse({'ok': True, 'hora': timezone.now().strftime('%H:%M')})
+
+
+def _autosave_pendente(registro, post):
     """Os mini-formulários da Seção 3 (anexar/remover evidência, declarar critério atendido pelo
     produto principal) são POSTs separados do formulário principal — o JS do template (ver
-    `relatorio_form.html`) leva junto a Execução/Prazo/"sem demanda" atuais da tela, mesmo que a
-    ATI ainda não tenha clicado "Salvar rascunho". Sem isso, uma mudança feita só no navegador
-    "voltaria" ao valor antigo no recarregamento disparado por qualquer uma dessas ações (achado
-    do João, 16/10/2026) — em vez de travar o usuário até salvar, a própria ação já persiste a
-    mudança pendente."""
-    nova_exec = post.get('situacao_execucao')
-    novo_sem_demanda = bool(post.get('sem_demanda_no_mes'))
-    if not nova_exec or (nova_exec == registro.situacao_execucao
-                         and novo_sem_demanda == registro.sem_demanda_no_mes):
-        return
-    registro.situacao_execucao = nova_exec
-    registro.situacao_prazo = post.get('situacao_prazo') or None
-    registro.sem_demanda_no_mes = novo_sem_demanda
-    if _vale_nota(registro):
-        for campo, valor in regras.calcular_notas(registro).items():
-            setattr(registro, campo, valor)
-    else:
-        for campo in ('nota_prazo', 'nota_qualidade', 'nota_quantidade', 'nota_item', 'nota_item_sem_pesquisa'):
-            setattr(registro, campo, None)
-    registro.save()
+    `relatorio_form.html`) leva junto o que está na tela e ainda não foi salvo, e esta função
+    persiste antes de a página recarregar. Sem isso, a mudança "voltaria" ao valor antigo no
+    recarregamento (achado do João, 16/10/2026, para Execução/Prazo).
+
+    20/10/2026 (US-4.1): passou a cobrir também os textos, a data de entrega e a quantidade — o
+    bug relatado pelo Paulo era exatamente o texto sumindo ao anexar arquivo. E cada campo só é
+    tocado se VEIO no pedido: antes, a ausência do "sem demanda" (que o JS não mandava) era lida
+    como "desmarcado", e anexar a própria declaração desmarcava a declaração."""
+    mudou = False
+    for campo in CAMPOS_TEXTO:
+        if campo in post:
+            valor = (post.get(campo) or '').strip() or None
+            if valor != getattr(registro, campo):
+                setattr(registro, campo, valor)
+                mudou = True
+    if 'dt_entrega' in post:
+        from django.utils.dateparse import parse_date
+        valor = parse_date(post.get('dt_entrega') or '') if post.get('dt_entrega') else None
+        if valor != registro.dt_entrega:
+            registro.dt_entrega = valor
+            mudou = True
+    if 'qtd_metas_aplicadas' in post:
+        from decimal import Decimal, InvalidOperation
+        bruto = (post.get('qtd_metas_aplicadas') or '').strip().replace(',', '.')
+        try:
+            valor = Decimal(bruto) if bruto else None
+        except InvalidOperation:
+            valor = registro.qtd_metas_aplicadas   # inválido: mantém o que estava
+        if valor != registro.qtd_metas_aplicadas:
+            registro.qtd_metas_aplicadas = valor
+            mudou = True
+    if post.get('situacao_execucao') and post['situacao_execucao'] != registro.situacao_execucao:
+        registro.situacao_execucao = post['situacao_execucao']
+        mudou = True
+    if 'situacao_prazo' in post and (post.get('situacao_prazo') or None) != registro.situacao_prazo:
+        registro.situacao_prazo = post.get('situacao_prazo') or None
+        mudou = True
+    if 'sem_demanda_no_mes' in post and bool(post.get('sem_demanda_no_mes')) != registro.sem_demanda_no_mes:
+        registro.sem_demanda_no_mes = bool(post.get('sem_demanda_no_mes'))
+        mudou = True
+    if mudou:
+        _regravar_notas(registro)
+
+
+def _motivos_nota_camf(registro, criterios_info):
+    """US-5.3 (20/10/2026): na devolução, a ATI vê a nota prévia da CAMF E o que a derrubou —
+    critério recusado, data ou quantidade revisadas. Lista de frases curtas para a tela."""
+    if registro.status == 'rejeitado':
+        return ['Avaliação "Rejeitado": a nota fica zerada até o relatório ser refeito e reavaliado.']
+    from portal.revisao import _recusados_de
+    recusados = _recusados_de(registro)
+    motivos = [f'Critério recusado: {info.criterio_qualidade.nome}'
+               for info in criterios_info if info.criterio_qualidade_id in recusados]
+    if registro.dt_entrega_revisada:
+        motivos.append(f'Data de entrega considerada pela CAMF: {registro.dt_entrega_revisada:%d/%m/%Y}')
+    if registro.qtd_metas_aplicadas_revisada is not None:
+        motivos.append(f'Quantidade considerada pela CAMF: {registro.qtd_metas_aplicadas_revisada}')
+    return motivos
 
 
 def _aplicar_campos(registro, dados):

@@ -11,9 +11,12 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
-from portal import arquivos
+from portal import acesso, arquivos
 
 urlpatterns = [
+    # O admin entra pelo login do portal — assim a verificação em duas etapas vale para ele também
+    # (ver portal/acesso.py). Tem que vir ANTES de `admin/`, senão o admin responde primeiro.
+    path('admin/login/', acesso.admin_login_redirect),
     path('admin/', admin.site.urls),
     path('portal/', include('portal.urls')),
     # `path:` porque o nome tem barra, espaço e acento (ver `evento_lista_path`).

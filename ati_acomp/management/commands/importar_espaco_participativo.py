@@ -68,15 +68,9 @@ class Command(BaseCommand):
         idx = {h: i for i, h in enumerate(rows[0])}
         linhas = [{h: r[i] for h, i in idx.items()} for r in rows[1:]]
 
-        # ---------------------------------------------------------- vínculo (08/10/2026)
-        # Deixou de ser um gate obrigatório (decisão P12, 14/08) — a planilha nova do João não traz
-        # mais código de atividade confiável, só texto livre. `atividade` nasce pendente (None) e
-        # é vinculada depois, na tela de Revisão da CAMF (automático ou manual). Este comando só
-        # relata quantas linhas provavelmente vão precisar de vínculo manual, não bloqueia nada.
-        com_atividade = sum(1 for l in linhas if servico._norm(l.get('atividade_bruta')))
+        # Desde 21/10/2026 plano e código da atividade são obrigatórios em toda linha (volta à
+        # decisão P12) — `servico.preparar` recusa a linha sem eles, com o motivo.
         self.stdout.write(f'Linhas na planilha: {len(linhas)}')
-        self.stdout.write(f'Linhas com texto de atividade preenchido: {com_atividade} '
-                          f'(as demais nascem pendentes de vínculo)')
 
         self._relatorio(linhas)
 
@@ -97,10 +91,7 @@ class Command(BaseCommand):
             raise CommandError(f'{len(erros_total)} linha(s) com erro — nada foi gravado '
                                f'(tudo ou nada). Corrija a planilha e rode de novo.')
         servico.criar_muitos(inst, registros)
-        pendentes = sum(1 for r in registros if r.atividade_bruta or r.plano_bruto)
-        self.stdout.write(self.style.SUCCESS(
-            f'\n{len(registros)} espacos participativos importados '
-            f'({pendentes} pendentes de vinculo — revisar em /portal/revisao-espaco/).'))
+        self.stdout.write(self.style.SUCCESS(f'\n{len(registros)} espacos participativos importados.'))
 
     # ------------------------------------------------------------------ relatório
     def _relatorio(self, linhas):

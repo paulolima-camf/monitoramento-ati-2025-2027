@@ -55,7 +55,7 @@
         {% for ev in info.evidencias %}{% include 'portal/_revisao_evidencia.html' with ev=ev %}
         {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
       </div>
-      <label class="field-hint" style="display:flex;align-items:center;gap:5px;white-space:nowrap;" title="Tira este critério da contagem de nota_qualidade mesmo com evidência anexada — prévia, só oficial se o veredito virar Rejeitado.">
+      <label class="field-hint" style="display:flex;align-items:center;gap:5px;white-space:nowrap;" title="Tira este critério da contagem de nota_qualidade mesmo com evidência anexada — prévia, só oficial se a avaliação virar Rejeitado.">
         <input type="checkbox" name="recusar_criterio_{{ info.criterio_qualidade_id }}" value="1" {% if info.recusado %}checked{% endif %}> Recusar critério
       </label>
       <textarea name="comentario_criterio_{{ info.criterio_qualidade_id }}" rows="2" placeholder="Comentário sobre este critério (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ info.comentario_item }}</textarea>
@@ -91,10 +91,10 @@
       {% endif %}
     </div>
     <p class="field-hint">Deixe em branco pra usar o valor declarado pela ATI. Recusar critério, revisar data/quantidade e os comentários por item
-      salvam direto, sem precisar escolher um veredito pra isso — ao salvar, o <strong>veredito é sugerido automaticamente</strong>: sem nenhum
-      ajuste acima vira "Validado"; qualquer ajuste vira "Incompleto" (dá pra trocar manualmente depois, no painel de Veredito ao lado, se
+      salvam direto, sem precisar escolher uma avaliação pra isso — ao salvar, a <strong>avaliação é sugerida automaticamente</strong>: sem nenhum
+      ajuste acima vira "Validado"; qualquer ajuste vira "Incompleto" (dá pra trocar manualmente depois, no painel de Avaliação ao lado, se
       discordar da sugestão — "Rejeitado" nunca é automático). A nota em si fica como <strong>prévia interna da CAMF</strong>: a ATI só vê o
-      resultado (nota/status/comentário) depois que a meta for de fato devolvida. Exceção: o veredito "Rejeitado" zera a nota de verdade na hora.</p>
+      resultado (nota/status/comentário) depois que a meta for de fato devolvida. Exceção: a avaliação "Rejeitado" zera a nota de verdade na hora.</p>
     <div class="form-actions">
       <button type="submit" class="btn btn-primary btn-sm">Salvar revisão de critérios e dados</button>
     </div>
@@ -173,13 +173,13 @@
       </tbody>
     </table>
     <p class="field-hint">Prévia — já reflete os critérios recusados e a data/quantidade revisadas ao lado, mas é só pra conferência da CAMF: não
-      é gravado no registro (a ATI continua vendo a nota que ela mesma declarou), exceto quando o veredito é <strong>Rejeitado</strong>, que zera
+      é gravado no registro (a ATI continua vendo a nota que ela mesma declarou), exceto quando a avaliação é <strong>Rejeitado</strong>, que zera
       de verdade todas as notas enquanto estiver selecionado.</p>
   </div>
 </div>
 
 <div class="panel" data-bloco="revisao">
-  <div class="panel-head"><div><h3>Veredito da CAMF</h3></div></div>
+  <div class="panel-head"><div><h3>Avaliação da CAMF</h3></div></div>
   <div class="panel-body pad">
     {% if registro.status != 'pendente' %}
     <p class="field-hint">Status atual: <strong>{{ registro.get_status_display }}</strong>{% if registro.comentario %} — último comentário: "{{ registro.comentario }}"{% endif %}</p>
@@ -189,7 +189,7 @@
       <input type="hidden" name="acao" value="veredito">
       <input type="hidden" name="dt_atualizacao_esperada" value="{{ dt_atualizacao_token }}">
       <div class="field">
-        <label for="status">Veredito sugerido</label>
+        <label for="status">Avaliação sugerida</label>
         <select id="status" name="status" required onchange="document.getElementById('aviso-rejeitado').hidden = (this.value !== 'rejeitado')">
           <option value="">— escolha —</option>
           {% for v, l in status_choices %}<option value="{{ v }}" {% if registro.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
@@ -201,11 +201,11 @@
       </div>
       <div id="aviso-rejeitado" {% if registro.status != 'rejeitado' %}hidden{% endif %} class="field-hint" style="background:#FEE4E2;border:1px solid #FDA29B;border-radius:8px;padding:10px 12px;">
         <strong>Rejeitado zera todas as notas</strong> enquanto estiver selecionado (caso drástico — registro
-        incoerente/sem condições de avaliação). Reversível: ao trocar pra outro veredito, as notas voltam a ser
+        incoerente/sem condições de avaliação). Reversível: ao trocar pra outra avaliação, as notas voltam a ser
         calculadas da evidência real.
       </div>
       <div class="field-hint" style="background:#FFF8F1;border:1px solid #FDBA74;border-radius:8px;padding:10px 12px;">
-        Se o veredito for Incompleto/Rejeitado, a ATI só é avisada e a edição só reabre quando a
+        Se a avaliação for Incompleto/Rejeitado, a ATI só é avisada e a edição só reabre quando a
         CAMF de fato devolver na aba <a href="{% url 'portal:revisao' %}?aba=pendentes">Revisão</a> — salvar aqui não devolve nada.
       </div>
       <div class="form-actions">

@@ -163,6 +163,14 @@ a { color: inherit; }
   background: var(--bad-soft); color: var(--bad); border-radius: var(--radius-sm); padding: 10px 12px;
   font-size: 13px; margin-bottom: 16px;
 }
+/* Telas de acesso da Sprint 2 (código por e-mail, esqueci minha senha). */
+.login-aviso {
+  background: var(--paper); color: var(--ink-soft); border: 1px solid var(--line);
+  border-radius: var(--radius-sm); padding: 10px 12px; font-size: 13px; margin-bottom: 16px;
+}
+.login-link { margin-top: 14px; text-align: center; font-size: 13px; }
+.login-card .chk { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 4px; }
+.login-card .chk + .field-hint { margin-bottom: 16px; }
 
 .field { margin-bottom: 16px; }
 .field label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); margin-bottom: 6px; letter-spacing: .01em; }
@@ -300,6 +308,11 @@ table.data tbody tr.linha-clicavel:focus-visible { outline: 2px solid var(--acce
 .multi-dd-painel .chk { display: block; margin-bottom: 6px; font-size: 13.5px; }
 .multi-dd-painel .vazio { color: var(--muted); font-size: 13px; }
 .form-actions { display: flex; gap: 10px; margin-top: 22px; }
+.form-actions { align-items: center; flex-wrap: wrap; }
+.form-actions .form-inline { display: inline; margin: 0; }
+/* Seções 1-2 do relatório mensal travadas na devolução restrita (US-5.4): o fieldset só existe
+   para desabilitar tudo de uma vez — sem borda nem espaço próprio. */
+.fieldset-limpo { border: 0; padding: 0; margin: 0; min-width: 0; }
 
 /* ---------- Upload ---------- */
 /* Abas em CÁPSULA, não sublinhado: o rótulo tem duas linhas (nome + tabela do banco) e um

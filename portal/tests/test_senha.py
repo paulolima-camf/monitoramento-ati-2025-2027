@@ -9,10 +9,10 @@ Dois detalhes que não se veem olhando a tela e que os testes fixam:
    pessoa é deslogada no meio da operação, e a tela de login aparecendo depois de "salvar" parece
    erro quando na verdade deu certo.
 
-NÃO existe "esqueci minha senha" ainda: não há `EMAIL_*` configurado e há contas ativas sem
-e-mail. O `PasswordResetView` do Django diz "enviamos um e-mail" mesmo quando o endereço não
-existe — de propósito, para não revelar contas —, então anunciar o recurso antes de o envio
-funcionar faria a pessoa esperar por um e-mail que nunca chega.
+O "esqueci minha senha" existe desde a Sprint 2 (20/10/2026) — testes em
+`test_sprint2_email.py`. A trava que morava aqui (nenhuma rota sem e-mail configurado) virou
+comportamento: sem `EMAIL_CONFIGURADO`, a tela diz que o recurso está indisponível em vez de
+anunciar "enviamos um e-mail" que nunca chegaria.
 """
 from django.contrib.auth import authenticate
 from django.urls import reverse
@@ -75,27 +75,3 @@ class TrocaDeSenha(CenarioPortal):
         r = self.client.get(reverse('portal:alterar_senha'))
         self.assertEqual(r.status_code, 302)
         self.assertIn(reverse('portal:login'), r.url)
-
-
-class RecuperacaoDeSenhaAindaNaoExiste(CenarioPortal):
-    """Guarda deliberada: enquanto não houver SMTP, o fluxo não pode ser anunciado.
-
-    Se alguém criar a rota sem configurar `EMAIL_*`, este teste falha e obriga a decisão a ser
-    tomada junto — em vez de o Rodrigo ver "enviamos um e-mail" e nunca receber nada.
-    """
-
-    def test_nao_ha_rota_de_recuperacao_sem_email_configurado(self):
-        from django.conf import settings
-        from django.urls import NoReverseMatch
-
-        tem_smtp = bool(getattr(settings, 'EMAIL_HOST', '')) and \
-            settings.EMAIL_BACKEND != 'django.core.mail.backends.locmem.EmailBackend'
-        try:
-            reverse('portal:recuperar_senha')
-            tem_rota = True
-        except NoReverseMatch:
-            tem_rota = False
-
-        if tem_rota and not tem_smtp:
-            self.fail('Existe rota de recuperação de senha e não há EMAIL_* configurado: a pessoa '
-                      'veria "enviamos um e-mail" e nunca receberia nada.')

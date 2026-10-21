@@ -39,9 +39,11 @@
     </form>
 
     <div class="form-section-title">Colunas esperadas</div>
-    <p class="field-hint"><code>regiao</code> é obrigatória (ex.: R3); <code>plano_bruto</code> e
-      <code>atividade_bruta</code> são texto livre e opcionais — a CAMF vincula depois, na
-      Revisão; as comunidades e a equipe vão como <code>Nome: quantidade;Outro: quantidade</code>;
+    <p class="field-hint"><code>regiao</code>, <code>plano</code> e <code>atividade</code> são
+      obrigatórios: a região (ex.: R3), o plano ("Anexo I.1" ou "Participação Informada") e o
+      código da atividade como está no plano de trabalho (ex.: MA04). Código que não existe no
+      plano recusa a linha, com a lista dos códigos válidos. <code>atividades_secundarias</code>:
+      outros códigos do mesmo plano, separados por ponto-e-vírgula; as comunidades e a equipe vão como <code>Nome: quantidade;Outro: quantidade</code>;
       os participantes, por ID separado por vírgula ou ponto-e-vírgula.</p>
     <pre class="code-box">{{ colunas|join:", " }}</pre>
 

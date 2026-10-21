@@ -44,7 +44,7 @@ TELAS_SO_ATI = ['espaco_novo', 'espaco_upload', 'relatorio_novo']
 
 # Telas de erro, renderizadas pelo template (ver o fim de `handle`). `403_csrf` é a que o Django
 # usa sozinho quando a verificação de CSRF falha.
-ERROS = ['400.html', '403.html', '403_csrf.html', '404.html', '500.html']
+ERROS = ['400.html', '403.html', '403_csrf.html', '404.html', '500.html', 'fora_do_ar.html']
 
 # E, por tabela, as três telas parametrizadas. `rota_lista` é propriedade da própria `Tabela`,
 # porque cada grupo tem a sua (orcamento_tabela / acompanhamento_tabela / rh_tabela).

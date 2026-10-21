@@ -71,6 +71,8 @@ ALLOWED_HOSTS = ['testserver', 'localhost', '127.0.0.1']
 # E-mail em memória: nenhum envio de verdade, e o teste que garante que "esqueci minha senha" não
 # foi anunciado sem SMTP sabe distinguir este backend de um real.
 EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
+EMAIL_CONFIGURADO = True
+DOIS_FATORES_ATIVO = False   # os testes de 2 etapas ligam com override_settings
 
 # Os 13 avisos `fields.W163` ("SQLite does not support comments on columns") são consequência
 # direta de rodar em SQLite: os `db_comment` existem para o MySQL, onde a documentação da coluna

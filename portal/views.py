@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
@@ -119,8 +120,13 @@ def _contexto_tabela(user, insts, tabela, extra=None):
 
 
 def login_view(request):
+    """Senha confere → `acesso.iniciar_login` decide se entra direto ou se pede o código por
+    e-mail (verificação em duas etapas, Sprint 2). `next` é respeitado só se for deste site —
+    é por ele que o Django admin volta para onde estava (ver `acesso.admin_login_redirect`)."""
+    from . import acesso
+    proximo = request.POST.get('next') or request.GET.get('next') or ''
     if request.user.is_authenticated:
-        return redirect('portal:dashboard')
+        return redirect(acesso.destino_seguro(request, proximo))
     erro = None
     if request.method == 'POST':
         usuario = authenticate(
@@ -129,10 +135,14 @@ def login_view(request):
             password=request.POST.get('password', ''),
         )
         if usuario is not None:
+            resposta = acesso.iniciar_login(request, usuario, proximo)
+            if resposta is not None:
+                return resposta
             login(request, usuario)
-            return redirect('portal:dashboard')
+            return redirect(acesso.destino_seguro(request, proximo))
         erro = 'Usuário ou senha inválidos.'
-    return render(request, 'portal/login.html', {'erro': erro})
+    return render(request, 'portal/login.html', {
+        'erro': erro, 'proximo': proximo, 'recuperacao_ativa': settings.EMAIL_CONFIGURADO})
 
 
 def logout_view(request):

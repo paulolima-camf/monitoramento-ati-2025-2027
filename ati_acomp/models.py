@@ -324,7 +324,7 @@ class espaco_participativo(models.Model):
     - Quatro campos de texto novos, todos bem preenchidos na planilha (P10).
     """
     id = models.AutoField(primary_key=True)
-    atividade = models.ForeignKey(atividade, models.PROTECT, blank=True, null=True, verbose_name='Atividade principal', db_comment='OPCIONAL desde 2026-10-08 (reverte a decisão P12 de 14/08) — a planilha nova do João não traz mais ID de plano/atividade, só texto livre (`plano_bruto`/`atividade_bruta`). A CAMF vincula depois, na tela de Revisão, automática (heurística por texto) ou manual. Null = pendente de vínculo.')
+    atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade principal', db_comment='OBRIGATÓRIA de novo desde 2026-10-21 (volta à decisão P12 de 14/08). Resolvida no envio por região + plano + código da atividade (ex.: R3 · Anexo I.1 · MA04). Entre 08/10 e 21/10 foi opcional, com texto livre e uma tela de vínculo da CAMF — descartada por inútil.')
     categoria_espaco_participativo = models.ForeignKey(categoria_espaco_participativo, models.PROTECT, verbose_name='Categoria')
     modalidade = models.CharField(max_length=10, choices=MODALIDADE_ESPACO_PARTICIPATIVO_CHOICES, verbose_name='Modalidade')
     regiao = models.ForeignKey(regiao, models.PROTECT, verbose_name='Região')
@@ -337,12 +337,6 @@ class espaco_participativo(models.Model):
     encaminhamento_demandas = models.TextField(blank=True, null=True, verbose_name='Encaminhamento e Demandas', db_comment='Substitui `encaminhamentos`+`demandas` (dois campos separados) em 2026-10-08 — a planilha nova do João fundiu as duas colunas numa só, e a decisão do Paulo foi acompanhar: apagar as duas e criar esta.')
     origem_demanda = models.TextField(blank=True, null=True, verbose_name='Origem da demanda', db_comment='Texto por ora (P10). Ex.: "Demanda de Atingidos", "Demanda de Outros Atores". 100% preenchido — vira catálogo depois, se os valores se mostrarem estáveis.')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
-    # --- Texto bruto da planilha nova (08/10/2026), guardado SÓ quando não dá pra vincular na hora
-    # do upload — alimenta a heurística de "vincular automaticamente" e a tela de revisão manual.
-    # Ficam nulos assim que `atividade` for resolvida (principal) / as secundárias forem criadas.
-    plano_bruto = models.CharField(max_length=255, blank=True, null=True, verbose_name='Plano de Trabalho (como veio da planilha)')
-    atividade_bruta = models.CharField(max_length=500, blank=True, null=True, verbose_name='Atividade principal (como veio da planilha)')
-    atividades_secundarias_bruto = models.TextField(blank=True, null=True, verbose_name='Outras atividades (como veio da planilha)')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):

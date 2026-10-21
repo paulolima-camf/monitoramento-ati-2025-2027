@@ -28,14 +28,19 @@
           </select>
         </div>
         <div class="field">
-          <label for="plano_bruto">Plano de Trabalho</label>
-          <input type="text" id="plano_bruto" name="plano_bruto" value="{{ dados.plano_bruto|default:'' }}" placeholder="Ex.: Anexo I.1, Participação Informada">
-          <div class="field-hint">Texto livre — a CAMF vincula ao plano certo depois, na Revisão.</div>
+          <label for="plano">Plano de Trabalho</label>
+          <select id="plano" name="plano" required>
+            <option value="">— escolha —</option>
+            {% for p in planos_opcoes %}<option value="{{ p }}" {% if dados.plano == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
+          </select>
         </div>
         <div class="field field-wide">
-          <label for="atividade_bruta">Atividade principal</label>
-          <input type="text" id="atividade_bruta" name="atividade_bruta" value="{{ dados.atividade_bruta|default:'' }}" placeholder="Ex.: MA04 - Assessoria às comissões">
-          <div class="field-hint">Texto livre (código e/ou descrição) — opcional. A CAMF vincula à atividade certa na Revisão, automático ou à mão.</div>
+          <label for="atividade">Atividade principal (código)</label>
+          <input type="text" id="atividade" name="atividade" list="atividades-do-plano" required value="{{ dados.atividade|default:'' }}" placeholder="Ex.: MA04">
+          <datalist id="atividades-do-plano">
+            {% for a in atividades_sugeridas %}<option value="{{ a.codigo }}">{{ a.regiao }} · {{ a.plano }} — {{ a.descricao|truncatechars:70 }}</option>{% endfor %}
+          </datalist>
+          <div class="field-hint">O código da atividade como está no plano de trabalho. Comece a digitar para ver os códigos dos seus planos.</div>
         </div>
 
         <div class="field">
@@ -119,9 +124,9 @@
         </div>
         <div class="field field-wide">
           <label for="atividades_secundarias">Atividades secundárias (opcional)</label>
-          <input type="text" id="atividades_secundarias" name="atividades_secundarias" value="{{ dados.atividades_secundarias|default:'' }}">
-          <div class="field-hint">Outros códigos de atividade tratados no mesmo espaço, separados por
-            ponto-e-vírgula.</div>
+          <input type="text" id="atividades_secundarias" name="atividades_secundarias" value="{{ dados.atividades_secundarias|default:'' }}" placeholder="Ex.: MA05;MA07">
+          <div class="field-hint">Outros códigos de atividade do mesmo plano tratados no espaço,
+            separados por ponto-e-vírgula.</div>
         </div>
         <div class="field field-wide">
           <label for="observacao">Observação</label>

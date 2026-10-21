@@ -1,0 +1,22 @@
+{% load static %}<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% block titulo %}Portal das ATIs{% endblock %} — CAMF</title>
+  <link rel="stylesheet" href="{% static 'portal/style.css' %}">
+</head>
+<body>
+  {% if ambiente_dev %}<div class="proto-badge" title="Esta faixa não aparece em produção">ambiente de desenvolvimento · banco local</div>{% endif %}
+  <div class="login-screen">
+    <div class="login-card">
+      <img class="login-mark" src="{% static 'portal/camf-logo.png' %}" alt="CAMF" width="56" height="52">
+      <h1>{% block cabecalho %}Portal de Dados das ATIs{% endblock %}</h1>
+      <p class="login-sub">{% block subtitulo %}Sistema de Monitoramento CAMF · ciclo 2025–2027{% endblock %}</p>
+      {% if messages %}{% for m in messages %}<div class="login-aviso">{{ m }}</div>{% endfor %}{% endif %}
+      {% if erro %}<div class="login-erro">{{ erro }}</div>{% endif %}
+      {% block corpo %}{% endblock %}
+    </div>
+  </div>
+</body>
+</html>

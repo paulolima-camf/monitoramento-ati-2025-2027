@@ -5,9 +5,9 @@ A entrada principal é o **upload de CSV/planilha**; o **formulário manual** é
 lógica por vez). As duas passam pela MESMA regra — `portal/espaco_servico.py` —, a mesma que o
 comando `importar_espaco_participativo` da CAMF usa.
 
-Região travada pela conta (desde 08/10/2026, a região é digitada/escolhida diretamente — não sai
-mais da atividade, que agora é opcional no envio; ver `espaco_servico.py`). Registrar é permitido
-só a quem tem UMA instituição — a conta de ATI. A CAMF (`is_staff`, vê as cinco) pode consultar a
+Região travada pela conta. Desde 21/10/2026 plano e código da atividade são obrigatórios e
+resolvidos no envio (ver `espaco_servico.py`) — não existe mais espaço "pendente de vínculo".
+Registrar é permitido só a quem tem UMA instituição — a conta de ATI. A CAMF (`is_staff`, vê as cinco) pode consultar a
 lista, mas registra pelo comando ou por uma conta de ATI, para o dado não nascer atribuído à
 instituição errada (mesma lição de `_salvar_grade`).
 """
@@ -66,9 +66,24 @@ def espaco_lista_view(request):
 
 
 def _opcoes_form(inst):
-    """Região e categoria pro formulário manual, mais as listas fixas da UI. Atividade/plano não
-    têm mais seletor — viraram texto livre desde 08/10/2026 (ver espaco_servico.py)."""
+    """Região, plano, categoria e as listas fixas da UI. Os códigos de atividade dos planos da ATI
+    vão como sugestão (datalist) — a pessoa digita o código como está no plano de trabalho."""
+    from ati_camf.models import TIPO_PLANO_CHOICES, plano
+    planos = plano.objects.filter(instituicao=inst).select_related('regiao').order_by('regiao__codigo', 'tipo_plano')
+    rotulo = dict(TIPO_PLANO_CHOICES)
+    atividades = []
+    for pl in planos:
+        vistos = set()
+        for a in servico.m_atividade.objects.filter(plano=pl).order_by('codigo', 'id'):
+            if a.codigo and a.codigo not in vistos:
+                vistos.add(a.codigo)
+                atividades.append({'codigo': a.codigo, 'descricao': a.descricao,
+                                   'plano': rotulo.get(pl.tipo_plano, pl.tipo_plano),
+                                   'regiao': pl.regiao.codigo if pl.regiao_id else ''})
+    tipos = [t for t, _ in TIPO_PLANO_CHOICES if planos.filter(tipo_plano=t).exists()]
     return {
+        'planos_opcoes': [rotulo[t] for t in tipos],
+        'atividades_sugeridas': atividades,
         'regioes': _regioes_da_conta(inst),
         'categorias': categoria_espaco_participativo.objects.all(),
         'modalidades': servico.espaco_participativo._meta.get_field('modalidade').choices,

@@ -12,6 +12,7 @@
 
 <form method="post" id="form-relatorio">
   {% csrf_token %}
+<fieldset class="fieldset-limpo" {% if devolucao_restrita %}disabled{% endif %}>
 <div class="panel">
   <div class="panel-head"><div><h3>1. Identificação</h3></div></div>
   <div class="panel-body pad">
@@ -235,6 +236,7 @@
       </div>
   </div>
 </div>
+</fieldset>
 </form>
 
 {{ espacos_info|json_script:"espacos-info" }}
@@ -292,13 +294,14 @@
     {% if registro.complementacao_prazo and not registro.enviado_em %}
     <div class="field-hint aviso-correlacao" style="margin-bottom:14px;">A CAMF devolveu esta meta pedindo complementação — reanexe/corrija o que
       faltar aqui embaixo e reenvie até <strong>{{ registro.complementacao_prazo|date:"d/m/Y" }}</strong>.
-      {% if registro.comentario %}Comentário: "{{ registro.comentario }}"{% endif %}</div>
+      {% if registro.comentario %}Comentário: "{{ registro.comentario }}"{% endif %}
+      {% if devolucao_restrita %}<br>Só os critérios de qualidade marcados como <strong>recusados</strong> abaixo podem ser alterados — o restante já foi aceito pela CAMF.{% endif %}</div>
     {% endif %}
 
     <div class="field field-wide" data-bloco="data_entrega">
       {% if registro.dt_prevista %}<div class="valor-fixo">Data prevista (cronograma): <strong>{{ registro.dt_prevista|date:"d/m/Y" }}</strong></div>{% endif %}
       <label for="dt_entrega">Data de entrega (real)</label>
-      <input type="date" id="dt_entrega" name="dt_entrega" form="form-relatorio" value="{{ dados.dt_entrega }}">
+      <input type="date" id="dt_entrega" name="dt_entrega" form="form-relatorio" value="{{ dados.dt_entrega }}" {% if devolucao_restrita %}disabled{% endif %}>
       <div class="field-hint">A data real da entrega — é contra a data prevista que a nota de prazo é calculada.</div>
       {% if comentario_prazo_camf %}<div class="field-hint aviso-correlacao">Comentário da CAMF: "{{ comentario_prazo_camf }}"</div>{% endif %}
     </div>
@@ -311,8 +314,8 @@
       <div class="anexo-slot-arquivos">
         {% for ev in evidencias_produto_principal %}
         <span class="chip">
-          <a href="{{ ev.arquivo.url }}" title="{{ ev.descricao|default:'' }}">{{ ev.nome_arquivo }}</a>
-          {% if pode_editar %}
+          <a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener" title="{{ ev.descricao|default:'' }}">{{ ev.nome_arquivo }}</a>
+          {% if pode_editar and not devolucao_restrita %}
           <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
             {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
             <button type="submit" aria-label="Remover">✕</button>
@@ -324,7 +327,7 @@
       {% if comentario_produto_principal_camf %}
       <div class="field-hint aviso-correlacao">Comentário da CAMF: "{{ comentario_produto_principal_camf }}"</div>
       {% endif %}
-      {% if pode_editar %}
+      {% if pode_editar and not devolucao_restrita %}
       <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
         {% csrf_token %}
         <input type="hidden" name="acao" value="evidencia">
@@ -342,6 +345,7 @@
       {% for info in criterios_info %}
       <div class="anexo-slot" id="criterio-{{ info.criterio_qualidade.id }}">
         <div class="anexo-slot-info">{{ info.criterio_qualidade.nome }}
+          {% if info.recusado %}<div class="anexo-slot-apoio"><strong>Recusado pela CAMF — corrija aqui.</strong></div>{% endif %}
           {% if info.texto_apoio %}
           <div class="anexo-slot-apoio">{{ info.texto_apoio }}</div>
           {% else %}
@@ -351,8 +355,8 @@
         <div class="anexo-slot-arquivos">
           {% for ev in info.evidencias %}
           <span class="chip">
-            <a href="{{ ev.arquivo.url }}" title="{{ ev.descricao|default:'' }}">{{ ev.nome_arquivo }}</a>
-            {% if pode_editar %}
+            <a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener" title="{{ ev.descricao|default:'' }}">{{ ev.nome_arquivo }}</a>
+            {% if info.editavel %}
             <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
               {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
               <button type="submit" aria-label="Remover">✕</button>
@@ -364,7 +368,7 @@
         {% if info.comentario_camf %}
         <div class="field-hint aviso-correlacao">Comentário da CAMF: "{{ info.comentario_camf }}"</div>
         {% endif %}
-        {% if pode_editar %}
+        {% if info.editavel %}
         <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
           {% csrf_token %}
           <input type="hidden" name="acao" value="evidencia">
@@ -394,7 +398,7 @@
          produto principal, critério de qualidade e quantidade (avisos nos blocos acima); a CAMF
          decide na revisão se aceita a declaração ou se exige o envio normal. -->
     <div class="field field-wide">
-      <label class="chk"><input type="checkbox" name="sem_demanda_no_mes" id="sem_demanda_no_mes" form="form-relatorio" {% if dados.sem_demanda_no_mes %}checked{% endif %}> Não houve demanda/ocorrência este mês</label>
+      <label class="chk"><input type="checkbox" name="sem_demanda_no_mes" id="sem_demanda_no_mes" form="form-relatorio" {% if dados.sem_demanda_no_mes %}checked{% endif %} {% if devolucao_restrita %}disabled{% endif %}> Não houve demanda/ocorrência este mês</label>
       <div class="aviso-correlacao" id="aviso-sem-demanda" {% if not dados.sem_demanda_no_mes %}hidden{% endif %}>
         Anexe o documento de declaração abaixo, em "Outros documentos", com o tipo "Declaração de
         sem demanda".
@@ -409,8 +413,8 @@
       <div class="anexo-slot-arquivos">
         {% for ev in evidencias_outras %}
         <span class="chip">
-          <a href="{{ ev.arquivo.url }}" title="{{ ev.descricao|default:'' }}">{{ ev.get_tipo_display }}: {{ ev.nome_arquivo }}</a>
-          {% if pode_editar %}
+          <a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener" title="{{ ev.descricao|default:'' }}">{{ ev.get_tipo_display }}: {{ ev.nome_arquivo }}</a>
+          {% if pode_editar and not devolucao_restrita %}
           <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
             {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
             <button type="submit" aria-label="Remover">✕</button>
@@ -419,7 +423,7 @@
         </span>
         {% empty %}<span class="anexo-slot-vazio">nenhum documento extra</span>{% endfor %}
       </div>
-      {% if pode_editar %}
+      {% if pode_editar and not devolucao_restrita %}
       <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
         {% csrf_token %}
         <input type="hidden" name="acao" value="evidencia">
@@ -445,7 +449,7 @@
     <div class="field field-wide" data-bloco="quantidade">
       <div class="form-section-title">Quantidade</div>
       <label for="qtd_metas_aplicadas">Quantidade aplicada</label>
-      <input type="text" inputmode="decimal" id="qtd_metas_aplicadas" name="qtd_metas_aplicadas" form="form-relatorio" value="{{ dados.qtd_metas_aplicadas }}">
+      <input type="text" inputmode="decimal" id="qtd_metas_aplicadas" name="qtd_metas_aplicadas" form="form-relatorio" value="{{ dados.qtd_metas_aplicadas }}" {% if devolucao_restrita %}disabled{% endif %}>
       <div class="field-hint">Só para metas quantitativas — define a nota de quantidade pela faixa da região. Use ponto ou vírgula para decimal.{% if permite_sem_demanda %} Dispensada se "Não houve demanda/ocorrência este mês" estiver marcado e aceito pela CAMF.{% endif %}</div>
       {% if comentario_quantidade_camf %}<div class="field-hint aviso-correlacao">Comentário da CAMF: "{{ comentario_quantidade_camf }}"</div>{% endif %}
     </div>
@@ -509,8 +513,14 @@
 
 {% if editando %}
 <div class="panel" data-bloco="avaliacao">
-  <div class="panel-head"><div><h3>Notas (prévia)</h3><div class="nome-sql">ver explicação/monitoramento.md</div></div></div>
+  <div class="panel-head"><div><h3>{% if devolvida %}Nota prévia da CAMF{% else %}Notas (prévia){% endif %}</h3><div class="nome-sql">ver explicação/monitoramento.md</div></div></div>
   <div class="panel-body pad">
+    {% if devolvida %}
+    <div class="aviso-correlacao" id="nota-previa-camf">
+      Nota calculada pela CAMF na avaliação desta meta. Ela é refeita quando a CAMF reavaliar a sua devolutiva.
+      {% if motivos_nota_camf %}<ul>{% for m in motivos_nota_camf %}<li>{{ m }}</li>{% endfor %}</ul>{% endif %}
+    </div>
+    {% endif %}
     <div class="aviso-provisorio" id="aviso-sem-nota" {% if not registro.sem_demanda_no_mes %}hidden{% endif %}>
       Sem cálculo de nota — declaração de "sem demanda" marcada. A CAMF decide na revisão se
       aceita (nota fica fora do cálculo do mês) ou se a ATI precisa enviar normalmente.
@@ -565,16 +575,15 @@
 
     <div class="form-section-title">Evidências anexadas</div>
     <table class="data">
-      <thead><tr><th>Tipo</th><th>Critério</th><th>Arquivo</th><th>Descrição</th></tr></thead>
+      <thead><tr><th>Tipo</th><th>Critério</th><th>Arquivo (clique para ver a prévia)</th></tr></thead>
       <tbody>
         {% for ev in evidencias %}
         <tr>
           <td>{{ ev.get_tipo_display }}</td>
           <td>{{ ev.criterio_qualidade_meta.nome|default:"—" }}</td>
-          <td><a href="{{ ev.arquivo.url }}">baixar</a></td>
-          <td>{{ ev.descricao|default:"—" }}</td>
+          <td>{% include 'portal/_revisao_evidencia.html' %}</td>
         </tr>
-        {% empty %}<tr class="empty-row"><td colspan="4">Nenhuma evidência anexada ainda.</td></tr>{% endfor %}
+        {% empty %}<tr class="empty-row"><td colspan="3">Nenhuma evidência anexada ainda.</td></tr>{% endfor %}
       </tbody>
     </table>
 
@@ -605,8 +614,16 @@
 <div class="form-actions">
   <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}?mes={{ registro.periodo_avaliatorio }}">Voltar ao panorama</a>
   {% if pode_editar %}
-  <button type="submit" form="form-relatorio" class="btn btn-primary">Salvar rascunho</button>
+  <button type="submit" form="form-relatorio" class="btn btn-secondary">Salvar rascunho</button>
+  {% if devolvida %}
+  <form method="post" action="{% url 'portal:relatorio_enviar' registro.pk %}" class="form-inline"
+        onsubmit="return confirm('Enviar a devolutiva para a CAMF? A edição fica travada até a nova avaliação.')">
+    {% csrf_token %}<button type="submit" class="btn btn-primary">Enviar devolutiva</button>
+  </form>
+  {% else %}
   <span class="field-hint">O envio para a CAMF é feito no panorama, pela linha deste relatório.</span>
+  {% endif %}
+  {% if not devolucao_restrita %}<span class="field-hint" id="autosave-status" aria-live="polite"></span>{% endif %}
   {% endif %}
 </div>
 
@@ -629,6 +646,9 @@
     var elItemSp = document.getElementById('nota-item-sp-valor');
     if (!campoEntrega || !elPrazo) { return; }
 
+    // Na devolução a tabela mostra a nota da CAMF (com data/quantidade revisadas por ela) — a
+    // prévia ao vivo, que só conhece o que a ATI digitou, sobrescreveria esses valores (US-5.3).
+    if ({{ devolvida|yesno:"true,false" }}) { return; }
     var dtPrevista = {% if dt_prevista_iso %}"{{ dt_prevista_iso }}"{% else %}null{% endif %};
     var trimestreFim = {% if trimestre_fim_prazo %}"{{ trimestre_fim_prazo }}"{% else %}null{% endif %};
     var indicaQuantitativa = {{ indica_quantitativa|yesno:"true,false" }};
@@ -766,6 +786,12 @@
     }
     exec.addEventListener('change', aplicar);
     prazo.addEventListener('change', aplicar);
+    // Escolha manual do prazo (US-4.4): a partir daí o sistema não sugere mais por cima.
+    // `isTrusted` separa o clique da pessoa do evento disparado pela própria sugestão.
+    if (prazo.value) { prazo.dataset.tocado = '1'; }
+    prazo.addEventListener('change', function (e) {
+      if (e.isTrusted) { prazo.dataset.tocado = '1'; }
+    });
     if (selM && selM.tagName === 'SELECT') { selM.addEventListener('change', aplicar); }
     aplicar();
 
@@ -792,7 +818,18 @@
     document.querySelectorAll('.panel-body form').forEach(function (f) {
       if (f.id === 'form-relatorio') { return; }
       f.addEventListener('submit', function () {
-        [['situacao_execucao', exec.value], ['situacao_prazo', prazo.value]].forEach(function (par) {
+        // US-4.1 (20/10/2026): também os textos, a data e a quantidade — o bug relatado era o
+        // texto sumindo ao anexar arquivo. E o "sem demanda" vai explícito ('1' ou ''): sem ele o
+        // servidor não tem como distinguir "desmarcado" de "não veio".
+        var pares = [['situacao_execucao', exec.value], ['situacao_prazo', prazo.value]];
+        ['justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos',
+         'acomp_camf_descricao', 'dt_entrega', 'qtd_metas_aplicadas'].forEach(function (nome) {
+          var el = document.getElementById(nome);
+          if (el && !el.disabled) { pares.push([nome, el.value]); }
+        });
+        var semDemanda = document.getElementById('sem_demanda_no_mes');
+        if (semDemanda && !semDemanda.disabled) { pares.push(['sem_demanda_no_mes', semDemanda.checked ? '1' : '']); }
+        pares.forEach(function (par) {
           var campo = f.querySelector('input[name="' + par[0] + '"]');
           if (!campo) {
             campo = document.createElement('input');
@@ -805,6 +842,41 @@
     });
   })();
 </script>
+
+{% if editando and pode_editar and not devolucao_restrita %}
+<script>
+  // Salvamento automático dos campos de texto (US-4.1, 20/10/2026): 2 s depois de a pessoa parar
+  // de digitar, manda só os textos para o servidor (acao=autosave, resposta JSON, sem recarregar).
+  // Complementa o "leva junto" dos mini-formulários acima — aquele cobre o anexo, este cobre fechar
+  // a aba, cair a conexão ou esquecer de salvar.
+  (function () {
+    var form = document.getElementById('form-relatorio');
+    var status = document.getElementById('autosave-status');
+    var nomes = ['justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos', 'acomp_camf_descricao'];
+    var timer = null;
+    function salvar() {
+      var dados = new FormData();
+      dados.append('csrfmiddlewaretoken', form.querySelector('[name=csrfmiddlewaretoken]').value);
+      dados.append('acao', 'autosave');
+      nomes.forEach(function (n) { var el = document.getElementById(n); if (el) { dados.append(n, el.value); } });
+      if (status) { status.textContent = 'Salvando…'; }
+      fetch(window.location.pathname, {method: 'POST', body: dados, credentials: 'same-origin'})
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+        .then(function (j) { if (status) { status.textContent = 'Rascunho salvo automaticamente às ' + j.hora; } })
+        .catch(function () { if (status) { status.textContent = 'Não foi possível salvar automaticamente — clique em "Salvar rascunho".'; } });
+    }
+    nomes.forEach(function (n) {
+      var el = document.getElementById(n);
+      if (!el) { return; }
+      el.addEventListener('input', function () {
+        clearTimeout(timer);
+        if (status) { status.textContent = 'Alterações não salvas…'; }
+        timer = setTimeout(salvar, 2000);
+      });
+    });
+  })();
+</script>
+{% endif %}
 
 <script>
   // "+ descrição" dos slots de anexo: o campo de descrição é opcional e fica escondido até o
@@ -865,6 +937,7 @@
   // código, para o script de visibilidade (acima) reagir; `preencher` nunca re-dispara (evita laço).
   (function () {
     var catalogo = JSON.parse(document.getElementById('catalogo-mes').textContent);
+    var HOJE_ISO = '{{ hoje_iso }}';
     var semDataPorMes = JSON.parse(document.getElementById('sem-data-por-mes').textContent);
     var metasExtra = JSON.parse(document.getElementById('metas-extra-info').textContent);
     var registrosExistentes = JSON.parse(document.getElementById('registros-existentes').textContent);
@@ -984,6 +1057,19 @@
         ref.textContent = !ents.length ? '' : (ents.length === 1
           ? ('Esta é a entrega nº ' + ents[0].n + (ents[0].data ? ' — prevista para ' + ents[0].data.split('-').reverse().join('/') : ' — sem data fixa'))
           : ('Entregas no período: ' + ents.length));
+      }
+      // US-4.4 (20/10/2026): "Situação em relação ao prazo" sugerida pela data prevista da entrega
+      // × hoje (data do servidor, não do computador da ATI). Só enquanto a pessoa não escolheu à
+      // mão; sem data prevista (sob demanda, várias entregas) fica em branco.
+      var selPrazo = document.getElementById('situacao_prazo');
+      if (selPrazo && !selPrazo.dataset.tocado) {
+        var entsPrazo = meta ? (((catalogo[mes()] || {})[meta]) || []) : [];
+        var prevista = entsPrazo.length === 1 ? entsPrazo[0].data : null;
+        var sugestao = prevista ? (HOJE_ISO <= prevista ? 'dentro' : 'atraso') : '';
+        if (selPrazo.value !== sugestao) {
+          selPrazo.value = sugestao;
+          selPrazo.dispatchEvent(new Event('change'));   // reaplica a visibilidade dos blocos
+        }
       }
       if (extra) {
         extra.innerHTML = '';

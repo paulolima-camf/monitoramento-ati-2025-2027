@@ -4,10 +4,10 @@
 {% block subtitulo_pagina %}<div class="topbar-sub">Relatórios enviados pelas ATIs · aguardando ou já revisados</div>{% endblock %}
 
 {% block conteudo %}
-<p style="text-align:right;"><a href="{% url 'portal:revisao_consolidado' %}" class="btn btn-ghost btn-sm">Ver consolidado trimestral →</a></p>
+<p style="text-align:right;">{% if request.user.is_superuser %}<a href="{% url 'portal:backup_evidencias' %}" class="btn btn-ghost btn-sm">Backup das evidências</a> {% endif %}<a href="{% url 'portal:revisao_consolidado' %}" class="btn btn-ghost btn-sm">Ver consolidado trimestral →</a></p>
 <div class="stat-grid">
   <div class="stat-card">
-    <div class="stat-label">Pendentes de veredito</div>
+    <div class="stat-label">Pendentes de avaliação</div>
     <div class="stat-value {% if pendentes %}preench-ruim{% endif %}">{{ pendentes }}</div>
   </div>
   <div class="stat-card">
@@ -79,7 +79,7 @@
   </div>
   {% elif aba == 'pendentes' %}
   <p class="field-hint" style="padding:0 20px;">Metas <strong>Concluídas</strong>, com evidência enviada, aguardando validação da CAMF. A
-    devolução pra ATI (meta a meta ou em lote) acontece aqui — salvar na Avaliação da Meta só grava o rascunho do veredito, nunca devolve.</p>
+    devolução pra ATI (meta a meta ou em lote) acontece aqui — salvar na Avaliação da Meta só grava o rascunho da avaliação, nunca devolve.</p>
   <form method="post" action="{% url 'portal:revisao_devolver' %}">
     {% csrf_token %}
     <input type="hidden" name="ati" value="{{ ati_sel }}">

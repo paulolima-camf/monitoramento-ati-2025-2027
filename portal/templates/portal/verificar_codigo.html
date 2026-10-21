@@ -1,0 +1,21 @@
+{% extends 'portal/_tela_acesso.html' %}
+{% block titulo %}Código de acesso{% endblock %}
+{% block cabecalho %}Código de acesso{% endblock %}
+{% block subtitulo %}Enviamos um código de 6 dígitos para {{ email_mascarado }}. Ele vale por 10 minutos.{% endblock %}
+{% block corpo %}
+      <form method="post">
+        {% csrf_token %}
+        <div class="field">
+          <label for="codigo">Código</label>
+          <input id="codigo" name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" autofocus required>
+        </div>
+        <label class="chk"><input type="checkbox" name="lembrar" value="1"> Lembrar este navegador por {{ dias_lembrar }} dias</label>
+        <div class="field-hint">Não marque em computador compartilhado.</div>
+        <button type="submit" class="btn btn-primary btn-block">Entrar</button>
+      </form>
+      <form method="post" class="login-link">
+        {% csrf_token %}<input type="hidden" name="acao" value="reenviar">
+        <button type="submit" class="btn btn-ghost btn-sm">Não recebi — enviar outro código</button>
+      </form>
+      <div class="login-foot">Confira também a caixa de spam. <a href="{% url 'portal:login' %}">Voltar ao login</a></div>
+{% endblock %}

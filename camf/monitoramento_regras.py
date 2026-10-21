@@ -36,12 +36,12 @@ def campos_visiveis(execucao, prazo):
     qualquer que seja o valor de `execucao`/`prazo`. Ver `portal/relatorio.py` e o JS do
     formulário — a elegibilidade decide essa visibilidade, não esta função.
 
-    Fonte: reflexões.csv. Duas combinações não constam da planilha e foram inferidas de forma
-    conservadora (abrem o mesmo que a variante "Atenção"/"Em atraso"): "Não iniciada + Em atraso"
-    e "Em andamento/Concluída + Atenção". A inferência só ADICIONA campo, nunca esconde."""
+    Fonte: reflexões.csv. "Não iniciada + Em atraso" não consta da planilha e foi inferida de forma
+    conservadora (abre o mesmo que a antiga variante "Atenção", que saiu em 20/10/2026). A
+    inferência só ADICIONA campo, nunca esconde."""
     v = set()
     if execucao == 'nao_iniciada':
-        if prazo in ('atencao', 'atraso'):
+        if prazo == 'atraso':
             v |= {'justificativa', 'acomp_camf'}
         return v
     if execucao == 'em_andamento':
@@ -50,8 +50,8 @@ def campos_visiveis(execucao, prazo):
     if execucao == 'concluida':
         v |= {'espaco', 'metodologia', 'desafios', 'estrategias',
               'data_entrega', 'criterios_qualidade', 'quantidade', 'documentacao', 'avaliacao'}
-        # "Dentro do prazo" fecha próximos passos e acompanhamento (reflexões.csv); qualquer outro
-        # prazo (atraso/atenção) os abre.
+        # "Dentro do prazo" fecha próximos passos e acompanhamento (reflexões.csv); "Em atraso" os
+        # abre.
         if prazo != 'dentro':
             v |= {'proximos_passos', 'acomp_camf'}
         return v
@@ -62,8 +62,18 @@ def mapa_visibilidade():
     """Todas as combinações → lista de blocos, para o JavaScript do formulário mostrar/esconder sem
     ida ao servidor. Chave 'execucao|prazo'."""
     execs = ['nao_iniciada', 'em_andamento', 'concluida']
-    prazos = ['dentro', 'atencao', 'atraso']
+    prazos = ['dentro', 'atraso']
     return {f'{e}|{p}': sorted(campos_visiveis(e, p)) for e in execs for p in prazos}
+
+
+def sugerir_situacao_prazo(dt_prevista, hoje):
+    """US-4.4 (20/10/2026): a "Situação em relação ao prazo" já abre sugerida, comparando a data
+    prevista da entrega com o dia em que a ATI está preenchendo — até a data prevista (inclusive)
+    é "dentro", depois é "atraso". Sem data prevista (prazo relativo, sob demanda) não há o que
+    comparar: devolve None e o campo abre em branco. É só sugestão — a ATI pode trocar."""
+    if dt_prevista is None:
+        return None
+    return 'dentro' if hoje <= dt_prevista else 'atraso'
 
 
 # --------------------------------------------------------------------------- nota

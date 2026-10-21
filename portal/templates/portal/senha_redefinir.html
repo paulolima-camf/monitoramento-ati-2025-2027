@@ -1,0 +1,26 @@
+{% extends 'portal/_tela_acesso.html' %}
+{% block titulo %}Nova senha{% endblock %}
+{% block cabecalho %}Nova senha{% endblock %}
+{% block subtitulo %}{% if validlink %}Escolha a senha nova. Ela precisa ter pelo menos 8 caracteres e não pode ser só números nem parecida com o seu usuário.{% else %}Link inválido ou expirado{% endif %}{% endblock %}
+{% block corpo %}
+      {% if validlink %}
+      <form method="post">
+        {% csrf_token %}
+        {% if form.non_field_errors %}<div class="login-erro">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+        <div class="field">
+          <label for="id_new_password1">Senha nova</label>
+          <input id="id_new_password1" name="new_password1" type="password" autocomplete="new-password" autofocus required>
+          {% if form.new_password1.errors %}<div class="login-erro">{{ form.new_password1.errors|join:" " }}</div>{% endif %}
+        </div>
+        <div class="field">
+          <label for="id_new_password2">Repita a senha nova</label>
+          <input id="id_new_password2" name="new_password2" type="password" autocomplete="new-password" required>
+          {% if form.new_password2.errors %}<div class="login-erro">{{ form.new_password2.errors|join:" " }}</div>{% endif %}
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Salvar senha nova</button>
+      </form>
+      {% else %}
+      <div class="login-erro">Este link já foi usado ou passou de 1 hora. Peça outro.</div>
+      <div class="login-foot"><a href="{% url 'portal:recuperar_senha' %}">Pedir outro link</a></div>
+      {% endif %}
+{% endblock %}

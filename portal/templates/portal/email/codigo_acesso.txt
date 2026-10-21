@@ -1,0 +1,9 @@
+{% autoescape off %}Seu código de acesso ao Sistema de Monitoramento da CAMF:
+
+    {{ codigo }}
+
+Ele vale por {{ minutos }} minutos. Se não foi você que tentou entrar agora, ignore este e-mail e
+troque sua senha — alguém pode estar com ela.
+
+Aviso automático — não responda a este e-mail.
+{% endautoescape %}

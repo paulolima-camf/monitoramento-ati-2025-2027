@@ -142,6 +142,46 @@ DATA_UPLOAD_MAX_NUMBER_FIELDS = 50_000
 SESSION_COOKIE_AGE = 10 * 60 * 60
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 
+# --- E-mail (Sprint 2, 20/10/2026) -----------------------------------------------------------
+# Conta dedicada do Google Workspace da CAMF com "senha de app" (exige verificação em duas etapas
+# ligada NA CONTA). smtp.gmail.com:587 com TLS — a porta 25 é bloqueada pelo GCP, a 587 não.
+# A senha só existe no `.env` da VM; nunca no código, nunca em log.
+#
+# Sem EMAIL_HOST: em desenvolvimento o e-mail vira arquivo em `emails_dev/` (dá para testar o
+# fluxo inteiro sem conta nenhuma); em produção NADA sai (backend "dummy"), e as telas que
+# dependem de e-mail se recusam a anunciar o recurso — ver `EMAIL_CONFIGURADO`.
+EMAIL_HOST = os.environ.get('EMAIL_HOST', '')
+if EMAIL_HOST:
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+    EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
+    EMAIL_USE_TLS = True
+    EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+    EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+elif DEBUG:
+    # Cada e-mail vira um arquivo em `emails_dev/` (fora do git) — dá para abrir no editor e
+    # pegar o código de acesso ou o link de troca de senha sem depender do terminal do runserver.
+    EMAIL_BACKEND = 'django.core.mail.backends.filebased.EmailBackend'
+    EMAIL_FILE_PATH = BASE_DIR / 'emails_dev'
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.dummy.EmailBackend'
+EMAIL_TIMEOUT = 15   # segundos — SMTP travado não pode segurar o worker do gunicorn (timeout 120s)
+DEFAULT_FROM_EMAIL = os.environ.get(
+    'EMAIL_REMETENTE', f"Monitoramento CAMF <{os.environ.get('EMAIL_HOST_USER', 'nao-responda@camf.org.br')}>")
+EMAIL_CONFIGURADO = EMAIL_BACKEND != 'django.core.mail.backends.dummy.EmailBackend'
+
+# Link de "esqueci minha senha": 1 hora. O token do Django já é de uso único (embute o hash da
+# senha — trocou a senha, o link morre).
+PASSWORD_RESET_TIMEOUT = 60 * 60
+
+# Verificação em duas etapas por e-mail (US-3.2). NASCE DESLIGADA de propósito: ligada antes de
+# toda conta ativa ter e-mail, quem não tem fica trancado para fora. Rodar
+# `manage.py auditar_contas_email` e só ligar quando ele sair limpo.
+DOIS_FATORES_ATIVO = os.environ.get('DOIS_FATORES_ATIVO', 'False') == 'True'
+if DOIS_FATORES_ATIVO and not EMAIL_CONFIGURADO:
+    raise ImproperlyConfigured(
+        'DOIS_FATORES_ATIVO=True sem e-mail configurado (EMAIL_HOST): ninguém receberia o código '
+        'e todo mundo ficaria sem acesso. Configure o e-mail antes de ligar.')
+
 ROOT_URLCONF = 'ati.urls'
 
 TEMPLATES = [

@@ -485,7 +485,9 @@ SITUACAO_EXECUCAO_CHOICES = [
 ]
 SITUACAO_PRAZO_CHOICES = [
     ('dentro', 'Dentro do prazo'),
-    ('atencao', 'Atenção'),
+    # 'atencao' ("Atenção") saiu em 20/10/2026, decisão do Paulo: não fazia mais sentido, e o
+    # sistema passou a SUGERIR dentro/atraso pela data prevista (`regras.sugerir_situacao_prazo`).
+    # Não havia dado real com esse valor — o banco só tinha registro de teste.
     ('atraso', 'Em atraso'),
 ]
 

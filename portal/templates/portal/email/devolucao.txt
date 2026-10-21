@@ -1,0 +1,11 @@
+{% autoescape off %}Olá,
+
+A CAMF avaliou o relatório mensal da {{ instituicao.nome }} e devolveu {% if metas|length == 1 %}uma meta{% else %}{{ metas|length }} metas{% endif %} para complementação:
+{% for m in metas %}
+- Meta {{ m.codigo }} · {{ m.regiao }} · mês {{ m.periodo }} — prazo para complementar: {{ m.prazo|date:"d/m/Y" }}{% endfor %}
+
+A avaliação, os critérios a corrigir e os comentários da CAMF estão no sistema:
+{{ link }}
+
+Este é um aviso automático do Sistema de Monitoramento da CAMF — não responda a este e-mail.
+{% endautoescape %}

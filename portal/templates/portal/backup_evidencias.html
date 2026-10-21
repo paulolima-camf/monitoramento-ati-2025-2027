@@ -1,0 +1,41 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Backup das evidências{% endblock %}
+{% block titulo_pagina %}Backup das evidências{% endblock %}
+{% block subtitulo_pagina %}<div class="topbar-sub">Baixa as evidências do relatório mensal já divididas em pastas, para subir no Drive do time</div>{% endblock %}
+
+{% block conteudo %}
+<div class="panel">
+  <div class="panel-head"><div><h3>O que baixar</h3></div></div>
+  <div class="panel-body pad">
+    {% if periodos %}
+    <form method="get" class="form-grid">
+      <div class="field">
+        <label for="b-mes">Mês do relatório</label>
+        <select id="b-mes" name="mes" onchange="this.form.submit()">
+          <option value="">— escolha —</option>
+          {% for p in periodos %}<option value="{{ p }}" {% if p == periodo_sel %}selected{% endif %}>{{ p }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="b-ati">ATI</label>
+        <select id="b-ati" name="ati" onchange="this.form.submit()">
+          <option value="">Todas</option>
+          {% for a in atis %}<option value="{{ a.id }}" {% if a.id == ati_sel %}selected{% endif %}>{{ a.nome }}</option>{% endfor %}
+        </select>
+      </div>
+    </form>
+    {% if resumo %}
+    <p>{{ resumo.arquivos }} arquivo(s), cerca de {{ resumo.mb }} MB.</p>
+    {% if resumo.arquivos %}
+    <a class="btn btn-primary" href="?mes={{ periodo_sel }}{% if ati_sel %}&ati={{ ati_sel }}{% endif %}&baixar=1">Baixar ZIP</a>
+    {% endif %}
+    {% endif %}
+    <p class="field-hint">Pastas dentro do ZIP: <code>ATI / mês / Meta (região) / produto principal, critério ou outros documentos</code>.
+      Um mês por vez, para o download não passar do tempo-limite do servidor. Se algum arquivo registrado não estiver no disco,
+      ele aparece listado em <code>_ARQUIVOS_NAO_ENCONTRADOS.txt</code> dentro do ZIP.</p>
+    {% else %}
+    <p class="field-hint">Nenhuma evidência enviada ainda.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

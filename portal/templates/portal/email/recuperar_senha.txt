@@ -1,0 +1,12 @@
+{% autoescape off %}Olá, {{ user.get_full_name|default:user.get_username }}.
+
+Recebemos um pedido para criar uma senha nova para a sua conta ({{ user.get_username }}) no
+Sistema de Monitoramento da CAMF. Para continuar, abra o link abaixo — ele vale por 1 hora e só
+pode ser usado uma vez:
+
+{{ protocol }}://{{ domain }}{% url 'portal:redefinir_senha' uidb64=uid token=token %}
+
+Se não foi você que pediu, ignore este e-mail: sua senha continua a mesma.
+
+Aviso automático — não responda a este e-mail.
+{% endautoescape %}

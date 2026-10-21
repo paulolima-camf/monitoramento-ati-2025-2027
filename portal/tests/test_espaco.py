@@ -1,12 +1,10 @@
 # -*- coding: utf-8 -*-
 """Frente A do finalístico — as telas de espaço participativo da ATI.
 
-Reescrito em 08/10/2026: a planilha nova do João é a referência correta (decisão do Paulo) —
-`plano`/`atividade` deixaram de ser exigidos no envio (viram texto livre, `plano_bruto`/
-`atividade_bruta`) e só são vinculados depois, na Revisão da CAMF (automático por heurística ou
-manual). A única coisa que ainda precisa bater com o catálogo pra saber de quem é o espaço é a
-REGIÃO. Os testes cobrem: envio sem atividade cria pendente; região travada e checada contra a
-instituição; "tudo ou nada" do upload; id no bloco da ATI; e `vincular_automaticamente()`.
+21/10/2026 (decisão do Paulo): plano e código da atividade voltaram a ser obrigatórios e são
+resolvidos no envio — acabou o texto livre de 08/10 e a tela "Vincular espaços participativos".
+Os testes cobrem: a atividade resolvida por região + plano + código; código inexistente recusado
+com a lista dos válidos; região travada; "tudo ou nada" do upload; id no bloco da ATI.
 """
 from io import BytesIO
 
@@ -43,7 +41,7 @@ class EspacoParticipativo(CenarioPortal):
 
     def _dados_validos(self, **extra):
         dados = {
-            'regiao': 'R3', 'plano_bruto': 'Anexo I.1', 'atividade_bruta': 'MA04 - Assessoria',
+            'regiao': 'R3', 'plano': 'Anexo I.1', 'atividade': 'MA04',
             'categoria_atividade': 'Comissão', 'modalidade_atividade': 'presencial',
             'inicio': '2026-05-04T09:00', 'fim': '2026-05-04T12:00', 'municipio': 'Paraopeba',
             'n_participantes': '18', 'total_profissionais': '3',
@@ -70,22 +68,18 @@ class EspacoParticipativo(CenarioPortal):
         self.assertEqual(r.status_code, 200)
         self.assertNotContains(r, 'Paraopeba')
 
-    def test_lista_mostra_pendente_de_vinculo(self):
-        servico.criar(self.nacab, servico.preparar(
-            self._dados_validos(atividade_bruta=''), self.nacab)[0])
+    def test_lista_mostra_a_atividade(self):
+        servico.criar(self.nacab, servico.preparar(self._dados_validos(), self.nacab)[0])
         r = self.entrar(self.user_nacab).get(reverse('portal:espaco'))
-        self.assertContains(r, 'Pendente de vínculo')
+        self.assertContains(r, 'MA04')
+        self.assertNotContains(r, 'Pendente de vínculo')
 
     # ------------------------------------------------------------------ manual
-    def test_registro_manual_nasce_pendente_de_vinculo(self):
-        """Desde 08/10/2026: a atividade NÃO é mais resolvida no envio — fica como texto bruto,
-        pendente pra Revisão vincular depois (automático ou manual)."""
+    def test_registro_manual_resolve_a_atividade_no_envio(self):
         r = self.entrar(self.user_nacab).post(reverse('portal:espaco_novo'), self._dados_validos())
         self.assertRedirects(r, reverse('portal:espaco'))
         esp = espaco_participativo.objects.get()
-        self.assertIsNone(esp.atividade)
-        self.assertEqual(esp.plano_bruto, 'Anexo I.1')
-        self.assertEqual(esp.atividade_bruta, 'MA04 - Assessoria')
+        self.assertEqual(esp.atividade, self.atv_nacab)
         self.assertEqual(esp.regiao_id, self.r3.id)
         self.assertEqual(esp.num_participantes, 18)
         self.assertEqual(espaco_participativo_comunidade.objects.filter(espaco_participativo=esp).count(), 2)
@@ -93,15 +87,61 @@ class EspacoParticipativo(CenarioPortal):
         self.assertEqual(espaco_participativo_participante.objects.filter(espaco_participativo=esp).count(), 3)
         self.assertEqual(participante.objects.filter(instituicao=self.nacab).count(), 3)
 
-    def test_registro_sem_plano_nem_atividade_tambem_grava(self):
-        """O pedido explícito do Paulo: dá pra enviar SEM plano e SEM atividade nenhuma."""
-        r = self.entrar(self.user_nacab).post(reverse('portal:espaco_novo'),
-            self._dados_validos(plano_bruto='', atividade_bruta=''))
-        self.assertRedirects(r, reverse('portal:espaco'))
-        esp = espaco_participativo.objects.get()
-        self.assertIsNone(esp.atividade)
-        self.assertIsNone(esp.plano_bruto)
-        self.assertIsNone(esp.atividade_bruta)
+    def test_sem_plano_ou_sem_atividade_recusado(self):
+        for faltando in ('plano', 'atividade'):
+            with self.subTest(faltando=faltando):
+                _reg, erros = servico.preparar(self._dados_validos(**{faltando: ''}), self.nacab)
+                self.assertTrue(erros)
+        self.assertEqual(espaco_participativo.objects.count(), 0)
+
+    def test_codigo_inexistente_recusado_com_a_lista_dos_validos(self):
+        _reg, erros = servico.preparar(self._dados_validos(atividade='MA99'), self.nacab)
+        self.assertEqual(len(erros), 1)
+        self.assertIn('"MA99" não existe', erros[0])
+        self.assertIn('MA04', erros[0])   # mostra o que existe
+
+    def test_plano_nao_reconhecido_recusado(self):
+        _reg, erros = servico.preparar(self._dados_validos(plano='Plano X'), self.nacab)
+        self.assertIn('não reconhecido', erros[0])
+
+    def test_plano_que_a_ati_nao_tem_na_regiao_recusado(self):
+        _reg, erros = servico.preparar(self._dados_validos(plano='Participação Informada'), self.nacab)
+        self.assertIn('não tem plano "Participação Informada"', erros[0])
+
+    def test_codigo_com_descricao_e_nomes_antigos_de_coluna_continuam_aceitos(self):
+        """Planilha montada no modelo de 08/10 (`plano_bruto`/`atividade_bruta`, "código - descrição")."""
+        dados = self._dados_validos(plano='', atividade='',
+                                    plano_bruto='Anexo I.1', atividade_bruta='MA04 - Assessoria às comissões')
+        registro, erros = servico.preparar(dados, self.nacab)
+        self.assertEqual(erros, [])
+        self.assertEqual(registro.atividade, self.atv_nacab)
+
+    def test_secundarias_gravadas_e_inexistente_recusada(self):
+        atv2 = atividade.objects.create(
+            plano=self.plano_nacab, meta=self.meta_nacab, regiao=self.r3, codigo='MA05',
+            descricao='Comunicação', dt_inicio='2026-05-01', dt_fim='2027-08-31',
+            situacao_atividade=self.situacao, classificacao_atividade=self.classificacao)
+        registro, erros = servico.preparar(self._dados_validos(atividades_secundarias='MA05;MA04'), self.nacab)
+        self.assertEqual(erros, [])
+        esp = servico.criar(self.nacab, registro)
+        # a principal repetida na lista de secundárias é ignorada
+        self.assertEqual(list(espaco_participativo_atividade.objects.filter(espaco_participativo=esp)
+                              .values_list('atividade', flat=True)), [atv2.id])
+        _reg, erros = servico.preparar(self._dados_validos(atividades_secundarias='MA77'), self.nacab)
+        self.assertIn('Atividade secundária', erros[0])
+
+    def test_mesmo_codigo_em_dois_planos_o_plano_decide(self):
+        """O caso do Guaicuy: o código "4" existe no Anexo I.1 e na PI. Só o código não basta."""
+        from decimal import Decimal
+        from ati_camf.models import plano
+        pi = plano.objects.create(instituicao=self.nacab, nome='PI NACAB', tipo_plano='participacao_informada',
+                                  valor_contratado=Decimal('0'), regiao=self.r3)
+        atv_pi = atividade.objects.create(
+            plano=pi, meta=self.meta_nacab, regiao=self.r3, codigo='MA04', descricao='Na PI',
+            dt_inicio='2026-05-01', dt_fim='2027-08-31',
+            situacao_atividade=self.situacao, classificacao_atividade=self.classificacao)
+        self.assertEqual(servico.preparar(self._dados_validos(plano='Participação Informada'), self.nacab)[0].atividade, atv_pi)
+        self.assertEqual(servico.preparar(self._dados_validos(plano='Anexo I.1'), self.nacab)[0].atividade, self.atv_nacab)
 
     def test_id_do_espaco_sai_no_bloco_da_ati(self):
         self.entrar(self.user_nacab).post(reverse('portal:espaco_novo'), self._dados_validos())
@@ -230,95 +270,3 @@ class EspacoParticipativo(CenarioPortal):
             r = c.get(reverse('portal:espaco_exemplo', args=[formato]))
             self.assertEqual(r.status_code, 200)
             self.assertIn('attachment', r['Content-Disposition'])
-
-
-class VinculoAutomatico(CenarioPortal):
-    """`espaco_servico.vincular_automaticamente()` — a heurística que a tela de Revisão aciona.
-    Nunca roda sozinha no upload (decisão do Paulo, 08/10/2026)."""
-
-    @classmethod
-    def setUpTestData(cls):
-        super().setUpTestData()
-        from decimal import Decimal
-        from ati_camf.models import plano
-        # Dois planos na mesma região (Anexo I.1 + Participação Informada) — igual à maioria das
-        # ATIs reais — pra testar de verdade a adivinhação do tipo pelo texto de `plano_bruto`.
-        cls.plano_nacab_pi = plano.objects.create(
-            instituicao=cls.nacab, nome='PI NACAB', tipo_plano='participacao_informada',
-            valor_contratado=Decimal('0'), regiao=cls.r3)
-        cls.atv_nacab = atividade.objects.create(
-            plano=cls.plano_nacab, meta=cls.meta_nacab, regiao=cls.r3, codigo='MA04',
-            descricao='Assessoria às comissões', dt_inicio='2026-05-01', dt_fim='2027-08-31',
-            situacao_atividade=cls.situacao, classificacao_atividade=cls.classificacao)
-        cls.atv2_nacab = atividade.objects.create(
-            plano=cls.plano_nacab, meta=cls.meta_nacab, regiao=cls.r3, codigo='MA05',
-            descricao='Comunicação', dt_inicio='2026-05-01', dt_fim='2027-08-31',
-            situacao_atividade=cls.situacao, classificacao_atividade=cls.classificacao)
-        cls.categoria = categoria_espaco_participativo.objects.create(nome='Comissão')
-
-    def _dados(self, **extra):
-        dados = {
-            'regiao': 'R3', 'plano_bruto': 'Anexo I.1', 'atividade_bruta': 'MA04 - Assessoria',
-            'categoria_atividade': 'Comissão', 'modalidade_atividade': 'presencial',
-            'inicio': '2026-05-04T09:00', 'fim': '2026-05-04T12:00',
-            'n_participantes': '18', 'total_profissionais': '3', 'pautas': 'Escuta',
-        }
-        dados.update(extra)
-        return dados
-
-    def _criar_pendente(self, **extra):
-        registro, erros = servico.preparar(self._dados(**extra), self.nacab)
-        self.assertEqual(erros, [])
-        return servico.criar(self.nacab, registro)
-
-    def test_vincula_pelo_codigo_e_tipo_de_plano(self):
-        esp = self._criar_pendente()
-        resultado = servico.vincular_automaticamente(esp)
-        esp.refresh_from_db()
-        self.assertTrue(resultado['atividade_vinculada'])
-        self.assertEqual(esp.atividade_id, self.atv_nacab.id)
-        self.assertIsNone(esp.plano_bruto)
-        self.assertIsNone(esp.atividade_bruta)
-
-    def test_plano_unico_na_regiao_nao_precisa_de_texto(self):
-        """Se só houver UM plano na região (depois de tirar o PI que o setUp criou), o texto de
-        `plano_bruto` nem precisa bater pra resolver — não tem ambiguidade a desfazer."""
-        self.plano_nacab_pi.delete()
-        esp = self._criar_pendente(plano_bruto='texto qualquer sem relação nenhuma')
-        resultado = servico.vincular_automaticamente(esp)
-        esp.refresh_from_db()
-        self.assertTrue(resultado['atividade_vinculada'])
-        self.assertEqual(esp.atividade_id, self.atv_nacab.id)
-
-    def test_codigo_nao_encontrado_fica_pendente(self):
-        esp = self._criar_pendente(atividade_bruta='MA99 - Não existe')
-        resultado = servico.vincular_automaticamente(esp)
-        esp.refresh_from_db()
-        self.assertFalse(resultado['atividade_vinculada'])
-        self.assertIsNone(esp.atividade)
-        self.assertEqual(esp.atividade_bruta, 'MA99 - Não existe')  # preservado pra tentar de novo
-
-    def test_sem_atividade_bruta_fica_pendente_sem_erro(self):
-        esp = self._criar_pendente(atividade_bruta='')
-        resultado = servico.vincular_automaticamente(esp)
-        self.assertFalse(resultado['atividade_vinculada'])
-        self.assertEqual(espaco_participativo.objects.filter(pk=esp.pk, atividade__isnull=True).count(), 1)
-
-    def test_secundarias_vinculadas_junto(self):
-        esp = self._criar_pendente(atividades_secundarias='MA05 - Comunicação')
-        resultado = servico.vincular_automaticamente(esp)
-        esp.refresh_from_db()
-        self.assertEqual(resultado['secundarias_resolvidas'], 1)
-        self.assertEqual(resultado['secundarias_total'], 1)
-        self.assertIsNone(esp.atividades_secundarias_bruto)
-        self.assertEqual(
-            espaco_participativo_atividade.objects.filter(espaco_participativo=esp, atividade=self.atv2_nacab).count(), 1)
-
-    def test_secundaria_nao_encontrada_permanece_no_bruto(self):
-        esp = self._criar_pendente(atividades_secundarias='MA05 - Comunicação;MA77 - Inexistente')
-        resultado = servico.vincular_automaticamente(esp)
-        esp.refresh_from_db()
-        self.assertEqual(resultado['secundarias_resolvidas'], 1)
-        self.assertEqual(resultado['secundarias_total'], 2)
-        self.assertIn('MA77', esp.atividades_secundarias_bruto)
-        self.assertNotIn('MA05', esp.atividades_secundarias_bruto)
