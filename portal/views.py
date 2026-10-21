@@ -19,7 +19,7 @@ from . import exemplos, seguranca
 from . import grade as grade_mod
 from .forms import form_class_para
 from .ids_bloco import atribuir_id_do_bloco
-from .importador import salvar_tudo, validar_e_preparar, validar_grade
+from .importador import alertas_do_envio, salvar_tudo, validar_e_preparar, validar_grade
 from .tabelas import TABELAS, get_tabela_ou_404, tabelas_do_grupo
 
 CENTAVO = Decimal('0.01')
@@ -393,7 +393,11 @@ def _salvar_grade(request, tabela, insts, linhas, origens):
     instancias, erros = validar_grade(tabela, linhas, insts, origens)
     if erros:
         return 0, erros
-    return salvar_tudo(instancias, tabela), {}
+    alertas = alertas_do_envio(tabela, instancias)   # antes de gravar — ver a docstring dela
+    qtd = salvar_tudo(instancias, tabela)
+    for alerta in alertas:
+        messages.warning(request, f'Atenção (foi gravado): {alerta}')
+    return qtd, {}
 
 
 @login_required(login_url='portal:login')
@@ -613,8 +617,11 @@ def upload_view(request, tabela_slug):
                         linha.setdefault('instituicao_id', inst_padrao)
                 instancias, erros = validar_e_preparar(tabela, linhas, insts)
                 if not erros:
+                    alertas = alertas_do_envio(tabela, instancias)
                     qtd = salvar_tudo(instancias, tabela)
                     messages.success(request, f'{qtd} registro(s) de {tabela.nome} importado(s) com sucesso.')
+                    for alerta in alertas:
+                        messages.warning(request, f'Atenção (o envio foi gravado): {alerta}')
                     return redirect(tabela.rota_lista, tabela_slug=tabela_slug)
 
     return render(request, 'portal/upload.html', _contexto_tabela(request.user, insts, tabela, {

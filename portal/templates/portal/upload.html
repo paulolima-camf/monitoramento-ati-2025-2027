@@ -25,7 +25,8 @@
 
 {% if erros %}
 <div class="erro-box">
-  <h4>{{ erros|length }} problema(s) encontrado(s) — nada foi salvo:</h4>
+  <h4>O arquivo não foi enviado — nenhuma linha foi gravada.</h4>
+  <p>Encontramos {{ erros|length }} problema(s). Corrija no seu arquivo os pontos abaixo e envie de novo.</p>
   <ul>{% for e in erros %}<li>{{ e }}</li>{% endfor %}</ul>
 </div>
 {% endif %}

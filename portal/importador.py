@@ -14,7 +14,12 @@ Checagens, por linha, antes de aceitar:
    verdade — vira erro amigável em vez de `IntegrityError` cru.
 5. `id` explícito que já existe no banco é rejeitado (upload nunca sobrescreve — isso é edição,
    que tem tela própria).
-6. Duplicidade de `unique_together` é checada tanto contra o banco (`full_clean`) quanto dentro
+6. Regras de conteúdo da tabela (`portal/regras_tabelas.py`, itens H e I de 21/10/2026): as
+   da própria linha (mês, ciclo, nada negativo, contas que fecham, CNPJ...) e as que somam
+   linhas do lote com o banco (24 h por dia, rateio até 100%, orçamento × contrato, rubrica ×
+   atividades, horas planejadas × carga). Só os ERROS bloqueiam; os ALERTAS sobem e avisam
+   (`alertas_do_envio`).
+7. Duplicidade de `unique_together` é checada tanto contra o banco (`full_clean`) quanto dentro
    do próprio lote (duas linhas do mesmo envio que colidiriam entre si).
 Só depois de TODAS as linhas passarem em tudo isso é que qualquer coisa é gravada — e é gravado
 tudo de uma vez, numa transação (ou tudo entra, ou nada entra).
@@ -34,6 +39,7 @@ from django.db import models as djm, transaction
 from ati_camf.blocos import faixa as faixa_do_bloco
 
 from .ids_bloco import atribuir_id_do_bloco
+from .regras_tabelas import ALERTA, ERRO, achados_da_linha, achados_do_lote, normalizar
 from .seguranca import AGORA
 
 _COLUNAS_AUTO = ('dt_criacao', 'dt_atualizacao')
@@ -42,7 +48,8 @@ _COLUNAS_AUTO = ('dt_criacao', 'dt_atualizacao')
 # campo: nome do campo do model a que o erro pertence (ou None quando é da linha inteira)
 # prefixo_campo: nome mostrado entre parênteses na mensagem plana (None = mensagem já se explica)
 # mensagem: o texto em si
-ErroLinha = namedtuple('ErroLinha', 'indice campo prefixo_campo mensagem')
+# chave: a REGRA quebrada (ver `regras_tabelas.Achado`) — agrupa o mesmo problema repetido.
+ErroLinha = namedtuple('ErroLinha', 'indice campo prefixo_campo mensagem chave', defaults=(None,))
 
 
 def _mapa_campos(model):
@@ -126,6 +133,7 @@ def validar_linhas(tabela, linhas, instituicoes):
         except ValueError as e:
             erros.append(ErroLinha(n, None, None, str(e)))
             continue
+        normalizar(tabela.slug, instancia)
 
         linha_ok = True
 
@@ -153,6 +161,12 @@ def validar_linhas(tabela, linhas, instituicoes):
                 linha_ok = False
 
         if not linha_ok:
+            continue
+
+        regras_quebradas = [a for a in achados_da_linha(tabela.slug, instancia) if a.nivel == ERRO]
+        if regras_quebradas:
+            erros.extend(ErroLinha(n, a.campo, None, f'{a.mensagem} {a.como_corrigir}'.strip(), a.chave)
+                         for a in regras_quebradas)
             continue
 
         # O id tem que cair dentro do bloco de milhão da ATI. Sem esta checagem, escrever `19` na
@@ -217,19 +231,52 @@ def validar_linhas(tabela, linhas, instituicoes):
 
     if erros:
         return [], erros
+    # Regras que somam linhas: só fazem sentido com o lote inteiro já válido linha a linha.
+    for indice, a in achados_do_lote(tabela.slug, instancias):
+        if a.nivel == ERRO:
+            erros.append(ErroLinha(indice, a.campo, None, f'{a.mensagem} {a.como_corrigir}'.strip(), a.chave))
+    if erros:
+        return [], erros
     return instancias, []
+
+
+def _resumir(itens):
+    """[(indice, campo, mensagem, chave)] -> lista de frases. O mesmo problema (mesma `chave`,
+    ou mesma mensagem quando não há chave) em várias linhas vira UM item (item I.1, 21/10/2026):
+    300 linhas com mês 13 não podem virar 300 mensagens."""
+    grupos = {}
+    for indice, campo, mensagem, chave in itens:
+        grupos.setdefault((chave or mensagem, campo), []).append((indice, mensagem))
+    frases = []
+    for (_chave, campo), ocorrencias in grupos.items():
+        linhas = sorted({i + 1 for i, _m in ocorrencias})
+        coluna = f', coluna {campo}' if campo and campo != '__all__' else ''
+        if len(linhas) == 1:
+            frases.append(f'Linha {linhas[0]}{coluna}: {ocorrencias[0][1]}')
+        else:
+            mostradas = ', '.join(str(n) for n in linhas[:8])
+            resto = f' e mais {len(linhas) - 8}' if len(linhas) > 8 else ''
+            frases.append(f'{len(linhas)} linhas ({mostradas}{resto}){coluna} — ex. da linha {linhas[0]}: '
+                          f'{ocorrencias[0][1]}')
+    return frases
+
+
+def alertas_do_envio(tabela, instancias):
+    """Os ALERTAS de um envio já validado — sobem junto, mas a pessoa é avisada (decisão do
+    Paulo, 21/10/2026: "fora de época" não bloqueia). Chamar ANTES de `salvar_tudo`, senão as
+    regras que somam com o banco contam o lote duas vezes."""
+    itens = [(n, a.campo, f'{a.mensagem} {a.como_corrigir}'.strip(), a.chave)
+             for n, inst in enumerate(instancias)
+             for a in achados_da_linha(tabela.slug, inst) if a.nivel == ALERTA]
+    itens += [(n, a.campo, f'{a.mensagem} {a.como_corrigir}'.strip(), a.chave)
+              for n, a in achados_do_lote(tabela.slug, instancias) if a.nivel == ALERTA]
+    return _resumir(itens)
 
 
 def validar_e_preparar(tabela, linhas, instituicoes):
     """Saída plana, pro upload de arquivo. Retorna (instancias, lista_de_strings)."""
     instancias, erros = validar_linhas(tabela, linhas, instituicoes)
-    mensagens = []
-    for erro in erros:
-        n = erro.indice + 1
-        if erro.prefixo_campo:
-            mensagens.append(f'Linha {n} ({erro.prefixo_campo}): {erro.mensagem}')
-        else:
-            mensagens.append(f'Linha {n}: {erro.mensagem}')
+    mensagens = _resumir([(e.indice, e.campo or e.prefixo_campo, e.mensagem, e.chave) for e in erros])
     if mensagens:
         return [], mensagens
     return instancias, []
