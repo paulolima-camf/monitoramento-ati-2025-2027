@@ -1,4 +1,5 @@
 {% extends 'portal/_base_app.html' %}
+{% load portal_extras %}
 {% block titulo %}Preenchimento das ATIs{% endblock %}
 {% block titulo_pagina %}Preenchimento das ATIs{% endblock %}
 {% block subtitulo_pagina %}<div class="topbar-sub">O que cada ATI enviou · só leitura</div>{% endblock %}
@@ -29,6 +30,32 @@
   </div>
 </div>
 
+{% if avisos %}
+<div class="panel" id="avisos">
+  <div class="panel-head">
+    <div><h3>Avisos para conferir · {{ avisos|length }}</h3>
+      <div class="nome-sql">o que o envio deixou passar com aviso; marque como visto depois de conferir</div></div>
+  </div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr>{% if not tabela_sel %}<th>Tabela</th>{% endif %}<th>Aviso</th><th>Origem</th><th></th></tr></thead>
+      <tbody>
+        {% for a in avisos %}
+        <tr>
+          {% if not tabela_sel %}<td>{{ nomes_tabela|get_item:a.tabela|default:a.tabela }}</td>{% endif %}
+          <td>{{ a.mensagem }}{% if a.linhas %}<div class="preench-nota">linhas do envio: {{ a.linhas }}</div>{% endif %}</td>
+          <td>{% if a.origem == 'envio' %}envio de {{ a.dt_criacao|date:"d/m/Y H:i" }}{% if a.enviado_por %} por {{ a.enviado_por.username }}{% endif %}{% else %}conferência entre tabelas{% endif %}</td>
+          <td><form method="post" action="{% url 'portal:aviso_visto' a.pk %}">{% csrf_token %}
+            <input type="hidden" name="volta" value="{{ request.get_full_path }}">
+            <button type="submit" class="btn btn-ghost btn-sm">Marcar como visto</button></form></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
 <div class="panel">
   <div class="panel-head">
     <div><h3>As {{ num_tabelas }} tabelas da {{ ati.nome }}</h3></div>
@@ -36,10 +63,10 @@
   </div>
   <div class="table-wrap">
     <table class="data">
-      <thead><tr><th>Tabela</th><th>Nome no banco</th><th class="cell-num">Linhas</th><th>Última alteração</th><th class="cell-num">Fora do bloco</th><th>Situação</th></tr></thead>
+      <thead><tr><th>Tabela</th><th>Nome no banco</th><th class="cell-num">Linhas</th><th>Última alteração</th><th class="cell-num">Fora do bloco</th><th class="cell-num">Avisos</th><th>Situação</th></tr></thead>
       <tbody>
         {% for l in linhas %}
-        {% ifchanged l.grupo %}<tr class="preench-grupo"><td colspan="6">{{ l.grupo }}</td></tr>{% endifchanged %}
+        {% ifchanged l.grupo %}<tr class="preench-grupo"><td colspan="7">{{ l.grupo }}</td></tr>{% endifchanged %}
         <tr{% if not l.n %} class="preench-vazia"{% endif %}>
           <td><a href="{% url 'portal:preenchimento_tabela' ati.nome|lower l.tabela.slug %}{% if plano_sel %}?plano={{ plano_sel.pk }}{% endif %}">{{ l.tabela.nome }}</a>
             {% if l.sem_plano %}<div class="preench-nota">não se divide por plano: mostra tudo da ATI</div>{% endif %}</td>
@@ -47,6 +74,7 @@
           <td class="cell-num">{{ l.n }}</td>
           <td>{% if l.ult %}{{ l.ult|date:"d/m/Y H:i" }}{% else %}—{% endif %}</td>
           <td class="cell-num{% if l.fora %} preench-ruim{% endif %}">{{ l.fora }}</td>
+          <td class="cell-num{% if l.avisos %} preench-ruim{% endif %}">{% if l.avisos %}<a href="{% url 'portal:preenchimento_tabela' ati.nome|lower l.tabela.slug %}">{{ l.avisos }}</a>{% else %}0{% endif %}</td>
           <td>{% if l.fora %}<span class="pill pill-warn">Id fora do bloco</span>{% elif l.n %}<span class="pill pill-good">Com dados</span>{% else %}<span class="pill pill-muted">Vazia</span>{% endif %}</td>
         </tr>
         {% endfor %}

@@ -100,21 +100,41 @@ def caminho_no_zip(ev, inst):
         slot = _PASTA_DO_TIPO.get(ev.tipo, 'Outros documentos')
     partes = [inst.nome if inst else 'Sem ATI', reg.periodo_avaliatorio,
               f'Meta {reg.meta_padrao_monitoramento.codigo} ({reg.regiao.codigo})', slot,
-              os.path.basename(ev.arquivo.name)]
+              ev.nome_exibicao]   # nome que a ATI deu (21/10/2026); nas antigas, o do disco
     return '/'.join(_limpo(p) for p in partes)
+
+
+def _sem_colisao(nome, usados):
+    """Dois arquivos com o mesmo nome original na mesma pasta (comum: "lista.pdf" em dois
+    envios) — o segundo vira "lista (2).pdf" em vez de sumir do ZIP."""
+    if nome not in usados:
+        return nome
+    base, ponto, ext = nome.rpartition('.')
+    if not ponto:
+        base, ext = nome, ''
+    n = 2
+    while True:
+        candidato = f'{base} ({n}).{ext}' if ext else f'{base} ({n})'
+        if candidato not in usados:
+            return candidato
+        n += 1
 
 
 def gerar_zip(itens):
     """Gerador de bytes do ZIP. `itens` = [(evidencia, instituicao)]. Arquivo que sumiu do disco
     não derruba o download: vai para `_ARQUIVOS_NAO_ENCONTRADOS.txt` dentro do próprio ZIP."""
     saida = _Saida()
-    vistos, faltando = set(), []
+    arquivos_vistos, nomes_usados, faltando = set(), set(), []
     with zipfile.ZipFile(saida, 'w', compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
         for ev, inst in itens:
             nome = caminho_no_zip(ev, inst)
-            if nome in vistos:   # mesmo arquivo declarado em dois slots iguais ("atende pelo produto")
+            # O MESMO arquivo do disco no mesmo lugar ("o produto já atende o critério") entra uma
+            # vez só; arquivos DIFERENTES com o mesmo nome original ganham sufixo.
+            if (nome, ev.arquivo.name) in arquivos_vistos:
                 continue
-            vistos.add(nome)
+            arquivos_vistos.add((nome, ev.arquivo.name))
+            nome = _sem_colisao(nome, nomes_usados)
+            nomes_usados.add(nome)
             try:
                 origem = ev.arquivo.open('rb')
             except (FileNotFoundError, OSError):

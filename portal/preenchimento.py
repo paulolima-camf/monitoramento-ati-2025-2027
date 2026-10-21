@@ -28,6 +28,7 @@ from django.utils import timezone
 from ati_camf.blocos import BLOCOS, faixa
 from ati_camf.models import instituicao, plano
 
+from . import avisos
 from .tabelas import GRUPOS, TABELAS, get_tabela_ou_404
 
 POR_PAGINA = 50
@@ -133,6 +134,11 @@ def preenchimento_view(request, sigla=None, tabela_slug=None):
 
 def _visao_geral(request, atis, ati, plano_sel):
     limites = faixa(ati)
+    avisos.conferir(ati)   # item J: recalcula os avisos que dependem de somar tabelas
+    pendentes = list(avisos.pendentes(ati))
+    por_tabela = {}
+    for a in pendentes:
+        por_tabela[a.tabela] = por_tabela.get(a.tabela, 0) + 1
     linhas, total, com_dados, fora_total, ultima = [], 0, 0, 0, None
     for g, rotulo in GRUPOS:
         for t in TABELAS.values():
@@ -147,12 +153,14 @@ def _visao_geral(request, atis, ati, plano_sel):
             if r['ult'] and (ultima is None or r['ult'] > ultima):
                 ultima = r['ult']
             linhas.append({'tabela': t, 'grupo': rotulo, 'n': r['n'], 'ult': r['ult'], 'fora': r['fora'],
-                           'sem_plano': plano_sel is not None and not t.plano_lookup})
+                           'sem_plano': plano_sel is not None and not t.plano_lookup,
+                           'avisos': por_tabela.get(t.slug, 0)})
     contexto = _contexto_base(request, atis, ati, plano_sel)
     contexto.update({
         'linhas': linhas, 'total': total, 'com_dados': com_dados, 'num_tabelas': len(linhas),
         'vazias': len(linhas) - com_dados,
         'fora_total': fora_total, 'ultima': ultima,
+        'avisos': pendentes, 'nomes_tabela': {t.slug: t.nome for t in TABELAS.values()},
     })
     return render(request, 'portal/preenchimento.html', contexto)
 
@@ -186,14 +194,31 @@ def _uma_tabela(request, atis, ati, plano_sel, tabela):
     for t in TABELAS.values():
         if t.grupo == tabela.grupo:
             abas.append({'tabela': t, 'n': _queryset(t, ati, plano_sel).count()})
+    avisos.conferir(ati)
     contexto = _contexto_base(request, atis, ati, plano_sel, tabela)
     contexto.update({
+        'avisos': list(avisos.pendentes(ati, tabela.slug)),
         'colunas': [c.verbose_name for c in colunas],
         'colunas_num': [isinstance(c, (djm.DecimalField, djm.IntegerField)) and not c.is_relation for c in colunas],
         'linhas': linhas, 'pagina': pagina, 'termo': termo, 'total_ati': total_ati, 'abas': abas,
         'sem_plano': plano_sel is not None and not tabela.plano_lookup,
     })
     return render(request, 'portal/preenchimento_tabela.html', contexto)
+
+
+@login_required(login_url='portal:login')
+def aviso_visto_view(request, pk):
+    """Analista marca o aviso como visto — ele sai da contagem (item J, decisão do Paulo)."""
+    _exigir_staff(request)
+    from camf.models import aviso_envio
+    if request.method == 'POST':
+        aviso = aviso_envio.objects.filter(pk=pk, visto_por__isnull=True).first()
+        if aviso is not None:
+            avisos.marcar_visto(aviso, request.user)
+    destino = request.POST.get('volta') or ''
+    if not destino.startswith('/'):   # só volta para dentro do próprio sistema
+        destino = reverse('portal:preenchimento')
+    return redirect(destino)
 
 
 # --------------------------------------------------------------------------- exportação

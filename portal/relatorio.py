@@ -795,7 +795,7 @@ def relatorio_editar_view(request, pk):
                 for ev in produto_evidencias:
                     registro_entrega_evidencia.objects.create(
                         registro_entrega=registro, tipo='criterio', criterio_qualidade_meta=criterio,
-                        arquivo=ev.arquivo.name,
+                        arquivo=ev.arquivo.name, nome_original=ev.nome_original,
                         descricao='Mesmo arquivo do produto principal — declarado pela ATI que já atende este critério.')
                 _regravar_notas(registro)
                 messages.success(request, 'Critério marcado como atendido pelo produto principal.')
@@ -878,7 +878,7 @@ def relatorio_editar_view(request, pk):
     # (meta_padrao_monitoramento_criterio.texto_apoio) e as evidências já anexadas àquele critério.
     evidencias = list(registro_entrega_evidencia.objects.filter(registro_entrega=registro))
     for e in evidencias:
-        e.nome_arquivo = os.path.basename(e.arquivo.name)
+        e.nome_arquivo = e.nome_exibicao
     criterios_info = list(
         meta_padrao_monitoramento_criterio.objects
         .filter(meta_padrao_monitoramento=registro.meta_padrao_monitoramento)
@@ -1389,7 +1389,8 @@ def _sincronizar_espelho(meta_espelho, fonte):
         for e in evidencias_fonte:
             nova = registro_entrega_evidencia(
                 registro_entrega=destino, tipo=e.tipo,
-                criterio_qualidade_meta_id=e.criterio_qualidade_meta_id, descricao=e.descricao)
+                criterio_qualidade_meta_id=e.criterio_qualidade_meta_id, descricao=e.descricao,
+                nome_original=e.nome_original)
             nova.arquivo.name = e.arquivo.name   # reaproveita o arquivo já salvo, sem duplicar
             nova.save()
     return destino
@@ -1491,7 +1492,8 @@ def _adicionar_evidencia(request, registro):
         for nome, pronto in finais:
             registro_entrega_evidencia.objects.create(
                 registro_entrega=registro, tipo=tipo, criterio_qualidade_meta=criterio,
-                arquivo=pronto, descricao=descricao)
+                arquivo=pronto, descricao=descricao,
+                nome_original=os.path.basename(nome or '')[:255] or None)
     return []
 
 

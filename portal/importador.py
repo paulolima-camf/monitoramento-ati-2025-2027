@@ -261,15 +261,24 @@ def _resumir(itens):
     return frases
 
 
-def alertas_do_envio(tabela, instancias):
-    """Os ALERTAS de um envio já validado — sobem junto, mas a pessoa é avisada (decisão do
-    Paulo, 21/10/2026: "fora de época" não bloqueia). Chamar ANTES de `salvar_tudo`, senão as
-    regras que somam com o banco contam o lote duas vezes."""
+def itens_de_alerta(tabela, instancias):
+    """Os ALERTAS de um envio já validado, como `[(indice, campo, mensagem, chave)]` — sobem
+    junto, mas a pessoa é avisada (decisão do Paulo, 21/10/2026). Chamar ANTES de `salvar_tudo`,
+    senão as regras que somam com o banco contam o lote duas vezes."""
     itens = [(n, a.campo, f'{a.mensagem} {a.como_corrigir}'.strip(), a.chave)
              for n, inst in enumerate(instancias)
              for a in achados_da_linha(tabela.slug, inst) if a.nivel == ALERTA]
     itens += [(n, a.campo, f'{a.mensagem} {a.como_corrigir}'.strip(), a.chave)
               for n, a in achados_do_lote(tabela.slug, instancias) if a.nivel == ALERTA]
+    return itens
+
+
+def alertas_do_envio(tabela, instancias):
+    """Os mesmos alertas já resumidos em frases, para a tela de quem enviou."""
+    return _resumir(itens_de_alerta(tabela, instancias))
+
+
+def resumir_itens(itens):
     return _resumir(itens)
 
 

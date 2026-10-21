@@ -9,9 +9,11 @@ fecha, horas que somam mais que o dia. As regras moram AQUI, num lugar só, e t�
   · `portal/importador.py` — antes de gravar, nos quatro caminhos de entrada;
   · `manage.py limpar_dados_fora_das_regras` — o mesmo critério para o que já está no banco.
 
-ERRO × ALERTA (decisão do Paulo, 21/10/2026): bloqueia só o que quebra o dado — conta que não
-fecha, valor impossível, soma que estoura. O que é só "fora de época" (dia trabalhado fora do
-período da atividade, mês fora do contrato do funcionário, data no futuro) SOBE, com alerta.
+ERRO × ALERTA (decisões do Paulo, 21/10/2026): bloqueia só o que quebra o dado — valor
+impossível, conta que não fecha, soma que estoura o dia ou o contrato. SOBE com alerta: o que é
+"fora de época" (dia fora do período da atividade, mês fora do contrato do funcionário, data no
+futuro), o orçamento das atividades que não fecha com a rubrica (passando OU faltando) e horas
+planejadas acima da carga do mês.
 
 Cada achado diz o QUE está errado e COMO corrigir — a tela junta os dois (item I.1).
 
@@ -44,10 +46,6 @@ DATAS_NO_CICLO = {
 
 UFS = {'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB',
        'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'}
-
-DESCONTOS_EMPREGADO = ('inss_empregado', 'irrf', 'plano_odontologico_empregado', 'plano_saude_empregado',
-                       'seguro_vida_empregado', 'vale_alimentacao_empregado', 'vale_transporte_empregado',
-                       'outros_descontos_empregado')
 
 ERRO, ALERTA = 'erro', 'alerta'
 
@@ -191,25 +189,10 @@ def achados_da_linha(slug, obj):
                  f'saldo_anterior_total ({_n(obj.saldo_anterior_total)}) não é a soma de 13º + férias + rescisão ({soma}).',
                  'Corrija o total ou as parcelas.')
 
-    if slug == 'funcionario_custo':
-        # ALERTA, não erro (medido em 21/10, 931 linhas): em 33 o bruto vem MENOR que a soma das
-        # parcelas, sempre nesse sentido, e o líquido preenchido (28 linhas) nunca fecha com bruto
-        # menos descontos. É padrão, não engano de digitação — a ATI usa uma fórmula que estas
-        # colunas não capturam. Bloquear recusaria envio correto; a fórmula fica para confirmar
-        # com o financeiro (Josi/Carlos) antes de virar erro.
-        bruto = _n(obj.salario_base_bruto) + _n(obj.gratificacao_comissao_bruto) + _n(obj.outros_proventos_bruto)
-        if abs(bruto - _n(obj.total_proventos_bruto)) > TOLERANCIA:
-            alerta('total_proventos_bruto', 'custo_bruto',
-                 f'total_proventos_bruto ({_n(obj.total_proventos_bruto)}) não é salário base + gratificação + '
-                 f'outros proventos ({bruto}).', 'Corrija o total ou as parcelas.')
-        # Medido em 21/10: as ATIs mandam o líquido sempre 0 — só confere quando vier preenchido.
-        liquido = _n(obj.total_proventos_liquido)
-        if liquido != 0:
-            esperado = _n(obj.total_proventos_bruto) - sum(_n(getattr(obj, c)) for c in DESCONTOS_EMPREGADO)
-            if abs(esperado - liquido) > TOLERANCIA:
-                alerta('total_proventos_liquido', 'custo_liquido',
-                     f'total_proventos_liquido ({liquido}) não é o bruto menos os descontos do empregado ({esperado}).',
-                     'Corrija o líquido, ou deixe 0 se não calcula.')
+    # Contas de RH (bruto = base + gratificação + outros; líquido = bruto − descontos): REMOVIDAS
+    # em 21/10/2026, decisão do Paulo — "o RH dá muita confusão". Medido no banco: o bruto vinha
+    # menor que a soma em 33 de 931 linhas e o líquido preenchido não fechava em nenhuma; a fórmula
+    # das ATIs não cabe nestas colunas. Nem erro nem aviso.
 
     if slug == 'funcionario_pagamento':
         soma = (_n(obj.valor_usado_saldo_anterior_13) + _n(obj.valor_usado_saldo_anterior_ferias)
@@ -377,7 +360,7 @@ def achados_do_lote(slug, instancias):
                 saida.append((idx[0], Achado('valor', 'orc_atividade_passa',
                     f'as atividades somam {soma} na rubrica {rub} em {mes_}/{ano}, mas a rubrica tem {r["v"]} '
                     f'(dos quais {r["na"]} não alocados) — sobram só {disponivel} para as atividades.',
-                    'Orçamento por atividade + não alocado tem que fechar com o valor da rubrica.', ERRO)))
+                    'Orçamento por atividade + não alocado tem que fechar com o valor da rubrica.', ALERTA)))
             elif soma < disponivel - TOLERANCIA:
                 saida.append((idx[0], Achado('valor', 'orc_atividade_falta',
                     f'as atividades somam {soma} na rubrica {rub} em {mes_}/{ano}; faltam {disponivel - soma} '
@@ -397,7 +380,7 @@ def achados_do_lote(slug, instancias):
             if total > _n(carga) + TOLERANCIA:
                 saida.append((idx[0], Achado('carga_horaria', 'planejamento_carga',
                     f'o funcionário {func} tem {total} h planejadas em {mes_}/{ano}, mas a carga horária dele '
-                    f'no mês é {carga} h.', 'Reduza as horas planejadas ou corrija a carga em funcionario_custo.', ERRO)))
+                    f'no mês é {carga} h.', 'Reduza as horas planejadas ou corrija a carga em funcionario_custo.', ALERTA)))
 
     elif slug == 'lancamento':
         for i, o in enumerate(instancias):

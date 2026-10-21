@@ -19,7 +19,8 @@ from . import exemplos, seguranca
 from . import grade as grade_mod
 from .forms import form_class_para
 from .ids_bloco import atribuir_id_do_bloco
-from .importador import alertas_do_envio, salvar_tudo, validar_e_preparar, validar_grade
+from . import avisos
+from .importador import itens_de_alerta, resumir_itens, salvar_tudo, validar_e_preparar, validar_grade
 from .tabelas import TABELAS, get_tabela_ou_404, tabelas_do_grupo
 
 CENTAVO = Decimal('0.01')
@@ -393,9 +394,10 @@ def _salvar_grade(request, tabela, insts, linhas, origens):
     instancias, erros = validar_grade(tabela, linhas, insts, origens)
     if erros:
         return 0, erros
-    alertas = alertas_do_envio(tabela, instancias)   # antes de gravar — ver a docstring dela
+    itens = itens_de_alerta(tabela, instancias)   # antes de gravar — ver a docstring dela
     qtd = salvar_tudo(instancias, tabela)
-    for alerta in alertas:
+    avisos.registrar_do_envio(tabela, instancias, itens, request.user)   # para a CAMF (item J)
+    for alerta in resumir_itens(itens):
         messages.warning(request, f'Atenção (foi gravado): {alerta}')
     return qtd, {}
 
@@ -617,10 +619,11 @@ def upload_view(request, tabela_slug):
                         linha.setdefault('instituicao_id', inst_padrao)
                 instancias, erros = validar_e_preparar(tabela, linhas, insts)
                 if not erros:
-                    alertas = alertas_do_envio(tabela, instancias)
+                    itens = itens_de_alerta(tabela, instancias)
                     qtd = salvar_tudo(instancias, tabela)
+                    avisos.registrar_do_envio(tabela, instancias, itens, request.user)   # item J
                     messages.success(request, f'{qtd} registro(s) de {tabela.nome} importado(s) com sucesso.')
-                    for alerta in alertas:
+                    for alerta in resumir_itens(itens):
                         messages.warning(request, f'Atenção (o envio foi gravado): {alerta}')
                     return redirect(tabela.rota_lista, tabela_slug=tabela_slug)
 

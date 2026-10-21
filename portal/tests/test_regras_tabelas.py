@@ -133,17 +133,13 @@ class RegrasDaLinha(Base):
         self.assertEqual(_chaves('lancamento', lancamento(valor_lancamento=D('100'), valor_atividade=D('150'), **base)),
                          ['lancamento_atividade_maior'])
 
-    def test_contas_do_rh(self):
-        ok = dict(salario_base_bruto=D('1000'), gratificacao_comissao_bruto=D('200'), outros_proventos_bruto=D('0'),
-                  total_proventos_bruto=D('1200'), total_proventos_liquido=D('0'))
-        # ALERTA, não erro: a fórmula das ATIs ainda não está confirmada (ver regras_tabelas.py)
-        self.assertNotIn('custo_bruto', _chaves('funcionario_custo', funcionario_custo(**ok), ALERTA))
-        errado = funcionario_custo(**{**ok, 'total_proventos_bruto': D('999')})
-        self.assertIn('custo_bruto', _chaves('funcionario_custo', errado, ALERTA))
-        self.assertNotIn('custo_bruto', _chaves('funcionario_custo', errado, ERRO))
-        # líquido 0 = a ATI não calcula (medido em 21/10) — nem alerta
-        self.assertNotIn('custo_liquido', _chaves('funcionario_custo', funcionario_custo(**ok), ALERTA))
-        self.assertIn('custo_liquido', _chaves('funcionario_custo', funcionario_custo(**{**ok, 'total_proventos_liquido': D('5')}), ALERTA))
+    def test_contas_do_rh_nao_sao_conferidas(self):
+        """Decisão do Paulo (21/10): "o RH dá muita confusão" — nem erro nem aviso."""
+        errado = funcionario_custo(salario_base_bruto=D('1000'), gratificacao_comissao_bruto=D('0'),
+                                   outros_proventos_bruto=D('0'), total_proventos_bruto=D('999'),
+                                   total_proventos_liquido=D('5'))
+        self.assertEqual([a.chave for a in achados_da_linha('funcionario_custo', errado)
+                          if a.chave.startswith('custo_')], [])
 
     def test_funcionario_saldos_e_demissao(self):
         self.assertEqual(violacoes('funcionario', funcionario(dt_contratacao=datetime.date(2019, 3, 1))), [])
@@ -204,7 +200,9 @@ class RegrasDoLote(Base):
         orcamento_rubrica.objects.create(plano=self.plano_nacab, ano=2026, mes=3, nivel_3='R', rubrica_padrao=self.rubrica,
                                          valor=D('100'), valor_nao_alocado_atividades=D('20'))
         linha = lambda v: orcamento_atividade(atividade=self.ativ, rubrica_padrao=self.rubrica, ano=2026, mes=3, valor=D(v))
-        self.assertEqual(self._lote('orcamento_atividade', [linha('90')]), ['orc_atividade_passa'])          # 90 > 100-20
+        # passar da rubrica é AVISO desde 21/10 (decisão do Paulo), não erro
+        self.assertEqual(self._lote('orcamento_atividade', [linha('90')]), [])
+        self.assertEqual(self._lote('orcamento_atividade', [linha('90')], ALERTA), ['orc_atividade_passa'])  # 90 > 100-20
         self.assertEqual(self._lote('orcamento_atividade', [linha('50')], ALERTA), ['orc_atividade_falta'])  # ainda falta
         self.assertEqual(self._lote('orcamento_atividade', [linha('80')]) + self._lote('orcamento_atividade', [linha('80')], ALERTA), [])
 

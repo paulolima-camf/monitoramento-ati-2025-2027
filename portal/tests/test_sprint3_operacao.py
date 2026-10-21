@@ -70,6 +70,16 @@ class BackupDasEvidencias(MonitoramentoBase):
         self.assertIn('_ARQUIVOS_NAO_ENCONTRADOS.txt', z.namelist())
         self.assertIn(ev.arquivo.name, z.read('_ARQUIVOS_NAO_ENCONTRADOS.txt').decode('utf-8'))
 
+    def test_zip_usa_o_nome_original_e_nao_colide(self):
+        """21/10/2026: o ZIP leva o nome que a ATI deu; dois "lista.pdf" diferentes não se apagam."""
+        for dado in (b'%PDF-a', b'%PDF-b'):
+            ev = registro_entrega_evidencia(registro_entrega=self.reg, tipo='produto_principal',
+                                            nome_original='lista.pdf')
+            ev.arquivo.save('x.pdf', ContentFile(dado), save=True)
+        nomes = [n.rsplit('/', 1)[-1] for n in self._zip().namelist() if '/Produto principal/' in n]
+        self.assertIn('lista.pdf', nomes)
+        self.assertIn('lista (2).pdf', nomes)
+
     def test_so_superusuario(self):
         self.assertEqual(self.entrar(self.user_nacab).get(self.url).status_code, 404)
 

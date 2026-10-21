@@ -1,4 +1,5 @@
 {% extends 'portal/_base_app.html' %}
+{% load portal_extras %}
 {% block titulo %}{{ tabela_sel.nome }} · {{ ati.nome }}{% endblock %}
 {% block titulo_pagina %}Preenchimento das ATIs{% endblock %}
 {% block subtitulo_pagina %}<div class="topbar-sub">{{ ati.nome }} · {{ tabela_sel.nome }} · só leitura</div>{% endblock %}
@@ -7,6 +8,32 @@
 {% include 'portal/_preenchimento_filtros.html' %}
 
 <p class="preench-trilha"><a href="{% url 'portal:preenchimento_ati' ati.nome|lower %}{% if plano_sel %}?plano={{ plano_sel.pk }}{% endif %}">Todas as tabelas da {{ ati.nome }}</a> <span aria-hidden="true">›</span> {{ tabela_sel.nome }}</p>
+
+{% if avisos %}
+<div class="panel" id="avisos">
+  <div class="panel-head">
+    <div><h3>Avisos para conferir · {{ avisos|length }}</h3>
+      <div class="nome-sql">o que o envio deixou passar com aviso; marque como visto depois de conferir</div></div>
+  </div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr>{% if not tabela_sel %}<th>Tabela</th>{% endif %}<th>Aviso</th><th>Origem</th><th></th></tr></thead>
+      <tbody>
+        {% for a in avisos %}
+        <tr>
+          {% if not tabela_sel %}<td>{{ nomes_tabela|get_item:a.tabela|default:a.tabela }}</td>{% endif %}
+          <td>{{ a.mensagem }}{% if a.linhas %}<div class="preench-nota">linhas do envio: {{ a.linhas }}</div>{% endif %}</td>
+          <td>{% if a.origem == 'envio' %}envio de {{ a.dt_criacao|date:"d/m/Y H:i" }}{% if a.enviado_por %} por {{ a.enviado_por.username }}{% endif %}{% else %}conferência entre tabelas{% endif %}</td>
+          <td><form method="post" action="{% url 'portal:aviso_visto' a.pk %}">{% csrf_token %}
+            <input type="hidden" name="volta" value="{{ request.get_full_path }}">
+            <button type="submit" class="btn btn-ghost btn-sm">Marcar como visto</button></form></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
 
 <div class="tab-bar tab-bar-simples">
   {% for a in abas %}

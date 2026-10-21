@@ -43,6 +43,7 @@ urlpatterns = [
 
     # Só para a equipe da CAMF (`is_staff`) — ver portal/preenchimento.py.
     path('preenchimento/', preenchimento.preenchimento_view, name='preenchimento'),
+    path('preenchimento-aviso/<int:pk>/visto/', preenchimento.aviso_visto_view, name='aviso_visto'),
     path('preenchimento/<str:sigla>/', preenchimento.preenchimento_view, name='preenchimento_ati'),
     path('preenchimento/<str:sigla>/<slug:tabela_slug>/', preenchimento.preenchimento_view,
          name='preenchimento_tabela'),

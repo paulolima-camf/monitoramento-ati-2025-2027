@@ -652,8 +652,20 @@ class registro_entrega_evidencia(models.Model):
     criterio_qualidade_meta = models.ForeignKey(criterio_qualidade_meta, models.PROTECT, blank=True, null=True, verbose_name='Critério de qualidade', db_comment='Só quando tipo=criterio: qual critério esta evidência atende.')
     arquivo = models.FileField(upload_to=registro_entrega_evidencia_path, validators=[validar_arquivo_evidencia], verbose_name='Arquivo')
     descricao = models.CharField(max_length=200, blank=True, null=True, verbose_name='Descrição')
+    nome_original = models.CharField(
+        max_length=255, blank=True, null=True, verbose_name='Nome original do arquivo',
+        db_comment='Nome com que a ATI enviou o arquivo (o disco guarda outro, com hash — ver '
+                   'registro_entrega_evidencia_path). Mostrado nas telas e usado no ZIP de backup. '
+                   'Vazio nas evidências enviadas antes de 21/10/2026.')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
+
+    @property
+    def nome_exibicao(self):
+        """O nome que a ATI deu ao arquivo; nas evidências antigas, o nome do disco."""
+        import os
+        return self.nome_original or os.path.basename(self.arquivo.name)
+
     def __str__(self):
         return f'{self.registro_entrega_id} - {self.get_tipo_display()}'
     class Meta:
@@ -803,3 +815,47 @@ class meta_nao_entregue_desconsiderada(models.Model):
         managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Meta não entregue desconsiderada', 'Monitoramento - Metas não entregues desconsideradas'
         unique_together = (('meta_padrao_monitoramento', 'regiao', 'periodo_avaliatorio'),)
         ordering = ['-dt_criacao']
+
+
+ORIGEM_AVISO_CHOICES = [
+    ('envio', 'No envio'),
+    ('conferencia', 'Conferência entre tabelas'),
+]
+
+
+class aviso_envio(models.Model):
+    """Aviso que deixamos passar no envio de dados de uma ATI — para o analista da CAMF ver na tela
+    "Preenchimento das ATIs" (pedido do Paulo, 21/10/2026; demandas.md, item J).
+
+    Duas origens:
+    - `envio`: registrado na hora em que o envio gravou com aviso (fora de época, data futura...) —
+      guarda quem enviou e quando;
+    - `conferencia`: recalculado sempre que a tela abre (`portal/avisos.py`), para o que depende de
+      somar tabelas (orçamento das atividades × rubrica, horas planejadas × carga). Pega o que já
+      estava no banco antes das regras e some sozinho quando a ATI corrige. `referencia` identifica
+      o grupo (plano/rubrica/mês, funcionário/mês) para não duplicar.
+
+    O analista marca como visto (`visto_por`/`dt_visto`) e o aviso sai da contagem — decisão do
+    Paulo. Tabela da CAMF: as ATIs não populam nem enxergam."""
+    id = models.AutoField(primary_key=True)
+    instituicao = models.ForeignKey(instituicao, models.PROTECT, verbose_name='ATI')
+    tabela = models.CharField(max_length=50, verbose_name='Tabela', db_comment='Slug de portal/tabelas.py (ex.: timesheet).')
+    origem = models.CharField(max_length=12, choices=ORIGEM_AVISO_CHOICES, verbose_name='Origem')
+    chave = models.CharField(max_length=60, verbose_name='Regra', db_comment='Chave da regra em portal/regras_tabelas.py.')
+    referencia = models.CharField(max_length=200, blank=True, null=True, verbose_name='Referência',
+                                  db_comment='Só na conferência: identifica o grupo, para recalcular sem duplicar.')
+    mensagem = models.TextField(verbose_name='Aviso')
+    linhas = models.CharField(max_length=500, blank=True, null=True, verbose_name='Linhas do envio')
+    enviado_por = models.ForeignKey(User, models.SET_NULL, blank=True, null=True, related_name='avisos_enviados',
+                                    verbose_name='Enviado por')
+    visto_por = models.ForeignKey(User, models.SET_NULL, blank=True, null=True, related_name='avisos_vistos',
+                                  verbose_name='Visto por')
+    dt_visto = models.DateTimeField(blank=True, null=True, verbose_name='Visto em')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.instituicao} - {self.tabela} - {self.chave}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Aviso de envio', 'Avisos de envio'
+        ordering = ['-dt_criacao']
+        indexes = [models.Index(fields=['instituicao', 'visto_por'])]

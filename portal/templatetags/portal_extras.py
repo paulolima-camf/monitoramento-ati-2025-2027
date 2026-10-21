@@ -115,3 +115,9 @@ def email_suporte():
     SEM request, e context processor só roda com request."""
     from django.conf import settings
     return settings.EMAIL_SUPORTE
+
+
+@register.filter
+def get_item(dicionario, chave):
+    """`{{ d|get_item:k }}` — o template do Django não indexa dicionário por variável."""
+    return dicionario.get(chave) if hasattr(dicionario, 'get') else None
