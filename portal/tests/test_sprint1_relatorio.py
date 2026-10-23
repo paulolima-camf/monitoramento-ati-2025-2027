@@ -16,7 +16,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from camf import monitoramento_regras as regras
-from camf.models import registro_entrega, registro_entrega_evidencia
+from camf.models import (registro_entrega, registro_entrega_atividade, registro_entrega_espaco,
+                         registro_entrega_evidencia, meta_prazo)
 
 from .test_relatorio import MonitoramentoBase
 
@@ -248,6 +249,231 @@ class PrazoSugerido(MonitoramentoBase):
         self.assertEqual(r.context['dados']['situacao_prazo'], 'dentro')
         self.assertFalse(r.context['prazo_sugerido'])
         self.assertEqual(self._tela(None).context['dados']['situacao_prazo'], '')
+
+
+class ExecucaoSugerida(MonitoramentoBase):
+    """Pedido do João, 22/10/2026: a Execução também abre sugerida (nunca travada), pelo MÊS de
+    vencimento da entrega × mês do relatório — não pelo dia de hoje, diferente do prazo acima."""
+
+    def test_regra(self):
+        self.assertEqual(regras.sugerir_situacao_execucao(date(2026, 9, 15), (2026, 9)), 'concluida')
+        self.assertEqual(regras.sugerir_situacao_execucao(date(2026, 10, 3), (2026, 9)), 'em_andamento')
+        self.assertIsNone(regras.sugerir_situacao_execucao(date(2026, 8, 20), (2026, 9)))
+        self.assertIsNone(regras.sugerir_situacao_execucao(None, (2026, 9)))
+
+    def _tela(self, periodo, dt_prevista, **extra):
+        reg = registro_entrega.objects.create(
+            id_externo=f'e{periodo}-{dt_prevista}', origem='NACAB-R3',
+            meta_padrao_monitoramento=self.meta_pad, regiao=self.r3,
+            periodo_avaliatorio=periodo, dt_prevista=dt_prevista, **extra)
+        return self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+
+    def test_tela_sugere_concluida_no_mes_de_vencimento(self):
+        r = self._tela('2026-09', date(2026, 9, 10))
+        self.assertEqual(r.context['dados']['situacao_execucao'], 'concluida')
+        self.assertTrue(r.context['exec_sugerido'])
+        self.assertTrue(r.context['vence_neste_mes'])
+
+    def test_tela_sugere_em_andamento_em_mes_futuro(self):
+        r = self._tela('2026-08', date(2026, 9, 10))
+        self.assertEqual(r.context['dados']['situacao_execucao'], 'em_andamento')
+        self.assertTrue(r.context['exec_sugerido'])
+        self.assertFalse(r.context['vence_neste_mes'])
+
+    def test_nao_sugere_mes_passado_nem_sem_data(self):
+        r = self._tela('2026-10', date(2026, 9, 10))
+        self.assertEqual(r.context['dados']['situacao_execucao'], '')
+        self.assertFalse(r.context['exec_sugerido'])
+        r2 = self._tela('2026-09', None)
+        self.assertEqual(r2.context['dados']['situacao_execucao'], '')
+        self.assertFalse(r2.context['exec_sugerido'])
+
+    def test_nao_sobrescreve_escolha_salva(self):
+        r = self._tela('2026-09', date(2026, 9, 10), situacao_execucao='em_andamento')
+        self.assertEqual(r.context['dados']['situacao_execucao'], 'em_andamento')
+        self.assertFalse(r.context['exec_sugerido'])
+        self.assertTrue(r.context['vence_neste_mes'])   # independe de ter sido sugerida ou não
+
+
+class PrazoAutomaticoPelaEntregaReal(MonitoramentoBase):
+    """Pedido do João, 22/10/2026: a "Situação em relação ao prazo" é recalculada no SERVIDOR (não
+    só no JS do formulário) a partir da data de entrega real, sempre que ela muda — fonte única de
+    verdade, pra não depender do JS ter rodado certo."""
+
+    def test_regra(self):
+        self.assertEqual(
+            regras.situacao_prazo_de_entrega(date(2026, 9, 15), date(2026, 9, 10)), 'atraso')
+        self.assertEqual(
+            regras.situacao_prazo_de_entrega(date(2026, 9, 5), date(2026, 9, 10)), 'dentro')
+        self.assertEqual(
+            regras.situacao_prazo_de_entrega(date(2026, 9, 10), date(2026, 9, 10)), 'dentro')
+        self.assertIsNone(regras.situacao_prazo_de_entrega(None, date(2026, 9, 10)))
+        self.assertIsNone(regras.situacao_prazo_de_entrega(date(2026, 9, 15), None))
+        # Aceita string ISO também (mesmo padrão defensivo de `nota_prazo`).
+        self.assertEqual(regras.situacao_prazo_de_entrega('2026-09-15', '2026-09-10'), 'atraso')
+
+    def _reg(self, **extra):
+        dados = dict(id_externo='pa1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+                     regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+                     dt_prevista=date(2026, 9, 10))
+        dados.update(extra)
+        return registro_entrega.objects.create(**dados)
+
+    def test_salvar_rascunho_sobrescreve_o_valor_submetido_errado(self):
+        """O POST manda 'dentro' (valor antigo/errado da tela), mas a entrega real já é tardia —
+        o servidor tem que prevalecer, não o que veio no formulário."""
+        reg = self._reg()
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        self.entrar(self.user_nacab).post(url, {
+            'situacao_execucao': 'concluida', 'situacao_prazo': 'dentro',
+            'dt_entrega': '2026-09-20', 'qtd_metas_aplicadas': '280',
+        })
+        reg.refresh_from_db()
+        self.assertEqual(reg.situacao_prazo, 'atraso')
+
+    def test_salvar_rascunho_dentro_do_prazo(self):
+        reg = self._reg()
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        self.entrar(self.user_nacab).post(url, {
+            'situacao_execucao': 'concluida', 'situacao_prazo': 'atraso',
+            'dt_entrega': '2026-09-05', 'qtd_metas_aplicadas': '280',
+        })
+        reg.refresh_from_db()
+        self.assertEqual(reg.situacao_prazo, 'dentro')
+
+    def test_sem_data_de_entrega_mantem_o_que_veio_do_form(self):
+        """Sem entrega real ainda, não há o que derivar — o valor escolhido na tela (ou a sugestão
+        por "hoje", US-4.4) continua valendo."""
+        reg = self._reg(situacao_execucao='em_andamento')
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        self.entrar(self.user_nacab).post(url, {
+            'situacao_execucao': 'em_andamento', 'situacao_prazo': 'dentro',
+        })
+        reg.refresh_from_db()
+        self.assertEqual(reg.situacao_prazo, 'dentro')
+
+    def test_criar_registro_novo_ja_aplica_a_regra(self):
+        """`relatorio_novo_view` passa pelo mesmo caminho (`_aplicar_campos` + a fonte única) — o
+        `dt_prevista` aqui vem do catálogo real (`meta_prazo`), igual no fluxo de produção."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista=date(2026, 9, 10))
+        url = reverse('portal:relatorio_novo')
+        self.entrar(self.user_nacab).post(url, {
+            'regiao': self.r3.id, 'meta_padrao_monitoramento': self.meta_pad.id,
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'concluida',
+            'situacao_prazo': 'dentro', 'dt_entrega': '2026-09-20',
+            'qtd_metas_aplicadas': '280',
+        })
+        reg = registro_entrega.objects.get(
+            meta_padrao_monitoramento=self.meta_pad, regiao=self.r3, periodo_avaliatorio='2026-09')
+        self.assertEqual(reg.situacao_prazo, 'atraso')
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_autosave_do_mini_formulario_tambem_aplica_a_regra(self):
+        """O "leva junto" da Seção 3 (anexar evidência) passa pelo mesmo caminho
+        (`_autosave_pendente`) — não só o "Salvar rascunho" principal."""
+        reg = self._reg()
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        self.entrar(self.user_nacab).post(url, {
+            'acao': 'evidencia', 'tipo': 'produto_principal',
+            'arquivo': SimpleUploadedFile('foto.png', b'x', 'image/png'),
+            'situacao_execucao': 'concluida', 'situacao_prazo': 'dentro',
+            'dt_entrega': '2026-09-20',
+        })
+        reg.refresh_from_db()
+        self.assertEqual(reg.situacao_prazo, 'atraso')
+
+
+class LimpezaAoVoltarParaBranco(MonitoramentoBase):
+    """Pedido do João, 22/10/2026, achado real: os blocos escondidos (só `display:none` via JS)
+    continuam sendo submetidos com o valor antigo — voltar Execução/Prazo pra "— escolha —" e
+    salvar não limpava nada, e reabrir a ficha mostrava tudo "de volta". Agora é tratado como
+    "apagar a ficha inteira": textos, entrega, quantidade, evidências e vínculos."""
+
+    def _reg(self, **extra):
+        dados = dict(id_externo='lb1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+                     regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='em_andamento',
+                     situacao_prazo='dentro', justificativa='j', metodologia='m', desafios='d',
+                     estrategias='e', proximos_passos='p', acomp_camf_descricao='a',
+                     necessita_acomp_camf=True)
+        dados.update(extra)
+        return registro_entrega.objects.create(**dados)
+
+    def test_voltar_pra_branco_apaga_os_textos(self):
+        reg = self._reg()
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        self.entrar(self.user_nacab).post(url, {'situacao_execucao': '', 'situacao_prazo': ''})
+        reg.refresh_from_db()
+        for campo in ('justificativa', 'metodologia', 'desafios', 'estrategias',
+                     'proximos_passos', 'acomp_camf_descricao'):
+            self.assertIsNone(getattr(reg, campo), campo)
+        self.assertIsNone(reg.situacao_prazo)
+        self.assertFalse(reg.necessita_acomp_camf)
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_voltar_pra_branco_apaga_entrega_evidencias_e_vinculos(self):
+        reg = self._reg(situacao_execucao='concluida', dt_prevista=date(2026, 9, 10),
+                        dt_entrega=date(2026, 9, 10), qtd_metas_aplicadas=Decimal('280'))
+        registro_entrega_evidencia.objects.create(
+            registro_entrega=reg, tipo='criterio', criterio_qualidade_meta=self.criterio,
+            arquivo='atis/monitoramento/lista.pdf')
+        registro_entrega_atividade.objects.create(
+            registro_entrega=reg, atividade=self.atv, principal=True)
+        registro_entrega_espaco.objects.create(registro_entrega=reg, espaco_participativo=self.esp)
+
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        self.entrar(self.user_nacab).post(url, {'situacao_execucao': '', 'situacao_prazo': ''})
+        reg.refresh_from_db()
+        self.assertIsNone(reg.dt_entrega)
+        self.assertIsNone(reg.qtd_metas_aplicadas)
+        self.assertEqual(registro_entrega_evidencia.objects.filter(registro_entrega=reg).count(), 0)
+        self.assertEqual(registro_entrega_atividade.objects.filter(registro_entrega=reg).count(), 0)
+        self.assertEqual(registro_entrega_espaco.objects.filter(registro_entrega=reg).count(), 0)
+
+    def test_nao_mexe_no_lado_da_camf(self):
+        """Status da revisão, comentário geral e envio são do workflow da CAMF, não "preenchimento
+        da ATI" — sobrevivem à ficha ser esvaziada."""
+        reg = self._reg(status='incompleto', comentario='ajuste isso')
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        self.entrar(self.user_nacab).post(url, {'situacao_execucao': '', 'situacao_prazo': ''})
+        reg.refresh_from_db()
+        self.assertEqual(reg.status, 'incompleto')
+        self.assertEqual(reg.comentario, 'ajuste isso')
+
+    def test_sem_nada_salvo_antes_nao_limpa_nada_nem_avisa(self):
+        """Uma ficha que JÁ estava em branco (nunca teve Execução escolhida) não passa pelo
+        caminho de limpeza — não há o que apagar."""
+        reg = self._reg(situacao_execucao=None, situacao_prazo=None, justificativa=None,
+                        metodologia=None, desafios=None, estrategias=None, proximos_passos=None,
+                        acomp_camf_descricao=None, necessita_acomp_camf=False)
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        r = self.entrar(self.user_nacab).post(url, {'situacao_execucao': '', 'situacao_prazo': ''},
+                                             follow=True)
+        self.assertNotContains(r, 'a ficha foi esvaziada')
+
+    def test_desfazer_concluida_nao_enviada_nao_gera_atrasada(self):
+        """O carry-over (Fase 4) é recalculado do zero a cada carregamento, sem nenhum flag
+        gravado à parte (`cat.prazos_vencidos` + `relatorio_lista_view`) — mesmo cenário de
+        `test_relatorio.CarryOverAtrasada`, só que a meta tinha sido resolvida e volta a ficar sem
+        resposta. Atualizado 23/10/2026 (Fase 8b, item C): como o registro nunca foi ENVIADO, o
+        painel não mostra "Atrasada" nem antes nem depois de esvaziar — o gatilho agora é o envio
+        com Execução não concluída, não qualquer `situacao_execucao` diferente de 'concluida'."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-20')
+        reg = registro_entrega.objects.create(
+            id_externo='co-desfaz', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            situacao_prazo='atraso', dt_prevista=date(2026, 9, 15), dt_entrega=date(2026, 9, 20))
+        cliente = self.entrar(self.user_nacab)
+        r = cliente.get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        self.assertNotContains(r, 'Atrasada desde Setembro')   # resolvida, ainda não desfeita
+
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        cliente.post(url, {'situacao_execucao': '', 'situacao_prazo': ''})
+        r = cliente.get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        self.assertNotContains(r, 'Atrasada desde Setembro')  # nunca foi enviada — sem gatilho
 
 
 class PreviaDePdf(MonitoramentoBase):
