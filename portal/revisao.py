@@ -117,11 +117,22 @@ def _espacos_do_mes(reg):
 ABAS_REVISAO = ('geral', 'pendentes', 'alertas')
 
 
-def _relatorios_mensais(ati_sel='', periodo_sel=''):
+def _filtrar_por_plano(qs, plano_sel):
+    """23/10/2026, achado do João comparando com o mockup "Monitoramento Metas": faltava o filtro
+    de Plano de Trabalho (Anexo I.1 × Participação Informada), previsto desde 17/10. Não é FK — a
+    classificação é pelo prefixo "PI" do código da meta (mesma convenção de `_eh_pi`)."""
+    if plano_sel == 'pi':
+        return qs.filter(meta_padrao_monitoramento__codigo__istartswith='PI')
+    if plano_sel == 'anexo_i1':
+        return qs.exclude(meta_padrao_monitoramento__codigo__istartswith='PI')
+    return qs
+
+
+def _relatorios_mensais(ati_sel='', periodo_sel='', plano_sel=''):
     """Fase 5, item F2 (16/10/2026) — aba "Relatório Mensal" (1ª aba): uma linha por ATI × mês,
     não por meta. Só relatórios com pelo menos uma meta já enviada aparecem (mesmo escopo de
     `enviado_em` do resto da Revisão)."""
-    qs = _registros_enviados()
+    qs = _filtrar_por_plano(_registros_enviados(), plano_sel)
     if periodo_sel:
         qs = qs.filter(periodo_avaliatorio=periodo_sel)
     grupos = {}
@@ -149,11 +160,15 @@ def revisao_lista_view(request):
 
     ati_sel = request.GET.get('ati', '')
     periodo_sel = request.GET.get('periodo', '')
+    plano_sel = request.GET.get('plano', '')
+    if plano_sel not in ('anexo_i1', 'pi'):
+        plano_sel = ''
 
-    qs_pendentes = _registros_enviados().filter(situacao_execucao='concluida')
-    qs_alertas = (_registros_enviados()
-                  .filter(necessita_acomp_camf=True)
-                  .exclude(situacao_execucao='concluida'))
+    qs_pendentes = _filtrar_por_plano(
+        _registros_enviados().filter(situacao_execucao='concluida'), plano_sel)
+    qs_alertas = _filtrar_por_plano(
+        _registros_enviados().filter(necessita_acomp_camf=True).exclude(situacao_execucao='concluida'),
+        plano_sel)
     if periodo_sel:
         qs_pendentes = qs_pendentes.filter(periodo_avaliatorio=periodo_sel)
         qs_alertas = qs_alertas.filter(periodo_avaliatorio=periodo_sel)
@@ -164,7 +179,7 @@ def revisao_lista_view(request):
 
     linhas_pendentes = _filtrar_por_ati(qs_pendentes, ati_sel)
     linhas_alertas = _filtrar_por_ati(qs_alertas, ati_sel)
-    relatorios_mensais = _relatorios_mensais(ati_sel, periodo_sel)
+    relatorios_mensais = _relatorios_mensais(ati_sel, periodo_sel, plano_sel)
 
     # Fase 5, "Atualização de implementação — 17/10/2026": a devolução pra ATI mora aqui agora
     # (não mais no Consolidado) — checkbox por linha, só nas que têm veredito Incompleto/Rejeitado
@@ -192,6 +207,7 @@ def revisao_lista_view(request):
         'atis': atis, 'periodos': periodos,
         'status_choices': registro_entrega._meta.get_field('status').choices,
         'status_sel': status_sel, 'ati_sel': ati_sel, 'periodo_sel': periodo_sel,
+        'plano_sel': plano_sel,
         'pks_aguardando_devolucao': pks_aguardando_devolucao,
         'total_aguardando_devolucao': len(pks_aguardando_devolucao),
         'prazo_min': PRAZO_COMPLEMENTACAO_MIN_DIAS, 'prazo_max': PRAZO_COMPLEMENTACAO_MAX_DIAS,
@@ -215,6 +231,7 @@ def revisao_devolver_view(request):
     ati_sel = request.POST.get('ati', '')
     periodo_sel = request.POST.get('periodo', '')
     status_sel = request.POST.get('status', '')
+    plano_sel = request.POST.get('plano', '')
     volta = f"{reverse('portal:revisao')}?aba=pendentes"
     if ati_sel:
         volta += f"&ati={ati_sel}"
@@ -222,10 +239,12 @@ def revisao_devolver_view(request):
         volta += f"&periodo={periodo_sel}"
     if status_sel:
         volta += f"&status={status_sel}"
+    if plano_sel:
+        volta += f"&plano={plano_sel}"
 
-    qs = (_registros_enviados()
-         .filter(situacao_execucao='concluida', status__in=['incompleto', 'rejeitado'],
-                 complementacao_prazo__isnull=True))
+    qs = _filtrar_por_plano(_registros_enviados(), plano_sel).filter(
+        situacao_execucao='concluida', status__in=['incompleto', 'rejeitado'],
+        complementacao_prazo__isnull=True)
     if periodo_sel:
         qs = qs.filter(periodo_avaliatorio=periodo_sel)
     candidatas = {l['reg'].pk: l['reg'] for l in _filtrar_por_ati(qs, ati_sel)}
@@ -717,26 +736,46 @@ def _periodos_do_label(label, grupo):
 
 
 def _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos):
-    """Fase 6, itens C/E (16-17/10/2026, refinado 19/10/2026): entregas DATADAS devidas em algum
-    mês deste período, sem registro Concluído pra aquele mês específico. Três estados, conforme
-    achado do João (19/10/2026 — ele notou que o quadro "Ver nota do trimestre" só mostrava algo
-    quando já existia um rascunho salvo, e queria ver TODAS as metas previstas, mesmo em branco):
+    """Fase 6, itens C/E (16-17/10/2026, refinado 19/10, 22/10 e 23/10/2026): entregas DATADAS
+    devidas em algum mês deste período, sem registro Concluído pra aquele mês específico. Dois
+    estados (reduzido de três em 23/10/2026 — ver nota abaixo):
 
-    - **'sem_registro'**: a entrega da meta já venceu (hoje > `meta_prazo.data_prevista`, prazo
-      ESPECÍFICO daquela entrega, não o do trimestre inteiro) e não existe NENHUM `registro_entrega`
-      — rótulo "Em branco/Sem Registro", nota 0 — mas ainda PROVISÓRIO (a ATI pode preencher e
-      enviar antes do prazo contratual do trimestre; a nota recalcula na próxima vez que a página
-      carregar).
-    - **'pendente'**: mesma régua de vencimento, mas já existe algum `registro_entrega` (rascunho,
-      Em andamento etc., só não Concluído ainda) — rótulo "Pendente", sem nota (não entra na
-      média enquanto não for decidido).
-    - **'nao_entregue'**: só depois que o prazo CONTRATUAL do trimestre inteiro
-      (`cat.prazo_limite_ati`) também já passou — aí vira oficial, PERMANENTE (trava a nota em 0
-      pra sempre neste trimestre, mesmo com entrega tardia depois — item E) e pode ser
-      desconsiderada pela CAMF (item F, só se aplica a este estado).
+    - **'sem_registro'**: o mês da entrega já chegou (`mes_disponivel`, abaixo) e não existe
+      NENHUM `registro_entrega` com `situacao_execucao` preenchida — rótulo "Em branco/Sem
+      Registro", nota 0, pílula cinza — provisório (a ATI pode preencher e enviar antes do prazo
+      contratual do trimestre; a nota recalcula na próxima vez que a página carregar).
+    - **'nao_entregue'**: existe rascunho (`situacao_execucao` preenchida) mas não Concluído, OU o
+      prazo contratual do trimestre inteiro já passou — sempre nota 0, rótulo "Não entregue". A
+      flag `definitivo` distingue os dois: `False` enquanto o trimestre ainda está aberto (pílula
+      CINZA — é provisório, vira nota real sozinho se a meta for concluída antes do prazo
+      contratual, sem tratamento especial, só sai desta lista); `True` só depois que o prazo
+      CONTRATUAL do trimestre inteiro (`cat.prazo_limite_ati`) também já passou — aí sim é
+      oficial, PERMANENTE (trava a nota em 0 pra sempre neste trimestre, mesmo com entrega tardia
+      depois — item E; pílula VERMELHA) e elegível pra "Desconsiderar" pela CAMF (item F — só
+      quando `definitivo=True`, nunca antes).
 
-    Desconsideradas (item F) só saem da lista quando já estão em 'nao_entregue' — não faz sentido
-    desconsiderar algo que ainda é só um aviso provisório."""
+    23/10/2026, achado do João: a situação **'pendente'** (rascunho existe, só não concluiu a
+    tempo) deixou de existir como rótulo próprio — ela representava a MESMA coisa que "Não
+    Entregue" pro efeito prático (nota 0), só não estava sendo tratada assim. A palavra "Pendente"
+    fica reservada exclusivamente pro status de REVISÃO da CAMF (`registro.status`, item G da Fase
+    8b) — um conceito totalmente diferente, que só existe pra meta já Concluída e enviada.
+
+    22/10/2026: 'nao_entregue'/'sem_registro' exigem um registro com `situacao_execucao` REALMENTE
+    preenchida (não só "existe uma linha") — uma ficha esvaziada (`_limpar_conteudo_preenchido`)
+    mantém a linha no banco só com os campos em branco, e isso não é "ainda em andamento", é "sem
+    registro de novo". O `registro` devolvido no dict prefere o de carry-over (resolução tardia,
+    Fase 4 redesenhada) sobre o rascunho nativo, via `_registro_carryover` — mesma função que
+    `relatorio.py` usa pro link "Registrar" do panorama, pra abrir sempre o lugar certo.
+
+    23/10/2026: passa a listar TODA entrega do período, do mês que já chegou ou não. "Disponível"
+    é por MÊS (`mes_disponivel`), igual `cat.meses_disponiveis` já usa pro seletor do panorama — o
+    mês libera inteiro assim que começa (ex. outubro já é preenchível desde 1/10, mesmo a entrega
+    vencendo só dia 31), não dia a dia. Uma entrega de um mês que ainda NEM COMEÇOU sempre entra
+    como 'sem_registro' e `disponivel=False` (quem chama trava o link/clique), A MENOS que a ATI já
+    tenha criado algum registro pra ela mesmo assim — nesse caso `disponivel=True`, porque já
+    existe o que reabrir. Cada item também devolve `data_prevista` (a data exata da entrega, não
+    só o mês) — usado pela coluna "Prazo" do quadro."""
+    from portal.relatorio import _registro_carryover
     fim_periodo = cat.intervalo_do_periodo(periodo_sel, grupo)[1]
     limite_trimestre = cat.prazo_limite_ati(fim_periodo, grupo)
     hoje = timezone.now().date()
@@ -747,26 +786,49 @@ def _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos):
     resultado = []
     for p_valor in periodos:
         ano, mes = cat.parse_mes(p_valor)
+        # 23/10/2026, correção do João: "disponível" é por MÊS (mesma régua de
+        # `cat.meses_disponiveis` — o mês libera inteiro assim que começa, não dia a dia), não pelo
+        # dia exato do prazo. Meta com vencimento 31/10 já é preenchível desde 1/10 — o panorama já
+        # deixa a ficha clicável o mês inteiro; o quadro não pode dizer o contrário.
+        mes_disponivel = (ano, mes) <= (hoje.year, hoje.month)
         entregas = (meta_prazo.objects
                    .filter(meta_padrao_monitoramento__grupo_plano_trabalho=grupo,
                            data_prevista__year=ano, data_prevista__month=mes)
                    .select_related('meta_padrao_monitoramento'))
         for mp in entregas:
-            if hoje < mp.data_prevista:
-                continue  # a entrega específica ainda nem venceu
             meta = mp.meta_padrao_monitoramento
             registros_do_periodo = list(registro_entrega.objects.filter(
                 meta_padrao_monitoramento=meta, regiao=regiao_obj, periodo_avaliatorio=p_valor))
             if any(r.situacao_execucao == 'concluida' for r in registros_do_periodo):
                 continue  # já tem registro Concluído — vira linha 'registro' normal, não aqui
-            if trimestre_fechado:
+            tem_rascunho_real = any(r.situacao_execucao for r in registros_do_periodo)
+            # 23/10/2026, achado do João: "Pendente" (rascunho existe, mas não concluiu a tempo)
+            # é a MESMA coisa que "Não Entregue" pro efeito prático (nota 0) — a palavra "Pendente"
+            # fica reservada só pro status de REVISÃO da CAMF (`registro.status`, item G), que é um
+            # conceito totalmente diferente (esse só existe pra meta já Concluída/enviada). Aqui
+            # 'pendente' deixa de existir como situação própria — vira 'nao_entregue', com
+            # `definitivo` distinguindo visual/ação: provisório (trimestre ainda aberto — pílula
+            # cinza, sem "Desconsiderar", pode virar nota real a qualquer momento se for concluída)
+            # vs definitivo (prazo contratual já vencido — pílula vermelha, trava pra sempre,
+            # elegível pra "Desconsiderar").
+            definitivo = False
+            if not mes_disponivel:
+                situacao = 'sem_registro'  # mês ainda nem começou — só prévia informativa
+            elif trimestre_fechado:
                 if (meta.id, p_valor) in desconsideradas:
                     continue
                 situacao = 'nao_entregue'
+                definitivo = True
+            elif tem_rascunho_real:
+                situacao = 'nao_entregue'
             else:
-                situacao = 'pendente' if registros_do_periodo else 'sem_registro'
+                situacao = 'sem_registro'
+            registro_exibido = (_registro_carryover(registros_do_periodo)
+                                or (registros_do_periodo[0] if registros_do_periodo else None))
             resultado.append({'meta': meta, 'periodo': p_valor, 'situacao': situacao,
-                              'registro': registros_do_periodo[0] if registros_do_periodo else None})
+                              'definitivo': definitivo, 'registro': registro_exibido,
+                              'disponivel': mes_disponivel or bool(registros_do_periodo),
+                              'data_prevista': mp.data_prevista})
     return resultado
 
 
@@ -775,12 +837,20 @@ def _notas_do_trimestre(regiao_obj, periodo_sel, grupo, periodos):
     linhas sintéticas "Metas Não Entregues" (nota 0, item C) e aplica a trava definitiva do item
     E — entrega registrada DEPOIS do prazo_limite_ati do período contribui 0 na soma, não o
     nota_item real, mesmo que tenha sido concluída e revisada (o registro em si não é alterado,
-    isso é só leitura/agregação)."""
+    isso é só leitura/agregação).
+
+    23/10/2026: as linhas 'registro' e 'nao_entregue' viram uma lista ÚNICA por bloco, ordenada
+    numericamente pelo código da meta (`_chave_codigo`, mesma função do panorama — "2" antes de
+    "11"), com a data prevista como critério de desempate — uma meta mensal (ex. a 4) aparece em
+    sequência cronológica, não espalhada em dois grupos separados (achado do João, 23/10/2026).
+    Entregas de mês que ainda nem começou (`disponivel=False`, vindas de `_metas_nao_entregues`)
+    entram na lista mas ficam fora da média (nota None) — só são preview informativo."""
+    from portal.relatorio import _chave_codigo
     fim_periodo = cat.intervalo_do_periodo(periodo_sel, grupo)[1]
     limite = cat.prazo_limite_ati(fim_periodo, grupo)
     registros = (registro_entrega.objects
                 .filter(regiao=regiao_obj, situacao_execucao='concluida', periodo_avaliatorio__in=periodos)
-                .select_related('meta_padrao_monitoramento').order_by('meta_padrao_monitoramento__codigo'))
+                .select_related('meta_padrao_monitoramento'))
     nao_entregues = _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos)
 
     blocos = {'anexo_i1': [], 'participacao_informada': []}
@@ -789,16 +859,26 @@ def _notas_do_trimestre(regiao_obj, periodo_sel, grupo, periodos):
         linha = {'tipo': 'registro', 'reg': reg, 'atrasada_demais': atrasada_demais,
                  'peso': reg.meta_padrao_monitoramento.peso,
                  'nota_contribuicao': Decimal('0') if atrasada_demais else reg.nota_item,
-                 'nota_contribuicao_sem_pesquisa': Decimal('0') if atrasada_demais else reg.nota_item_sem_pesquisa}
+                 'nota_contribuicao_sem_pesquisa': Decimal('0') if atrasada_demais else reg.nota_item_sem_pesquisa,
+                 '_ordem': (_chave_codigo(reg.meta_padrao_monitoramento.codigo), reg.dt_prevista or date.min)}
         blocos['participacao_informada' if _eh_pi(reg.meta_padrao_monitoramento) else 'anexo_i1'].append(linha)
     for ne in nao_entregues:
-        # 'pendente' não tem nota ainda (não entra na média); 'sem_registro'/'nao_entregue' contam 0.
-        nota = None if ne['situacao'] == 'pendente' else Decimal('0')
-        linha = {'tipo': 'nao_entregue', 'situacao': ne['situacao'], 'meta': ne['meta'],
-                 'periodo': ne['periodo'], 'regiao': regiao_obj, 'registro': ne['registro'],
-                 'peso': ne['meta'].peso,
-                 'nota_contribuicao': nota, 'nota_contribuicao_sem_pesquisa': nota}
+        # 23/10/2026, corrigido no mesmo dia: só 'nao_entregue' (rascunho existe mas não concluiu,
+        # ou prazo contratual já vencido) conta nota 0 — 'sem_registro' (mês já disponível mas
+        # NENHUM registro ainda, ou mês futuro) mostra "-" (None), igual sempre foi no painel
+        # principal. Nota 0 é reservada pro estado realmente "Não Entregue".
+        nota = Decimal('0') if ne['situacao'] == 'nao_entregue' else None
+        linha = {'tipo': 'nao_entregue', 'situacao': ne['situacao'], 'definitivo': ne['definitivo'],
+                 'meta': ne['meta'], 'periodo': ne['periodo'], 'regiao': regiao_obj, 'registro': ne['registro'],
+                 'peso': ne['meta'].peso, 'disponivel': ne['disponivel'], 'data_prevista': ne['data_prevista'],
+                 'nota_contribuicao': nota, 'nota_contribuicao_sem_pesquisa': nota,
+                 '_ordem': (_chave_codigo(ne['meta'].codigo), ne['data_prevista'] or date.min)}
         blocos['participacao_informada' if _eh_pi(ne['meta']) else 'anexo_i1'].append(linha)
+
+    for linhas in blocos.values():
+        linhas.sort(key=lambda l: l['_ordem'])
+        for l in linhas:
+            del l['_ordem']
 
     def _media_ponderada(linhas, campo):
         validas = [l for l in linhas if l[campo] is not None]

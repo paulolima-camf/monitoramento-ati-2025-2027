@@ -33,7 +33,7 @@
 <div class="prazo-trimestre">
   <div><span class="prazo-trimestre-campo">Trimestre revisado</span> fecha em {{ trimestre_fim|date:"d/m/Y" }}</div>
   <div><span class="prazo-trimestre-campo">Prazo contratual da ATI</span> <strong>{{ prazo_limite_ati|date:"d/m/Y" }}</strong></div>
-  <div class="field-hint" style="margin:0;">Mês vencido sem registro Concluído já aparece abaixo como "Em branco"/"Pendente" (provisório, nota 0 ou sem nota) — só vira "Não entregue" definitivo depois deste prazo.</div>
+  <div class="field-hint" style="margin:0;">Mês vencido sem registro Concluído já aparece abaixo como "Em branco/Sem Registro" ou "Não entregue" em cinza (provisório, nota 0) — só vira "Não entregue" em vermelho, definitivo, depois deste prazo.</div>
 </div>
 {% endif %}
 
@@ -42,35 +42,38 @@
   <div class="panel-head"><div><h3>Plano de Trabalho: {{ b.rotulo }}</h3></div></div>
   <div class="table-wrap">
     <table class="data">
-      <thead><tr><th>Meta</th><th>Mês</th><th>Execução/Status</th><th>Nota (contribuição)</th><th>Peso</th><th></th></tr></thead>
+      <thead><tr><th>ID Meta</th><th>Prazo</th><th>Execução/Status</th><th>Nota (contribuição)</th><th>Peso</th><th></th></tr></thead>
       <tbody>
         {% for l in b.linhas %}
-        <tr {% if l.tipo == 'nao_entregue' %}class="linha-alerta"{% endif %}>
+        <tr {% if l.definitivo %}class="linha-alerta"{% endif %}>
           {% if l.tipo == 'registro' %}
-          <td><a href="{% url 'portal:revisao_detalhe' l.reg.pk %}">{{ l.reg.meta_padrao_monitoramento.codigo }}</a> — {{ l.reg.meta_padrao_monitoramento.descricao|truncatechars:40 }}</td>
-          <td>{{ l.reg.periodo_avaliatorio }}</td>
+          <td><a href="{% url 'portal:revisao_detalhe' l.reg.pk %}" title="{{ l.reg.meta_padrao_monitoramento.descricao }}">{{ l.reg.meta_padrao_monitoramento.codigo }}</a></td>
+          <td>{{ l.reg.dt_prevista|date:"d/m/Y"|default:l.reg.periodo_avaliatorio }}</td>
           <td>
             {{ l.reg.get_situacao_execucao_display }} ·
             {% if l.reg.status == 'validado' %}<span class="pill pill-good">Validado</span>
             {% elif l.reg.status == 'incompleto' %}<span class="pill pill-warn">Incompleto{% if l.reg.complementacao_prazo is None %} (rascunho){% endif %}</span>
             {% elif l.reg.status == 'rejeitado' %}<span class="pill pill-bad">Rejeitado{% if l.reg.complementacao_prazo is None %} (rascunho){% endif %}</span>
-            {% else %}<span class="pill pill-muted">Pendente</span>{% endif %}
+            {% elif l.reg.enviado_em %}<span class="pill pill-accent" title="Enviado — aguardando revisão da CAMF.">Pendente</span>
+            {% else %}<span class="pill pill-muted" title="Ainda não enviado.">Pendente</span>{% endif %}
           </td>
-          <td>{% if l.atrasada_demais %}<span class="pill pill-bad" title="Entregue após o prazo contratual — contribuição travada em 0 pra este trimestre">0 — entregue após o prazo</span>{% else %}{{ l.reg.nota_item|default:"—" }}{% endif %}</td>
+          <td>{% if l.atrasada_demais %}<span class="pill pill-bad" title="Entregue após o prazo contratual — contribuição travada em 0 pra este trimestre">0 — entregue após o prazo</span>{% else %}{{ l.reg.nota_item|default_if_none:"—" }}{% endif %}</td>
           <td>{{ l.peso }}</td>
           <td></td>
           {% else %}
-          <td>{{ l.meta.codigo }} — {{ l.meta.descricao|truncatechars:40 }}</td>
-          <td>{{ l.periodo }}</td>
+          <td title="{{ l.meta.descricao }}">{{ l.meta.codigo }}</td>
+          <td>{{ l.data_prevista|date:"d/m/Y"|default:l.periodo }}</td>
           <td colspan="1">
-            {% if l.situacao == 'nao_entregue' %}<span class="pill pill-bad" title="Prazo contratual já vencido — trava a nota em 0 pra sempre neste trimestre.">Não entregue</span>
-            {% elif l.situacao == 'pendente' %}<a href="{% url 'portal:revisao_individual' l.registro.pk %}"><span class="pill pill-warn" title="Já existe rascunho da ATI, ainda não concluído.">Pendente</span></a>
+            {% if l.registro and l.registro.situacao_execucao %}{{ l.registro.get_situacao_execucao_display }}/{% endif %}
+            {% if not l.disponivel %}<span class="pill pill-muted" title="Prazo ainda não chegou — prévia informativa.">Disponível a partir de {{ l.data_prevista|date:"d/m/Y" }}</span>
+            {% elif l.situacao == 'nao_entregue' and l.definitivo %}<span class="pill pill-bad" title="Prazo contratual já vencido — trava a nota em 0 pra sempre neste trimestre.">Não entregue</span>
+            {% elif l.situacao == 'nao_entregue' %}<a href="{% url 'portal:revisao_individual' l.registro.pk %}"><span class="pill pill-muted" title="Rascunho da ATI existe, ainda não concluído — nota 0 por ora, mas vira nota real sozinha se for concluída antes do prazo contratual.">Não entregue</span></a>
             {% else %}<span class="pill pill-muted" title="Mês já vencido, nenhum registro da ATI ainda — provisório, dá tempo até o prazo contratual acima.">Em branco/Sem Registro</span>{% endif %}
           </td>
-          <td>0</td>
+          <td>{{ l.nota_contribuicao|default_if_none:"—" }}</td>
           <td>{{ l.peso }}</td>
           <td>
-            {% if l.situacao == 'nao_entregue' %}
+            {% if l.definitivo %}
             <details>
               <summary class="field-hint" style="cursor:pointer;">Desconsiderar</summary>
               <form method="post" action="{% url 'portal:revisao_desconsiderar' %}" class="inline-form" style="margin-top:6px;">
@@ -98,7 +101,7 @@
       <tbody>
         {% for l in b.atrasadas %}
         <tr>
-          <td><a href="{% url 'portal:revisao_detalhe' l.reg.pk %}">{{ l.reg.meta_padrao_monitoramento.codigo }}</a> — {{ l.reg.meta_padrao_monitoramento.descricao|truncatechars:40 }}</td>
+          <td><a href="{% url 'portal:revisao_detalhe' l.reg.pk %}" title="{{ l.reg.meta_padrao_monitoramento.descricao }}">{{ l.reg.meta_padrao_monitoramento.codigo }}</a></td>
           <td class="field-hint">
             {% if l.motivo == 'entregue_tarde' %}Prevista pra {{ l.reg.periodo_avaliatorio }}, entregue tardiamente em {{ l.mes_entrega_real }} — não conta pra nota deste trimestre.
             {% else %}Originalmente prevista pra {{ l.reg.periodo_avaliatorio }} (outro trimestre) — entregue aqui, mas não conta pra nota deste trimestre.{% endif %}

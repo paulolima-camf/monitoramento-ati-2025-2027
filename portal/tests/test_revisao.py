@@ -380,6 +380,38 @@ class EdicaoOtimistaRascunho(MonitoramentoBase):
         self.assertEqual(reg.status, 'validado')
 
 
+class FiltroPlanoDeTrabalhoRevisao(MonitoramentoBase):
+    """Achado do João, 23/10/2026, comparando com o mockup "Monitoramento Metas": faltava o
+    filtro de Plano de Trabalho (Anexo I.1 × Participação Informada), previsto desde 17/10."""
+
+    def _pendente_anexo_i1(self):
+        from django.utils import timezone
+        return registro_entrega.objects.create(
+            id_externo='pend1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', enviado_em=timezone.now(),
+            situacao_execucao='concluida', dt_entrega='2026-09-10')
+
+    def test_filtro_pi_esconde_pendente_de_anexo_i1(self):
+        self._pendente_anexo_i1()
+        c = self.entrar(self.user_camf)
+        r = c.get(reverse('portal:revisao'), {'aba': 'pendentes', 'plano': 'pi'})
+        self.assertEqual(r.context['total_pendentes'], 0)
+        self.assertEqual(r.context['plano_sel'], 'pi')
+
+    def test_filtro_anexo_i1_mostra_pendente(self):
+        self._pendente_anexo_i1()
+        c = self.entrar(self.user_camf)
+        r = c.get(reverse('portal:revisao'), {'aba': 'pendentes', 'plano': 'anexo_i1'})
+        self.assertEqual(r.context['total_pendentes'], 1)
+
+    def test_valor_invalido_de_plano_e_ignorado(self):
+        self._pendente_anexo_i1()
+        c = self.entrar(self.user_camf)
+        r = c.get(reverse('portal:revisao'), {'aba': 'pendentes', 'plano': 'lixo'})
+        self.assertEqual(r.context['total_pendentes'], 1)
+        self.assertEqual(r.context['plano_sel'], '')
+
+
 class FilaSeparadaPorSituacao(MonitoramentoBase):
     """Fase 5, item A (redesenho 15/10/2026): só meta Concluída entra como "Pendente de veredito"
     — "Em andamento"/"Não iniciada" cai na aba "Alertas de acompanhamento" (quando marcou o campo),
@@ -594,6 +626,34 @@ class ConsolidadoTrimestral(MonitoramentoBase):
         self.assertEqual(len(blocos['Anexo I.1']['linhas']), 1)
         self.assertEqual(blocos['Anexo I.1']['resultado'], 8)
 
+    def test_nao_entregue_provisorio_fica_cinza_sem_desconsiderar(self):
+        """Achado do João, 23/10/2026: "Não Entregue" provisório (trimestre ainda aberto) é
+        pílula CINZA, sem a ação "Desconsiderar" — essa fica exclusiva do estado definitivo.
+        Q4/2026 (out-dez) é o trimestre ainda em curso (hoje 23/10) — Q3 já fechou 22/10."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-10')
+        registro_entrega.objects.create(
+            id_externo='prov1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-10', situacao_execucao='em_andamento')
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao_consolidado'), {'regiao': self.r3.id, 'periodo': '4º Trimestre de 2026'})
+        self.assertContains(r, '<span class="pill pill-muted" title="Rascunho da ATI existe')
+        self.assertNotContains(r, 'Tirar do cálculo deste trimestre')
+
+    def test_pendente_colorido_so_apos_envio(self):
+        """Pedido do João, 22/10/2026 — mesma distinção do lado da ATI, espelhada aqui: "Pendente"
+        cinza antes de enviar, colorida depois (mesmo sem veredito ainda)."""
+        self._registro(enviado_em=None)
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao_consolidado'), {'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026'})
+        self.assertContains(r, '<span class="pill pill-muted" title="Ainda não enviado.">Pendente</span>')
+
+        self._registro(id_externo='cons2')  # enviado_em=timezone.now() (default do helper)
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao_consolidado'), {'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026'})
+        self.assertContains(
+            r, '<span class="pill pill-accent" title="Enviado — aguardando revisão da CAMF.">Pendente</span>')
+
 
 class MetasNaoEntreguesFase6(MonitoramentoBase):
     """Fase 6, itens C/E/F (16-17/10/2026) — linha sintética "Metas Não Entregues" (nota 0) na
@@ -604,6 +664,7 @@ class MetasNaoEntreguesFase6(MonitoramentoBase):
 
     PERIODOS_Q1 = ['2026-01', '2026-02', '2026-03']
     PERIODOS_Q3 = ['2026-07', '2026-08', '2026-09']
+    PERIODOS_Q4 = ['2026-10', '2026-11', '2026-12']
 
     def setUp(self):
         super().setUp()
@@ -639,6 +700,7 @@ class MetasNaoEntreguesFase6(MonitoramentoBase):
         blocos, resultados, _ = _notas_do_trimestre(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
         self.assertEqual(len(blocos['anexo_i1']), 1)
         self.assertEqual(blocos['anexo_i1'][0]['tipo'], 'nao_entregue')
+        self.assertTrue(blocos['anexo_i1'][0]['definitivo'])  # prazo contratual do Q1/2026 já passou
         self.assertEqual(resultados['anexo_i1'], 0)
 
     def test_entrega_depois_do_prazo_contribui_zero_mesmo_concluida(self):
@@ -670,32 +732,64 @@ class MetasNaoEntreguesFase6(MonitoramentoBase):
         self.assertEqual(resultados['anexo_i1'], Decimal('9.00'))
 
     def test_sem_registro_antes_do_prazo_fechar(self):
-        """Achado 19/10/2026: dentro do trimestre AINDA EM CURSO (Q3/2026, fecha 22/10), um mês já
-        vencido (julho) sem NENHUM registro já aparece como aviso provisório "sem_registro" (nota
-        0) — não espera o trimestre inteiro fechar pra aparecer."""
+        """Achado 19/10/2026, datas atualizadas 23/10/2026 (Q3/2026 fechou 22/10 — Q4/2026 é o
+        trimestre em curso agora): dentro de um trimestre AINDA EM CURSO, um mês já vencido sem
+        NENHUM registro já aparece como aviso provisório "sem_registro" — não espera o trimestre
+        inteiro fechar pra aparecer."""
         meta_prazo.objects.create(
-            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-07-15')
-        nao_entregues = _metas_nao_entregues(self.r3, '3º Trimestre de 2026', 'padrao', self.PERIODOS_Q3)
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-15')
+        nao_entregues = _metas_nao_entregues(self.r3, '4º Trimestre de 2026', 'padrao', self.PERIODOS_Q4)
         self.assertEqual(len(nao_entregues), 1)
         self.assertEqual(nao_entregues[0]['situacao'], 'sem_registro')
-        self.assertEqual(nao_entregues[0]['periodo'], '2026-07')
+        self.assertEqual(nao_entregues[0]['periodo'], '2026-10')
         self.assertIsNone(nao_entregues[0]['registro'])
 
-    def test_pendente_quando_existe_rascunho_nao_concluido(self):
-        """Caso a ATI abra a ficha e salve algo (mesmo sem concluir), sai de "sem_registro" e vira
-        "pendente" — sem nota ainda (não entra na média enquanto não for decidido)."""
+    def test_sem_registro_mostra_traco_nao_nota_zero(self):
+        """Achado do João, 23/10/2026: 'sem_registro' (mês já disponível, nenhum registro ainda)
+        precisa mostrar "-" (nota_contribuicao None) no quadro — nota 0 é reservada só pra
+        'nao_entregue'. Corrigido depois de um bug onde as duas situações contavam 0 igual."""
         meta_prazo.objects.create(
-            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-07-15')
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-15')
+        blocos, resultados, resultados_sem = _notas_do_trimestre(
+            self.r3, '4º Trimestre de 2026', 'padrao', self.PERIODOS_Q4)
+        linha = blocos['anexo_i1'][0]
+        self.assertEqual(linha['situacao'], 'sem_registro')
+        self.assertIsNone(linha['nota_contribuicao'])
+        self.assertIsNone(linha['nota_contribuicao_sem_pesquisa'])
+        # sem nenhuma outra meta concluída no período, a média fica None (nada válido pra somar)
+        self.assertIsNone(resultados['anexo_i1'])
+        self.assertIsNone(resultados_sem['anexo_i1'])
+
+    def test_nao_entregue_provisorio_quando_existe_rascunho_nao_concluido(self):
+        """Achado do João, 23/10/2026: "Pendente" deixou de existir como situação de entrega — um
+        rascunho existente mas não concluído vira "Não Entregue" PROVISÓRIO (não `definitivo`),
+        já com nota 0 (a palavra "Pendente" ficou reservada só pro status de revisão da CAMF)."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-15')
         reg = registro_entrega.objects.create(
             id_externo='ne4', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
-            regiao=self.r3, periodo_avaliatorio='2026-07', situacao_execucao='em_andamento')
-        nao_entregues = _metas_nao_entregues(self.r3, '3º Trimestre de 2026', 'padrao', self.PERIODOS_Q3)
-        self.assertEqual(nao_entregues[0]['situacao'], 'pendente')
+            regiao=self.r3, periodo_avaliatorio='2026-10', situacao_execucao='em_andamento')
+        nao_entregues = _metas_nao_entregues(self.r3, '4º Trimestre de 2026', 'padrao', self.PERIODOS_Q4)
+        self.assertEqual(nao_entregues[0]['situacao'], 'nao_entregue')
+        self.assertFalse(nao_entregues[0]['definitivo'])
         self.assertEqual(nao_entregues[0]['registro'], reg)
 
-        blocos, resultados, _ = _notas_do_trimestre(self.r3, '3º Trimestre de 2026', 'padrao', self.PERIODOS_Q3)
-        self.assertIsNone(blocos['anexo_i1'][0]['nota_contribuicao'])
-        self.assertIsNone(resultados['anexo_i1'])
+        blocos, resultados, _ = _notas_do_trimestre(self.r3, '4º Trimestre de 2026', 'padrao', self.PERIODOS_Q4)
+        self.assertEqual(blocos['anexo_i1'][0]['nota_contribuicao'], Decimal('0'))
+        self.assertEqual(resultados['anexo_i1'], 0)
+
+    def test_ficha_esvaziada_volta_a_sem_registro_nao_fica_pendente(self):
+        """Achado do João, 22/10/2026: esvaziar a ficha (`_limpar_conteudo_preenchido`) mantém a
+        linha no banco, só com os campos em branco — isso não é "ainda em andamento", é "sem
+        registro de novo". Antes do ajuste, caía em 'pendente' só por existir a linha."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-15')
+        registro_entrega.objects.create(
+            id_externo='ne5', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-10', situacao_execucao=None,
+            situacao_prazo=None)
+        nao_entregues = _metas_nao_entregues(self.r3, '4º Trimestre de 2026', 'padrao', self.PERIODOS_Q4)
+        self.assertEqual(nao_entregues[0]['situacao'], 'sem_registro')
 
     def test_entregas_atrasadas_aparecem_nos_dois_trimestres(self):
         """Precisão 17/10/2026: a mesma entrega tardia aparece na lista destacada dos DOIS

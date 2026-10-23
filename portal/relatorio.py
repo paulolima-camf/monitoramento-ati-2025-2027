@@ -115,6 +115,39 @@ def _registros_da_conta(insts):
             .select_related('meta_padrao_monitoramento', 'regiao'))
 
 
+def _registro_carryover(registros, periodo=None):
+    """Fase 4, redesenhado 22/10/2026 e CORRIGIDO 23/10/2026 (achado real do João testando o
+    IBGP: enviou a ficha de agosto como "Em Andamento" e, em setembro, o painel mostrou a MESMA
+    ficha como "atrasada" em vez de abrir uma Ficha B separada). Causa: a 1ª versão distinguia
+    "nativo" de "resolução tardia" comparando o mês de `dt_criacao` contra o mês do próprio
+    `periodo_avaliatorio` — mas o fluxo normal é justamente preencher no mês SEGUINTE (agosto é
+    preenchido em setembro, ou mais tarde ainda), então o único registro existente (o nativo de
+    verdade) sempre tinha `dt_criacao` num mês posterior ao do período, e a função o confundia com
+    "resolução tardia" mesmo sem existir nenhuma segunda ficha.
+
+    Critério novo, sem depender de calendário: nativo é simplesmente o PRIMEIRO registro criado
+    pra aquele (meta, região, período) — qualquer outro só existe por causa do fluxo explícito de
+    carry-over (link "Atrasada desde" → "Registrar", `atrasada=1`), nunca por acidente, então
+    ordenar por `dt_criacao` continua seguro. Devolve o mais recente dos registros POSTERIORES ao
+    primeiro, ou `None` quando só existe (no máximo) o nativo. `periodo` não é mais usado — mantido
+    como parâmetro só pra não quebrar quem ainda passa (nenhum cálculo depende dele)."""
+    ordenados = sorted(registros, key=lambda r: r.dt_criacao)
+    return ordenados[-1] if len(ordenados) > 1 else None
+
+
+def _eh_registro_nativo(registro):
+    """23/10/2026 — mesmo critério de `_registro_carryover` (ver lá o porquê da correção):
+    `registro` é o nativo quando é o PRIMEIRO (mais antigo `dt_criacao`) entre todos os registros
+    do mesmo (meta, região, período avaliatório) — nunca pela comparação de mês calendário, que
+    confundia o preenchimento normal (sempre no mês seguinte ao período) com uma resolução
+    tardia."""
+    irmaos = registro_entrega.objects.filter(
+        meta_padrao_monitoramento=registro.meta_padrao_monitoramento, regiao=registro.regiao,
+        periodo_avaliatorio=registro.periodo_avaliatorio)
+    mais_antigo = min(irmaos, key=lambda r: r.dt_criacao, default=None)
+    return mais_antigo is not None and mais_antigo.pk == registro.pk
+
+
 def _nota_trimestre_ati(regioes_mostrar, trimestre_label, grupo, meses_trimestre):
     """Fase 6, item H (19/10/2026) — "Ver nota do trimestre" do lado da própria ATI: reaproveita o
     MESMO motor que o Consolidado da CAMF usa (`portal.revisao._notas_do_trimestre`, inclui a
@@ -165,18 +198,24 @@ def _nota_trimestre_ati(regioes_mostrar, trimestre_label, grupo, meses_trimestre
         soma_ponderada = sum(l['peso'] * l[campo] for l in validas)
         return soma_ponderada / soma_peso if soma_peso else None
 
+    from datetime import date as _date
+
+    def _ordem(l):
+        if l['tipo'] == 'registro':
+            return (_chave_codigo(l['reg'].meta_padrao_monitoramento.codigo), l['reg'].dt_prevista or _date.min)
+        return (_chave_codigo(l['meta'].codigo), l['data_prevista'] or _date.min)
+
     resultados, resultados_sem = {}, {}
-    # Carry-over/"Não Entregue" numa lista PRÓPRIA, destacada à parte — nunca na tabela principal
-    # (refinamento por comentário no mockup, 17/10/2026: "isso já estava decidido no plano... mas
-    # eu tinha esquecido de aplicar nesse mockup"). O resultado/média continua somando as duas
-    # (o 0 do "Não Entregue" já pesa na conta), só a EXIBIÇÃO que separa.
-    nao_entregues = {}
+    # 23/10/2026 (Fase 8b, item E): volta a ser UMA lista só por bloco — "registro" e
+    # "nao_entregue" juntos, ordenados numericamente pelo código da meta (não mais separados em
+    # duas tabelas, Fase 8 item B já tinha unificado a renderização; isso fecha a ordenação na
+    # origem). Cada região já vem ordenada de `_notas_do_trimestre`; reordena de novo aqui só
+    # porque mais de uma região pode ter sido combinada (ex. Guaicuy R4+R5).
     for chave, linhas in combinados.items():
         resultados[chave] = _media_ponderada(linhas, 'nota_contribuicao')
         resultados_sem[chave] = _media_ponderada(linhas, 'nota_contribuicao_sem_pesquisa')
-        nao_entregues[chave] = [l for l in linhas if l['tipo'] == 'nao_entregue']
-        combinados[chave] = [l for l in linhas if l['tipo'] == 'registro']
-    return combinados, resultados, resultados_sem, nao_entregues, atrasadas_combinadas
+        linhas.sort(key=_ordem)
+    return combinados, resultados, resultados_sem, atrasadas_combinadas
 
 
 @login_required(login_url='portal:login')
@@ -206,9 +245,28 @@ def relatorio_lista_view(request):
     if regiao_sel.isdigit():
         regioes_mostrar = [r for r in regioes if r.id == int(regiao_sel)]
 
-    # registro existente por (regiao_id, meta_id) neste mês
-    feitos = {(r.regiao_id, r.meta_padrao_monitoramento_id): r
-              for r in _registros_da_conta(insts).filter(periodo_avaliatorio=mes_sel)}
+    # Filtro de Plano de Trabalho (23/10/2026, pedido do João — já previsto no mockup "Panorama
+    # (ATI)" desde 17/10, nunca implementado: antes o panorama sempre mostrava as duas tabelas
+    # juntas, sem opção de olhar só uma). Vazio = ambos (comportamento de hoje, preservado).
+    PLANO_MAP = {'anexo_i1': 'Anexo I.1', 'pi': 'Participação Informada'}
+    plano_sel = request.GET.get('plano') or ''
+    if plano_sel not in PLANO_MAP:
+        plano_sel = ''
+
+    # registro existente por (regiao_id, meta_id) neste mês — 24/10/2026, achado do João: quando
+    # existe mais de um registro pro mesmo (região, meta, mês) — a ficha NATIVA (enviada no mês
+    # certo) e uma Ficha B de resolução tardia (carry-over, Fase 4/8) ainda não concluída — a
+    # tabela principal do mês deve sempre mostrar a NATIVA (a enviada na época, travada pra
+    # edição), nunca a de resolução tardia. Essa só aparece no quadro "Ver nota do trimestre" e,
+    # enquanto não enviada, como a ficha editável atrás da linha "Atrasada desde <mês>". Sem isso,
+    # a ordem de iteração do banco decidia por acaso qual das duas "ganhava" a célula da tabela —
+    # mascarando o atraso quando a Ficha B (criada depois) vencia.
+    feitos = {}
+    for r in sorted(_registros_da_conta(insts).filter(periodo_avaliatorio=mes_sel),
+                    key=lambda r: r.dt_criacao):
+        chave = (r.regiao_id, r.meta_padrao_monitoramento_id)
+        if chave not in feitos:   # a primeira (mais antiga) é a nativa — nunca sobrescrita depois
+            feitos[chave] = r
 
     def eh_pi(meta):
         return meta.codigo.upper().startswith('PI')
@@ -272,10 +330,17 @@ def relatorio_lista_view(request):
                             'vence_neste_mes': bool(p.data_prevista)
                                                and (p.data_prevista.year, p.data_prevista.month) == (ano, mes)}
                            for p in info['prazos']]
+                # Fase 8b, item D (23/10/2026): avisa no botão "Enviar" quando esta meta vence
+                # neste mês e a Execução não está Concluída — é o envio (não o salvar rascunho)
+                # que efetivamente gera a pendência "Atrasada" nos meses seguintes (item C).
+                gera_atraso = bool(registro and registro.situacao_execucao
+                                   and registro.situacao_execucao != 'concluida'
+                                   and any(e['vence_neste_mes'] for e in entregas))
                 linha = {'meta': meta, 'regiao': reg, 'entregas': entregas,
                          'registro': registro, 'preenchida': registro is not None,
                          'estado': estado, 'pode_enviar': estado in RASCUNHO_ENVIAVEL,
-                         'faltando': faltando_rotulos(registro), 'disponivel': True}
+                         'faltando': faltando_rotulos(registro), 'disponivel': True,
+                         'gera_atraso': gera_atraso}
                 total += 1
                 feitas += 1 if registro else 0
             else:
@@ -343,26 +408,41 @@ def relatorio_lista_view(request):
                  'pode_enviar': estado in RASCUNHO_ENVIAVEL,
                  'faltando': faltando_rotulos(registro)})
 
-        # Carry-over (Fase 4, redesenhado 14/10/2026, caso real ADAI): entrega datada cujo mês já
-        # passou e que ainda não tem registro CONCLUÍDO pra aquele período específico reaparece
-        # como "Atrasada desde <mês>" em todo mês seguinte — "o sumiço é o bug", não trava o envio
-        # das outras metas. Ao resolver (concluída), o registro grava no período ORIGINAL (não no
-        # mês em que foi de fato preenchida), e a linha para de aparecer aqui.
+        # Carry-over (Fase 4, redesenhado 14/10/2026, caso real ADAI; 22/10/2026: resolução tardia
+        # vira registro PRÓPRIO — ver `_registro_carryover`; 23/10/2026, Fase 8b item C, exemplo da
+        # meta 15/ADAI: só conta como "atrasada" quando a ATI já reconheceu isso de propósito — uma
+        # ficha ENVIADA com Execução "Em Andamento"/"Não Iniciada". Rascunho não enviado, ou nunca
+        # tocado, não gera o aviso aqui — continua visível só no quadro "Ver nota do trimestre"
+        # (item A/F da Fase 8b, que agora mostra toda entrega vigente, vencida ou não), não é
+        # "sumiço"). O rascunho NATIVO (criado dentro do próprio mês do período) nunca é
+        # reaberto/sobrescrito por este fluxo — a linha aponta sempre pro registro de carry-over
+        # (se já existir uma tentativa) ou, se não existir nenhum ainda, pro "novo" (que cria o
+        # primeiro, sem tocar no nativo).
         for p in cat.prazos_vencidos(ano, mes, reg.grupo_plano_trabalho):
             meta = p.meta_padrao_monitoramento
             periodo_original = cat.mes_valor(p.data_prevista.year, p.data_prevista.month)
-            registro_original = _registros_da_conta(insts).filter(
-                meta_padrao_monitoramento=meta, regiao=reg, periodo_avaliatorio=periodo_original).first()
-            if registro_original is not None and registro_original.situacao_execucao == 'concluida':
-                continue  # resolvida — some da lista de atrasadas
-            estado = estado_de(registro_original)
+            registros_periodo = list(_registros_da_conta(insts).filter(
+                meta_padrao_monitoramento=meta, regiao=reg, periodo_avaliatorio=periodo_original))
+            if not any(r.enviado_em and r.situacao_execucao for r in registros_periodo):
+                continue  # nada enviado reconhecendo a pendência ainda — não é "atrasada" no painel
+            # 24/10/2026, correção do João: resolver (Execução=Concluída) NÃO tira a linha do
+            # painel — "o sumiço é o bug" vale aqui também, não só no quadro "Ver nota do
+            # trimestre". A nota/situação já são atualizadas lá (confirmado funcionando); aqui só
+            # muda o rótulo/cor da linha, de "atrasada" (vermelho) pra "resolvida" (verde) — ela
+            # continua visível e clicável, nunca mais volta a ser "—"/desaparece.
+            resolvida = any(r.situacao_execucao == 'concluida' for r in registros_periodo)
+            registro_carryover = _registro_carryover(registros_periodo)
+            estado = estado_de(registro_carryover)
+            mes_original_display = cat.mes_display(p.data_prevista.year, p.data_prevista.month)
+            observacao = (f'Concluída (atrasada desde {mes_original_display})' if resolvida
+                         else f'Atrasada desde {mes_original_display}')
             planos['Participação Informada' if eh_pi(meta) else 'Anexo I.1'].append(
                 {'meta': meta, 'regiao': reg, 'entregas': [],
-                 'observacao': f'Atrasada desde {cat.mes_display(p.data_prevista.year, p.data_prevista.month)}',
-                 'atrasada': True, 'periodo_original': periodo_original,
-                 'registro': registro_original, 'preenchida': registro_original is not None,
+                 'observacao': observacao, 'atrasada': not resolvida, 'resolvida': resolvida,
+                 'periodo_original': periodo_original,
+                 'registro': registro_carryover, 'preenchida': registro_carryover is not None,
                  'estado': estado, 'pode_enviar': estado in RASCUNHO_ENVIAVEL,
-                 'faltando': faltando_rotulos(registro_original), 'disponivel': True})
+                 'faltando': faltando_rotulos(registro_carryover), 'disponivel': True})
             # Não soma em total/feitas — é de outro período, fora do "X de Y preenchidas" deste mês.
 
     # As metas especiais sem data e as espelho (acima) entram na tabela DEPOIS do loop principal,
@@ -373,9 +453,11 @@ def relatorio_lista_view(request):
     for nome in ORDEM:
         planos[nome].sort(key=lambda l: (_chave_codigo(l['meta'].codigo), l['regiao'].codigo))
 
-    # Um bloco por plano, cada um com sua tabela do mês E o dropdown "sem data" logo abaixo.
+    # Um bloco por plano, cada um com sua tabela do mês E o dropdown "sem data" logo abaixo —
+    # filtrado pelo Plano de Trabalho escolhido, se houver (ver PLANO_MAP acima).
+    ordem_filtrada = [PLANO_MAP[plano_sel]] if plano_sel else ORDEM
     blocos = [{'nome': nome, 'linhas': planos[nome], 'sem_data': sem_planos[nome]}
-              for nome in ORDEM if planos[nome] or sem_planos[nome]]
+              for nome in ordem_filtrada if planos[nome] or sem_planos[nome]]
 
     # KPIs provisórios (Fase 2, 08/10) — nota média do mês e do trimestre correspondente. Descartado
     # por ora: indicador de prazo (decisão do João).
@@ -404,23 +486,26 @@ def relatorio_lista_view(request):
     # Fase 6, item H (19/10/2026): "Ver nota do trimestre" — síntese autodeclarada do trimestre
     # corrente, mesma lógica que a CAMF vê no Consolidado (inclui "Não Entregue" quando o prazo
     # contratual já passou sem conclusão).
-    blocos_tri, resultados_tri, resultados_tri_sem, nao_entregues_tri, atrasadas_tri = _nota_trimestre_ati(
+    blocos_tri, resultados_tri, resultados_tri_sem, atrasadas_tri = _nota_trimestre_ati(
         regioes_mostrar, trimestre_label, grupo, meses_trimestre)
     blocos_trimestre_view = [
-        {'rotulo': 'Anexo I.1', 'linhas': blocos_tri.get('anexo_i1', []),
-         'linhas_nao_entregues': nao_entregues_tri.get('anexo_i1', []),
+        {'rotulo': 'Anexo I.1', 'chave': 'anexo_i1', 'linhas': blocos_tri.get('anexo_i1', []),
          'resultado': resultados_tri.get('anexo_i1'), 'resultado_sem_pesquisa': resultados_tri_sem.get('anexo_i1'),
          'atrasadas': atrasadas_tri.get('anexo_i1', [])},
-        {'rotulo': 'Participação Informada', 'linhas': blocos_tri.get('participacao_informada', []),
-         'linhas_nao_entregues': nao_entregues_tri.get('participacao_informada', []),
+        {'rotulo': 'Participação Informada', 'chave': 'participacao_informada',
+         'linhas': blocos_tri.get('participacao_informada', []),
          'resultado': resultados_tri.get('participacao_informada'),
          'resultado_sem_pesquisa': resultados_tri_sem.get('participacao_informada'),
          'atrasadas': atrasadas_tri.get('participacao_informada', [])},
     ]
+    # Mesmo filtro de Plano de Trabalho também restringe o quadro "Ver nota do trimestre".
+    if plano_sel:
+        chave_filtro = 'anexo_i1' if plano_sel == 'anexo_i1' else 'participacao_informada'
+        blocos_trimestre_view = [b for b in blocos_trimestre_view if b['chave'] == chave_filtro]
 
     return render(request, 'portal/relatorio_lista.html', _contexto(request, insts, {
         'meses': meses, 'mes_valor': mes_sel, 'mes_display': cat.mes_display(ano, mes),
-        'regioes': regioes, 'regiao_sel': regiao_sel,
+        'regioes': regioes, 'regiao_sel': regiao_sel, 'plano_sel': plano_sel,
         'blocos': blocos,
         'total': total, 'feitas': feitas,
         'trimestre_label': trimestre_label, 'trimestre_fim': tri_fim,
@@ -554,8 +639,18 @@ def relatorio_novo_view(request):
             # Alerta de duplicidade → registro já enviado: se já existe um registro desta conta
             # para esta meta×região×mês (o jeito "Novo relatório" solto não passa pelo link direto
             # do panorama, que já evita isso), abre o existente em vez de criar um segundo.
-            existente = _registros_da_conta(insts).filter(
-                meta_padrao_monitoramento=meta, regiao=reg, periodo_avaliatorio=periodo).first()
+            #
+            # Carry-over (22/10/2026): vindo do link "Registrar" de uma meta atrasada
+            # (`atrasada=1`), o rascunho NATIVO do período original não conta como "já existe" —
+            # só um registro de carry-over (resolução tardia) já criado numa tentativa anterior.
+            # Sem isso, a checagem normal reabriria/sobrescreveria o rascunho nativo.
+            if dados.get('atrasada') == '1':
+                existente = _registro_carryover(
+                    _registros_da_conta(insts).filter(
+                        meta_padrao_monitoramento=meta, regiao=reg, periodo_avaliatorio=periodo))
+            else:
+                existente = _registros_da_conta(insts).filter(
+                    meta_padrao_monitoramento=meta, regiao=reg, periodo_avaliatorio=periodo).first()
             if existente is not None:
                 messages.info(request, 'Já existe um registro para esta meta neste mês e região — '
                                        'abrindo o existente.')
@@ -578,6 +673,7 @@ def relatorio_novo_view(request):
                     # intercambiáveis): a ATI escolhe qual processo está relatando (Fase 1b).
                     r.n_entrega = int(dados['entrega_rotulo'])
                 _aplicar_campos(r, dados)
+                _aplicar_situacao_prazo_automatica(r)
                 r.save()
                 # Nota só faz sentido quando a meta está Concluída (item H, Fase 1c) e sem "sem
                 # demanda" marcada (`_vale_nota`) — mesma régua do editar_view, pro caso raro de
@@ -803,6 +899,8 @@ def relatorio_editar_view(request, pk):
         else:
             situacao_antiga = registro.situacao_execucao
             limpou = False
+            ficou_em_branco = False
+            apagou_resolucao_tardia = False
             with transaction.atomic():
                 _aplicar_campos(registro, request.POST)
                 registro.periodo_avaliatorio = (request.POST.get('periodo_avaliatorio')
@@ -817,25 +915,73 @@ def relatorio_editar_view(request, pk):
                     n_escolhido = request.POST.get('entrega_rotulo')
                     if n_escolhido and any(str(p.n_entrega) == n_escolhido for p in rotulos_meta):
                         registro.n_entrega = int(n_escolhido)
+                # Voltar Execução pra "— escolha —" (pedido do João, 22/10/2026, achado real: os
+                # blocos ficam só escondidos via CSS — `display:none` — então os campos continuam
+                # sendo submetidos com o valor antigo, e reabrir a ficha mostrava tudo "de volta").
+                # Tratado como "apagar a ficha inteira": mais amplo que o caso abaixo (só sair de
+                # Concluída), cobre também os textos da Seção 2 e os vínculos de
+                # atividade/espaço — o que fica é só o registro em si (pk, histórico), em branco.
+                # O carry-over (Fase 4) não precisa de tratamento à parte pra "desfazer": é
+                # recalculado do zero a cada carregamento do panorama a partir do
+                # `situacao_execucao` ATUAL do registro (`cat.prazos_vencidos` +
+                # `relatorio_lista_view`) — ficando em branco, a meta volta a aparecer como
+                # "Atrasada desde <mês>" sozinha, sem precisar de código novo pra isso.
+                # `situacao_antiga` (não só o valor novo) evita disparar isso — e a mensagem de
+                # "ficha esvaziada" — numa ficha que já nasceu em branco e nunca teve nada a perder.
+                if situacao_antiga and not registro.situacao_execucao:
+                    _limpar_conteudo_preenchido(registro)
+                    limpou = True
+                    ficou_em_branco = True
+                    # Pedido do João, 22/10/2026: se ESTE registro for o rascunho NATIVO do mês
+                    # original (não uma resolução tardia já criada por carry-over), esvaziá-lo
+                    # apaga de verdade qualquer resolução tardia associada — desde que ela ainda
+                    # não tenha sido enviada (o botão "Enviar" já existente serve de gatilho de
+                    # "confirmado", até o envio em lote do coordenador existir de fato — Fase 7).
+                    if _eh_registro_nativo(registro):
+                        apagou_resolucao_tardia = _apagar_resolucao_tardia_nao_enviada(registro)
                 # Corrigir um "Concluída" marcado por engano (pedido do João, 07/10/2026): ao
                 # sair de Concluída pra qualquer outra situação, apaga o que só fazia sentido
                 # como Concluída — evidências, data de entrega, quantidade. O aviso/confirmação
                 # já aconteceu no navegador (JS, antes do POST); aqui só executa. Não reverte:
                 # se a ATI confirmou, assumimos que foi erro de preenchimento mesmo.
-                if situacao_antiga == 'concluida' and registro.situacao_execucao != 'concluida':
+                elif situacao_antiga == 'concluida' and registro.situacao_execucao != 'concluida':
                     registro_entrega_evidencia.objects.filter(registro_entrega=registro).delete()
                     registro.dt_entrega = None
                     registro.qtd_metas_aplicadas = None
                     limpou = True
+                _aplicar_situacao_prazo_automatica(registro)
                 _regravar_notas(registro, salvar=False)
                 registro.save()
-                _sincronizar_vinculos(registro, inst, request.POST)
-            if limpou:
+                if ficou_em_branco:
+                    # Não chama `_sincronizar_vinculos`: ele recria a atividade principal sozinho
+                    # (derivada do orçamento, não do POST) — com a ficha em branco, não deveria
+                    # sobrar vínculo nenhum.
+                    registro_entrega_atividade.objects.filter(registro_entrega=registro).delete()
+                    registro_entrega_espaco.objects.filter(registro_entrega=registro).delete()
+                else:
+                    _sincronizar_vinculos(registro, inst, request.POST)
+            if ficou_em_branco:
+                msg_branco = ('Relatório salvo — como a Execução voltou pra "— escolha —", a '
+                              'ficha foi esvaziada (textos, entrega, evidências e vínculos '
+                              'apagados).')
+                if apagou_resolucao_tardia:
+                    msg_branco += (' O registro criado pra resolver a pendência em atraso '
+                                   '(ainda não enviado) também foi apagado.')
+                messages.success(request, msg_branco)
+            elif limpou:
                 messages.success(request, 'Relatório salvo — como a situação deixou de ser '
                                           '"Concluída", as evidências, a data de entrega e a '
                                           'quantidade foram apagadas.')
             elif _vale_nota(registro):
-                messages.success(request, 'Relatório salvo. Nota recalculada.')
+                msg_nota = 'Relatório salvo. Nota recalculada.'
+                # Pedido do João, 22/10/2026: metas com data prevista são rastreadas no quadro "Ver
+                # nota do trimestre" (sem_registro/pendente/não entregue/nota real) — avisa que a
+                # situação lá pode ter mudado, sem recalcular o diff exato aqui (duplicaria a
+                # lógica dos 3 estados, que já mora em `portal.revisao._metas_nao_entregues`).
+                if registro.dt_prevista:
+                    msg_nota += (' O quadro "Ver nota do trimestre" no panorama já reflete a nova '
+                                 'situação desta meta.')
+                messages.success(request, msg_nota)
             else:
                 messages.success(request, 'Relatório salvo.')
             faltando = _campos_faltando(registro)
@@ -981,9 +1127,30 @@ def relatorio_editar_view(request, pk):
             dados['situacao_prazo'] = sugestao
             prazo_sugerido = True
 
+    # Pedido do João, 22/10/2026: Execução também abre sugerida (nunca travada) quando a ficha
+    # ainda está em branco — pelo MÊS de vencimento da entrega × mês do relatório, não por hoje
+    # (ver `regras.sugerir_situacao_execucao`). Só vale enquanto nada foi escolhido/salvo ainda.
+    exec_sugerido = False
+    if pode_editar and not dados['situacao_execucao']:
+        periodo = cat.parse_mes(registro.periodo_avaliatorio)
+        sugestao_exec = regras.sugerir_situacao_execucao(registro.dt_prevista, periodo)
+        if sugestao_exec:
+            dados['situacao_execucao'] = sugestao_exec
+            exec_sugerido = True
+
+    # Meta com vencimento NESTE mês do relatório (independente de sugestão ter sido aplicada ou
+    # não) — alimenta o aviso de carry-over no formulário: mudar a Execução pra algo diferente de
+    # "Concluída" aqui é o que efetivamente gera a pendência atrasada (Fase 4) nos meses seguintes.
+    periodo_atual = cat.parse_mes(registro.periodo_avaliatorio)
+    vence_neste_mes = bool(
+        registro.dt_prevista and periodo_atual
+        and (registro.dt_prevista.year, registro.dt_prevista.month) == periodo_atual)
+
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': True, 'registro': registro, 'erros': erros, 'dados': dados,
         'prazo_sugerido': prazo_sugerido,
+        'exec_sugerido': exec_sugerido,
+        'vence_neste_mes': vence_neste_mes,
         'devolucao_restrita': criterios_editaveis is not None,
         'devolvida': _devolvida(registro),
         'motivos_nota_camf': _motivos_nota_camf(registro, criterios_info) if _devolvida(registro) else [],
@@ -1192,6 +1359,7 @@ def _autosave_pendente(registro, post):
         registro.sem_demanda_no_mes = bool(post.get('sem_demanda_no_mes'))
         mudou = True
     if mudou:
+        _aplicar_situacao_prazo_automatica(registro)
         _regravar_notas(registro)
 
 
@@ -1209,6 +1377,64 @@ def _motivos_nota_camf(registro, criterios_info):
     if registro.qtd_metas_aplicadas_revisada is not None:
         motivos.append(f'Quantidade considerada pela CAMF: {registro.qtd_metas_aplicadas_revisada}')
     return motivos
+
+
+def _limpar_conteudo_preenchido(registro):
+    """Pedido do João, 22/10/2026: Execução de volta pra "— escolha —" (com Prazo também em
+    branco) é equivalente a apagar a ficha inteira — sem isso, os campos escondidos só por CSS
+    (`display:none`, ainda dentro do `<form>`) continuam sendo submetidos com o valor antigo, e o
+    que parecia "limpo" na tela reaparecia ao reabrir o registro. Limpa tudo que só faz sentido com
+    alguma Execução escolhida: os textos da Seção 2, entrega/quantidade/acompanhamento da Seção 3,
+    as evidências anexadas — vínculos de atividade/espaço são limpos à parte, por quem chama (não
+    dá pra fazer aqui sem o `inst`/POST que `_sincronizar_vinculos` pede). NÃO mexe no que é do
+    lado da CAMF (status da revisão, comentários por item, critérios revisados) — isso é histórico
+    de revisão, não preenchimento da ATI, e sobrevive à ficha ser esvaziada."""
+    for campo in CAMPOS_TEXTO:
+        setattr(registro, campo, None)
+    registro.situacao_prazo = None
+    registro.necessita_acomp_camf = False
+    registro.sem_demanda_no_mes = False
+    registro.dt_entrega = None
+    registro.qtd_metas_aplicadas = None
+    registro_entrega_evidencia.objects.filter(registro_entrega=registro).delete()
+
+
+def _apagar_resolucao_tardia_nao_enviada(registro_nativo):
+    """Pedido do João, 22/10/2026: a geração "de verdade"/oficial do carry-over só vai acontecer no
+    envio em lote do coordenador (Fase 7, ainda não implementada) — até lá, enquanto nada naquela
+    cadeia foi enviado, é tudo rascunho, e "desfazer" significa apagar o registro de resolução
+    tardia (carry-over, `_registro_carryover`) de verdade, não só mascarar um aviso. A pílula
+    "Atrasada desde <mês>" não depende de nenhum registro existir (item E) — continua aparecendo
+    normalmente depois do apagão, porque nada foi de fato concluído ainda.
+
+    Só chamar quando `registro_nativo` for o rascunho NATIVO (quem chama já checou isso) — nunca
+    apaga o próprio nativo, só a resolução tardia associada, e só se ela ainda não tiver sido
+    enviada (`enviado_em is None` — gatilho de "confirmado" por enquanto, reaproveitando o botão
+    "Enviar" que já existe em cada ficha). Devolve `True` se apagou algo, pra mensagem ao usuário."""
+    # 23/10/2026: `_registro_carryover` espera a lista COM o nativo (é ele quem serve de
+    # referência pro "primeiro criado") — não excluir aqui, ou um único "outro" registro nunca
+    # seria reconhecido como carry-over (a função devolveria None achando que só existe o nativo).
+    todos = registro_entrega.objects.filter(
+        meta_padrao_monitoramento=registro_nativo.meta_padrao_monitoramento,
+        regiao=registro_nativo.regiao,
+        periodo_avaliatorio=registro_nativo.periodo_avaliatorio)
+    carryover = _registro_carryover(todos)
+    if carryover is not None and carryover.enviado_em is None:
+        carryover.delete()
+        return True
+    return False
+
+
+def _aplicar_situacao_prazo_automatica(registro):
+    """Fonte única de verdade (22/10/2026): quando já existe data de entrega REAL, ela decide a
+    "Situação em relação ao prazo" no servidor — o preview do formulário (JS,
+    `relatorio_form.html`) já recalcula isso ao vivo, mas o servidor não pode depender do JS ter
+    rodado certo (JS desligado, autosave, requisição fora do navegador). Chamar depois de
+    `registro.dt_entrega` já estar no valor final (inclusive depois de qualquer limpeza por sair
+    de "Concluída") e antes de salvar. Sem as duas datas, não mexe — mantém o que já estava."""
+    sugestao = regras.situacao_prazo_de_entrega(registro.dt_entrega, registro.dt_prevista)
+    if sugestao:
+        registro.situacao_prazo = sugestao
 
 
 def _aplicar_campos(registro, dados):

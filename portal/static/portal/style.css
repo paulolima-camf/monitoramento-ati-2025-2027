@@ -261,6 +261,11 @@ table.data tbody tr:last-child td { border-bottom: none; }
 table.data tbody tr:hover { background: var(--surface-2); }
 table.data tbody tr.linha-clicavel { cursor: pointer; }
 table.data tbody tr.linha-clicavel:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: -2px; }
+/* Pedido do João, 23/10/2026: linha sem ação nenhuma (meta de mês que ainda nem começou, "Disponível
+   a partir de <mês>") precisa parecer desabilitada de propósito, não só "esqueceram o link" — sem
+   isso ela é visualmente idêntica a uma linha normal, mas não reage a clique nem teclado. */
+table.data tbody tr.linha-indisponivel { color: var(--muted); }
+table.data tbody tr.linha-indisponivel:hover { background: none; }
 .cell-primary { font-weight: 600; }
 .cell-muted { color: var(--muted); font-size: 12.5px; }
 .table-wrap { overflow-x: auto; }

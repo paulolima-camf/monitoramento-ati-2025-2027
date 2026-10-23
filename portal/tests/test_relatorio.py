@@ -667,6 +667,39 @@ class MetasSemData(MonitoramentoBase):
         self.assertEqual(registro_entrega_evidencia.objects.count(), 0)
 
 
+class FiltroPlanoDeTrabalhoPanorama(MonitoramentoBase):
+    """Achado do João, 23/10/2026, comparando com o mockup "Panorama (ATI)": faltava o filtro de
+    Plano de Trabalho (Anexo I.1 × Participação Informada) — antes o panorama sempre mostrava as
+    duas tabelas juntas, sem opção de olhar só uma."""
+
+    def _com_entrega_datada(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+
+    def test_sem_filtro_mostra_os_dois_planos(self):
+        self._com_entrega_datada()
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'Anexo I.1')
+
+    def test_filtro_participacao_informada_esconde_anexo_i1(self):
+        """Não há meta de Participação Informada cadastrada neste cenário — filtrar por ela deve
+        esvaziar o bloco de Anexo I.1 (a tabela some, só o placeholder "Nenhuma meta" aparece)."""
+        self._com_entrega_datada()
+        r = self.entrar(self.user_nacab).get(
+            reverse('portal:relatorio'), {'mes': '2026-09', 'plano': 'pi'})
+        self.assertEqual(r.context['blocos'], [])
+        self.assertEqual(r.context['plano_sel'], 'pi')
+        self.assertContains(r, 'Nenhuma meta para este mês')
+
+    def test_valor_invalido_de_plano_e_ignorado(self):
+        self._com_entrega_datada()
+        r = self.entrar(self.user_nacab).get(
+            reverse('portal:relatorio'), {'mes': '2026-09', 'plano': 'lixo'})
+        self.assertEqual(len(r.context['blocos']), 1)
+        self.assertEqual(r.context['blocos'][0]['nome'], 'Anexo I.1')
+        self.assertEqual(r.context['plano_sel'], '')
+
+
 class IndicadorPanorama(MonitoramentoBase):
     """Coluna "Envio" do panorama (13/10/2026) — deixa de ser ✓/— binário e passa a refletir
     completude do rascunho + veredito da CAMF (`registro_entrega.status`, módulo de revisão do
@@ -703,6 +736,133 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertEqual(len(blocos['Anexo I.1']['linhas']), 1)
         self.assertEqual(blocos['Anexo I.1']['resultado_sem_pesquisa'], Decimal('9.00'))
 
+    def test_ver_nota_do_trimestre_pendente_colorido_so_apos_envio(self):
+        """Pedido do João, 22/10/2026: a pílula "Pendente" fica cinza enquanto a ficha não foi
+        enviada; colorida (mesma cor de "Enviado" no panorama) assim que enviada, mesmo sem a CAMF
+        ter devolvido ainda — isso não adianta o veredito real, só diferencia "nada aconteceu" de
+        "está na fila da CAMF"."""
+        self._com_entrega_datada()
+        nao_enviada = registro_entrega.objects.create(
+            id_externo='tri7', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            dt_entrega='2026-09-10', nota_item=Decimal('9.00'), nota_item_sem_pesquisa=Decimal('9.00'))
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, '<span class="pill pill-muted" title="Ainda não enviado.">Pendente</span>')
+
+        nao_enviada.enviado_em = timezone.now()
+        nao_enviada.save()
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(
+            r, '<span class="pill pill-accent" title="Enviado — aguardando revisão da CAMF.">Pendente</span>')
+
+    def test_coluna_id_meta_sem_descricao_inline(self):
+        """Pedido do João, 22/10/2026: a célula da meta no quadro mostra só o código (ID Meta),
+        não mais código + descrição — a descrição fica só no `title` (hover), e o cabeçalho da
+        coluna passa a se chamar "ID Meta" (não mais "Meta")."""
+        self._com_entrega_datada()
+        registro_entrega.objects.create(
+            id_externo='tri8', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            dt_entrega='2026-09-10', nota_item=Decimal('9.00'), nota_item_sem_pesquisa=Decimal('9.00'))
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, '<th>ID Meta</th>')
+        self.assertNotContains(r, f'{self.meta_pad.codigo} — {self.meta_pad.descricao}')
+        self.assertContains(r, f'title="{self.meta_pad.descricao}">{self.meta_pad.codigo}</td>')
+
+    def test_tabela_unica_sem_caixa_separada_para_nao_entregues(self):
+        """Pedido do João, 22/10/2026: reverte a separação visual — uma meta 'registro' (com nota)
+        e uma 'não entregue' do mesmo plano de trabalho ficam na MESMA `<table>`, não em duas."""
+        self._com_entrega_datada()
+        registro_entrega.objects.create(
+            id_externo='tri9', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            dt_entrega='2026-09-10', nota_item=Decimal('9.00'), nota_item_sem_pesquisa=Decimal('9.00'))
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-15')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        quadro = r.content.decode().split('Ver nota do trimestre', 1)[1].split('</details>', 1)[0]
+        self.assertEqual(quadro.count('<table class="data">'), 1)
+        self.assertIn('Em branco/Sem Registro', quadro)
+
+    def test_entrega_do_mes_corrente_ainda_nao_vencida_fica_clicavel(self):
+        """Corrigido 23/10/2026 (achado do João): dentro do MÊS corrente, a ficha já é preenchível
+        desde o dia 1 (mesma régua de `cat.meses_disponiveis`) — mesmo que o dia exato do prazo
+        (ex. 31/10) ainda não tenha chegado. Antes isso ficava marcado como "Disponível a partir
+        de", impedindo o clique à toa."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-31')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        quadro = r.content.decode().split('Ver nota do trimestre', 1)[1].split('</details>', 1)[0]
+        self.assertIn('linha-clicavel', quadro)
+        self.assertIn('Em branco/Sem Registro', quadro)
+        self.assertNotIn('Disponível a partir de', quadro)
+
+    def test_entrega_de_mes_futuro_fica_nao_clicavel(self):
+        """Um mês que ainda nem começou (dentro do mesmo trimestre, mas depois do mês corrente)
+        continua indisponível — "Disponível a partir de `<mês>`", sem link, com destaque visual
+        de linha desabilitada (pedido do João, 23/10/2026)."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-11-15')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        quadro = r.content.decode().split('Ver nota do trimestre', 1)[1].split('</details>', 1)[0]
+        self.assertIn('Disponível a partir de 15/11/2026', quadro)
+        self.assertIn('linha-indisponivel', quadro)
+        self.assertNotIn('linha-alerta', quadro)  # provisório, não é alerta vermelho
+
+    def test_sem_registro_nao_usa_cor_de_alerta(self):
+        """Achado do João, 23/10/2026: "Em branco/Sem Registro" (provisório) estava usando a mesma
+        cor vermelha de "Não entregue" (definitivo) — feio e enganoso. Só "Não entregue" deveria
+        ficar com `linha-alerta`."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-10')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        quadro = r.content.decode().split('Ver nota do trimestre', 1)[1].split('</details>', 1)[0]
+        self.assertIn('Em branco/Sem Registro', quadro)
+        self.assertNotIn('linha-alerta', quadro)
+
+    def test_label_combina_execucao_real_com_situacao(self):
+        """Pedido do João, 22/10/2026: "Não entregue" vem prefixado com a Execução REAL do
+        registro, quando existe uma (ex. "Em andamento/Não entregue")."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-15')
+        registro_entrega.objects.create(
+            id_externo='lab1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-10', situacao_execucao='em_andamento')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        self.assertContains(r, 'Em andamento/')
+
+    def test_em_andamento_rascunho_vira_nao_entregue_cinza_com_nota_zero(self):
+        """Cenário relatado pelo João, 23/10/2026: meta com entrega prevista este mês, salva como
+        "Em Andamento" (não concluída, nem enviada) — o quadro mostra "Não entregue" (não mais
+        "Pendente"), nota 0 (não mais "—"), pílula CINZA (trimestre ainda aberto)."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-15')
+        registro_entrega.objects.create(
+            id_externo='bugja1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-10', situacao_execucao='em_andamento')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        quadro = r.content.decode().split('Ver nota do trimestre', 1)[1].split('</details>', 1)[0]
+        self.assertIn('Em andamento/', quadro)
+        self.assertIn('pill pill-muted', quadro)
+        self.assertIn('Não entregue', quadro)
+        self.assertNotIn('Pendente', quadro)
+        # Achado real via este teste: `|default:"—"` trata Decimal('0') como "vazio" (0 é falsy
+        # no Django template), mostrando "—" em vez de "0" — trocado por `default_if_none`.
+        self.assertIn('<td>0</td>\n            <td>0</td>', quadro)
+
+    def test_salvar_meta_datada_avisa_mudanca_no_quadro_do_trimestre(self):
+        """Pedido do João, 22/10/2026 ("acho válido essa informação constar")."""
+        from datetime import date
+        self._com_entrega_datada()
+        reg = registro_entrega.objects.create(
+            id_externo='av1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', dt_prevista=date(2026, 9, 10))
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        r = self.entrar(self.user_nacab).post(url, {
+            'situacao_execucao': 'concluida', 'situacao_prazo': 'dentro',
+            'dt_entrega': '2026-09-10', 'qtd_metas_aplicadas': '280'}, follow=True)
+        self.assertContains(r, 'no panorama já reflete a nova situação desta meta')
+
     def test_ver_nota_do_trimestre_mostra_janela_de_complementacao(self):
         """Fase 5, item E (confirmado 17/10/2026): meta devolvida com complementacao_prazo
         precisa aparecer marcada aqui, pra ATI ver de relance sem abrir a meta."""
@@ -730,15 +890,17 @@ class IndicadorPanorama(MonitoramentoBase):
 
     def test_ver_nota_do_trimestre_mostra_quadro_participacao_informada(self):
         """Achado 19/10/2026: só existia quadro pro Anexo I.1 — uma meta PI sem registro, com
-        prazo vencido dentro do trimestre em curso, precisa aparecer no bloco PI também."""
+        prazo vencido dentro do trimestre em curso, precisa aparecer no bloco PI também.
+        Datas atualizadas 23/10/2026 (Q3/2026 fechou 22/10 — Q4/2026 é o trimestre em curso agora)."""
         meta_pi = meta_padrao_monitoramento.objects.create(
             grupo_plano_trabalho='padrao', codigo='PI-1', descricao='Formação dos conselheiros',
             produto_principal='Lista de presença', peso=1)
-        meta_prazo.objects.create(meta_padrao_monitoramento=meta_pi, n_entrega=1, data_prevista='2026-09-05')
-        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        meta_prazo.objects.create(meta_padrao_monitoramento=meta_pi, n_entrega=1, data_prevista='2026-10-05')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
         blocos = {b['rotulo']: b for b in r.context['blocos_trimestre_view']}
-        self.assertEqual(len(blocos['Participação Informada']['linhas_nao_entregues']), 1)
-        self.assertEqual(blocos['Participação Informada']['linhas_nao_entregues'][0]['situacao'], 'sem_registro')
+        nao_entregues_pi = [l for l in blocos['Participação Informada']['linhas'] if l['tipo'] == 'nao_entregue']
+        self.assertEqual(len(nao_entregues_pi), 1)
+        self.assertEqual(nao_entregues_pi[0]['situacao'], 'sem_registro')
         self.assertContains(r, 'Participação Informada')
         self.assertContains(r, 'Em branco/Sem Registro')
 
@@ -784,12 +946,13 @@ class IndicadorPanorama(MonitoramentoBase):
         from portal.relatorio import _nota_trimestre_ati
         meta_prazo.objects.create(
             meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-02-15')
-        blocos, resultados, _, nao_entregues, _atrasadas = _nota_trimestre_ati(
+        blocos, resultados, _, _atrasadas = _nota_trimestre_ati(
             [self.r3], '1º Trimestre de 2026', 'padrao', ['2026-01', '2026-02', '2026-03'])
-        # "Não Entregue" fica numa lista PRÓPRIA (refinamento 17/10/2026), nunca na tabela principal.
-        self.assertEqual(blocos['anexo_i1'], [])
-        self.assertEqual(len(nao_entregues['anexo_i1']), 1)
-        self.assertEqual(nao_entregues['anexo_i1'][0]['tipo'], 'nao_entregue')
+        # 23/10/2026: "Não Entregue" volta a conviver na MESMA lista que os 'registro' (Fase 8b,
+        # item E — ordenação única), só que aqui não há nenhum 'registro' mesmo, então a lista
+        # inteira é só a linha sintética.
+        self.assertEqual(len(blocos['anexo_i1']), 1)
+        self.assertEqual(blocos['anexo_i1'][0]['tipo'], 'nao_entregue')
         self.assertEqual(resultados['anexo_i1'], 0)  # a média continua somando o 0
 
     def test_rascunho_incompleto_vs_completo(self):
@@ -882,6 +1045,26 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertContains(r, 'Vence este mês')
         self.assertContains(r, 'title="15/09/2026"')
 
+    def test_botao_enviar_avisa_quando_vai_gerar_atraso(self):
+        """Fase 8b, item D (23/10/2026): a meta vence este mês e Execução não está Concluída — o
+        botão "Enviar" carrega `data-gera-atraso="1"` pro JS mostrar o aviso extra."""
+        self._com_entrega_datada()
+        registro_entrega.objects.create(
+            id_externo='ga1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='em_andamento',
+            situacao_prazo='dentro')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'data-gera-atraso="1"')
+
+    def test_botao_enviar_nao_avisa_quando_ja_concluida(self):
+        self._com_entrega_datada()
+        registro_entrega.objects.create(
+            id_externo='ga2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            situacao_prazo='dentro', dt_entrega='2026-09-10', qtd_metas_aplicadas=Decimal('280'))
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'data-gera-atraso=""')
+
     def test_execucao_vira_pilula_colorida(self):
         """Achado do João, 16/10/2026: a coluna "Execução" era texto puro — ganha pílula
         colorida igual às outras colunas ("Status do envio"/"Prazo")."""
@@ -929,7 +1112,11 @@ class CarryOverAtrasada(MonitoramentoBase):
         self.assertTrue(any(p.meta_padrao_monitoramento_id == self.meta_pad.id
                             for p in cat.prazos_vencidos(2026, 10, 'padrao')))
 
-    def test_reaparece_como_atrasada_sem_registro(self):
+    def test_nunca_tocada_nao_aparece_como_atrasada_no_painel(self):
+        """Fase 8b, item C (23/10/2026, exemplo da meta 15/ADAI) — correção em relação ao
+        comportamento anterior: uma meta NUNCA tocada (nenhum registro, nenhum envio) não aparece
+        mais como "Atrasada desde" no painel mensal. Não é "sumiço": o próximo teste confirma que
+        ela continua aparecendo no quadro "Ver nota do trimestre" como "Em Branco/Sem Registro"."""
         meta_prazo.objects.create(
             meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
         # Decoy só pra "outubro" entrar no catálogo de meses disponíveis (meses_disponiveis deriva
@@ -938,22 +1125,81 @@ class CarryOverAtrasada(MonitoramentoBase):
         meta_prazo.objects.create(
             meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-20')
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
-        self.assertContains(r, 'Atrasada desde Setembro')
-        self.assertContains(r, 'pill-bad')
+        self.assertNotContains(r, 'Atrasada desde Setembro')
 
-    def test_resolvida_grava_no_periodo_original_e_some_da_lista(self):
+    def test_nunca_tocada_continua_visivel_no_quadro_do_trimestre(self):
+        """Contrapartida do teste acima — a meta nunca tocada não vira "sumiço" de verdade: segue
+        aparecendo no quadro "Ver nota do trimestre" como "Em Branco/Sem Registro" (Fase 6)."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-20')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        self.assertContains(r, 'Em branco/Sem Registro')
+
+    def test_enviada_em_andamento_gera_atrasada(self):
+        """Fase 8b, item C: o gatilho real é o ENVIO com Execução reconhecendo que não terminou
+        (Em Andamento ou Não Iniciada, as duas contam — confirmado 23/10/2026)."""
         meta_prazo.objects.create(
             meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
         meta_prazo.objects.create(
             meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-20')
         registro_entrega.objects.create(
-            id_externo='co1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            id_externo='env1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='em_andamento',
+            enviado_em=timezone.now())
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        self.assertContains(r, 'Atrasada desde Setembro')
+        self.assertContains(r, 'pill-bad')
+
+    def test_rascunho_em_andamento_nao_enviado_nao_gera_atrasada(self):
+        """Salvar como rascunho (sem enviar) ainda não é o gatilho — só o envio é."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-20')
+        registro_entrega.objects.create(
+            id_externo='env2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='em_andamento')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        self.assertNotContains(r, 'Atrasada desde Setembro')
+
+    def test_enviada_nao_iniciada_tambem_gera_atrasada(self):
+        """Confirmado 23/10/2026: "Não Iniciada" enviada conta igual a "Em Andamento"."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-20')
+        registro_entrega.objects.create(
+            id_externo='env3', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='nao_iniciada',
+            enviado_em=timezone.now())
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        self.assertContains(r, 'Atrasada desde Setembro')
+
+    def test_resolvida_continua_visivel_como_concluida_nao_desaparece(self):
+        """Correção do João, 24/10/2026: resolver (Ficha B concluída) NÃO faz a linha desaparecer
+        do painel — "o sumiço é o bug" vale aqui também, não só no quadro "Ver nota do
+        trimestre" (que já atualiza a nota/situação certo). Só muda o rótulo/cor, de "Atrasada"
+        (vermelho) pra "Concluída (atrasada desde <mês>)" (verde) — continua visível e clicável."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-20')
+        registro_entrega.objects.create(
+            id_externo='nativo_co', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='em_andamento',
+            enviado_em=timezone.now())
+        registro_entrega.objects.create(
+            id_externo='tardia_co', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
             regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
             situacao_prazo='atraso', dt_prevista='2026-09-15',
             dt_entrega='2026-11-14')  # resolvida tarde, no período original
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
-        self.assertNotContains(r, 'Atrasada desde Setembro')
-        reg = registro_entrega.objects.get(id_externo='co1')
+        self.assertNotContains(r, 'pill-bad')  # não é mais "atrasada" (vermelho)
+        self.assertContains(r, 'Concluída (atrasada desde Setembro de 2026)')
+        self.assertContains(r, 'pill-good')
+        reg = registro_entrega.objects.get(id_externo='tardia_co')
         self.assertEqual(reg.periodo_avaliatorio, '2026-09')
         self.assertEqual(regras.nota_prazo(reg), Decimal('0'))  # bem fora do período avaliatório
 
@@ -974,6 +1220,184 @@ class CarryOverAtrasada(MonitoramentoBase):
         reg = registro_entrega.objects.get(
             meta_padrao_monitoramento=self.meta_pad, regiao=self.r3, periodo_avaliatorio='2026-09')
         self.assertEqual(reg.periodo_avaliatorio, '2026-09')
+
+
+class CarryOverRegistroSeparado(MonitoramentoBase):
+    """Fase 4 redesenhada 22/10/2026 — pedido do João: resolver uma pendência atrasada cria um
+    registro NOVO e separado (a "resolução tardia"), nunca reabre/sobrescreve o rascunho nativo do
+    mês original. A distinção é por `dt_criacao` × mês do `periodo_avaliatorio` — como
+    `auto_now_add` ignora valor explícito no `.create()`, fixamos via `.update()` depois, truque
+    padrão de teste pra esse tipo de campo."""
+
+    def _fixar_dt_criacao(self, registro, quando):
+        registro_entrega.objects.filter(pk=registro.pk).update(dt_criacao=quando)
+        registro.refresh_from_db()
+
+    def _nativo(self, **extra):
+        from datetime import date, datetime
+        dados = dict(id_externo='nat1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+                     regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='em_andamento',
+                     dt_prevista=date(2026, 9, 15))
+        dados.update(extra)
+        reg = registro_entrega.objects.create(**dados)
+        self._fixar_dt_criacao(reg, datetime(2026, 9, 16, 10, 0))
+        return reg
+
+    def test_registrar_cria_registro_novo_sem_tocar_no_nativo(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        nativo = self._nativo()
+        cliente = self.entrar(self.user_nacab)
+        cliente.post(reverse('portal:relatorio_novo'), {
+            'regiao': self.r3.id, 'meta_padrao_monitoramento': self.meta_pad.id,
+            'periodo_avaliatorio': '2026-09', 'atrasada': '1', 'situacao_execucao': 'em_andamento'})
+        self.assertEqual(
+            registro_entrega.objects.filter(meta_padrao_monitoramento=self.meta_pad,
+                                            regiao=self.r3, periodo_avaliatorio='2026-09').count(), 2)
+        nativo.refresh_from_db()
+        self.assertEqual(nativo.situacao_execucao, 'em_andamento')  # intocado
+
+    def test_registrar_segunda_vez_reusa_o_mesmo_registro_novo(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        self._nativo()
+        cliente = self.entrar(self.user_nacab)
+        url = reverse('portal:relatorio_novo')
+        cliente.post(url, {'regiao': self.r3.id, 'meta_padrao_monitoramento': self.meta_pad.id,
+                           'periodo_avaliatorio': '2026-09', 'atrasada': '1',
+                           'situacao_execucao': 'em_andamento'})
+        self.assertEqual(
+            registro_entrega.objects.filter(meta_padrao_monitoramento=self.meta_pad,
+                                            regiao=self.r3, periodo_avaliatorio='2026-09').count(), 2)
+        # Reabrir "Registrar" de novo (ex. voltando pelo link do panorama) não cria um terceiro.
+        cliente.post(url, {'regiao': self.r3.id, 'meta_padrao_monitoramento': self.meta_pad.id,
+                           'periodo_avaliatorio': '2026-09', 'atrasada': '1'})
+        self.assertEqual(
+            registro_entrega.objects.filter(meta_padrao_monitoramento=self.meta_pad,
+                                            regiao=self.r3, periodo_avaliatorio='2026-09').count(), 2)
+
+    def test_painel_do_mes_nativo_mostra_a_nativa_mesmo_com_ficha_b_concluida(self):
+        """Achado do João, 24/10/2026, testando o IBGP: ao marcar a Ficha B (resolução tardia)
+        como Concluída, a tabela principal do mês NATIVO (ex. setembro) passava a mostrar a Ficha
+        B em vez da nativa — como se a meta tivesse sido cumprida em dia, mascarando o atraso.
+        Causa: o dicionário `feitos` guardava "o último registro iterado" pro mesmo (região,
+        meta), sem nenhuma regra — e a Ficha B, criada depois, vencia por acidente de ordem.
+        Corrigido pra sempre preferir a NATIVA (mais antiga) nessa tabela — a Ficha B concluída
+        só deve aparecer no quadro "Ver nota do trimestre", não substituir a nativa aqui."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        nativo = self._nativo()
+        registro_entrega.objects.create(
+            id_externo='tar_concl', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        linha = r.context['blocos'][0]['linhas'][0]
+        self.assertEqual(linha['registro'].pk, nativo.pk)
+        self.assertEqual(linha['registro'].situacao_execucao, 'em_andamento')
+
+    def test_link_atrasada_aponta_pro_registro_de_carryover_nao_pro_nativo(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        self._nativo()
+        tardio = registro_entrega.objects.create(
+            id_externo='tar1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='em_andamento',
+            enviado_em=timezone.now())  # Fase 8b item C: carry-over no painel exige envio
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        destino = reverse('portal:relatorio_editar', args=[tardio.pk])
+        self.assertContains(r, f'data-href="{destino}"')
+
+    def test_unico_registro_criado_no_mes_seguinte_nao_e_confundido_com_carryover(self):
+        """Achado real do João, 23/10/2026, testando o IBGP: a 1ª versão de `_registro_carryover`
+        comparava o MÊS de `dt_criacao` contra o mês do `periodo_avaliatorio` — mas o fluxo normal
+        é preencher no mês SEGUINTE ao período (setembro é preenchido em outubro), então o único
+        registro existente (o nativo de verdade, sem nenhuma Ficha B ainda) tinha `dt_criacao`
+        sempre depois do mês do período e era confundido com "resolução tardia" — ao clicar
+        "Registrar" na linha "Atrasada desde Setembro", reabria essa MESMA ficha em vez de criar
+        uma Ficha B separada. Este teste NÃO fixa `dt_criacao` manualmente (como
+        `_nativo()`/`_fixar_dt_criacao` acima fazem pra simular o caso velho) — deixa o
+        `auto_now_add` gravar a data real do `.create()`, reproduzindo a condição de produção."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        # Sem isto, `cat.meses_disponiveis` (limitada à entrega mais recente do catálogo pra este
+        # grupo) nunca chega a outubro, e o `?mes=2026-10` do GET abaixo seria silenciosamente
+        # clampado de volta pra setembro — não é o que este teste quer exercitar.
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-15')
+        unico = registro_entrega.objects.create(
+            id_externo='unico1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='em_andamento',
+            enviado_em=timezone.now())
+        from portal.relatorio import _registro_carryover
+        self.assertIsNone(_registro_carryover([unico]))
+
+        cliente = self.entrar(self.user_nacab)
+        r = cliente.get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        destino_novo = (reverse('portal:relatorio_novo')
+                        + f'?regiao={self.r3.id}&mes=2026-09&meta={self.meta_pad.id}&atrasada=1')
+        self.assertContains(r, f'data-href="{destino_novo}"')
+
+        cliente.post(reverse('portal:relatorio_novo'), {
+            'regiao': self.r3.id, 'meta_padrao_monitoramento': self.meta_pad.id,
+            'periodo_avaliatorio': '2026-09', 'atrasada': '1', 'situacao_execucao': 'em_andamento'})
+        self.assertEqual(
+            registro_entrega.objects.filter(meta_padrao_monitoramento=self.meta_pad,
+                                            regiao=self.r3, periodo_avaliatorio='2026-09').count(), 2)
+        unico.refresh_from_db()
+        self.assertEqual(unico.situacao_execucao, 'em_andamento')  # intocado
+
+
+class CarryOverApagaResolucaoTardia(MonitoramentoBase):
+    """Esvaziar o rascunho NATIVO (Execução de volta a "— escolha —") apaga de verdade a resolução
+    tardia associada — mas só enquanto ela não tiver sido enviada (botão "Enviar" como gatilho de
+    "confirmado", até o envio em lote do coordenador existir — Fase 7)."""
+
+    def _fixar_dt_criacao(self, registro, quando):
+        registro_entrega.objects.filter(pk=registro.pk).update(dt_criacao=quando)
+        registro.refresh_from_db()
+
+    def _nativo(self):
+        from datetime import date, datetime
+        reg = registro_entrega.objects.create(
+            id_externo='nat1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='em_andamento',
+            dt_prevista=date(2026, 9, 15))
+        self._fixar_dt_criacao(reg, datetime(2026, 9, 16, 10, 0))
+        return reg
+
+    def test_esvaziar_nativo_apaga_resolucao_tardia_nao_enviada(self):
+        nativo = self._nativo()
+        tardio = registro_entrega.objects.create(
+            id_externo='tar1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='em_andamento')
+        url = reverse('portal:relatorio_editar', args=[nativo.pk])
+        r = self.entrar(self.user_nacab).post(
+            url, {'situacao_execucao': '', 'situacao_prazo': ''}, follow=True)
+        self.assertFalse(registro_entrega.objects.filter(pk=tardio.pk).exists())
+        self.assertContains(r, 'registro criado pra resolver a pendência')
+        nativo.refresh_from_db()
+        self.assertIsNone(nativo.situacao_execucao)  # esvaziado, não apagado
+
+    def test_esvaziar_nativo_nao_apaga_resolucao_tardia_ja_enviada(self):
+        nativo = self._nativo()
+        tardio = registro_entrega.objects.create(
+            id_externo='tar2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='em_andamento',
+            enviado_em=timezone.now())
+        url = reverse('portal:relatorio_editar', args=[nativo.pk])
+        self.entrar(self.user_nacab).post(url, {'situacao_execucao': '', 'situacao_prazo': ''})
+        self.assertTrue(registro_entrega.objects.filter(pk=tardio.pk).exists())
+
+    def test_esvaziar_a_propria_resolucao_tardia_nao_apaga_nativo(self):
+        nativo = self._nativo()
+        tardio = registro_entrega.objects.create(
+            id_externo='tar3', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='em_andamento')
+        url = reverse('portal:relatorio_editar', args=[tardio.pk])
+        self.entrar(self.user_nacab).post(url, {'situacao_execucao': '', 'situacao_prazo': ''})
+        self.assertTrue(registro_entrega.objects.filter(pk=nativo.pk).exists())
+        nativo.refresh_from_db()
+        self.assertEqual(nativo.situacao_execucao, 'em_andamento')
 
 
 class LinhaClicavelPanorama(MonitoramentoBase):
@@ -1104,7 +1528,10 @@ class OrdenacaoNumericaPanorama(MonitoramentoBase):
             produto_principal='x', peso=1)
         meta_prazo.objects.create(meta_padrao_monitoramento=meta10, n_entrega=1, data_prevista='2026-09-15')
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
-        html = r.content.decode()
+        # Só a tabela do panorama mensal (depois do quadro "Ver nota do trimestre", que também
+        # pode citar os mesmos códigos de meta — 22/10/2026, achado ao mudar a célula "ID Meta"
+        # pra só o código, sem a descrição junto, o que passou a bater `>10<` de lá também).
+        html = r.content.decode().split('</details>', 1)[1]
         self.assertLess(html.index('>7<'), html.index('>10<'))   # "7" vem ANTES de "10"
 
 

@@ -29,6 +29,14 @@
         </select>
       </div>
       <div class="field">
+        <label for="f-plano">Plano de Trabalho</label>
+        <select id="f-plano" name="plano" onchange="this.form.submit()">
+          <option value="">Todos</option>
+          <option value="anexo_i1" {% if plano_sel == 'anexo_i1' %}selected{% endif %}>Anexo I.1</option>
+          <option value="pi" {% if plano_sel == 'pi' %}selected{% endif %}>Participação Informada</option>
+        </select>
+      </div>
+      <div class="field">
         <label for="f-periodo">Mês</label>
         <select id="f-periodo" name="periodo" onchange="this.form.submit()">
           <option value="">Todos</option>
@@ -51,11 +59,11 @@
 <div class="panel">
   <div class="panel-head">
     <div class="tab-bar tab-bar-simples">
-      <a href="?aba=geral{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}"
+      <a href="?aba=geral{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}{% if plano_sel %}&plano={{ plano_sel }}{% endif %}"
          class="tab-link {% if aba == 'geral' %}active{% endif %}">Relatório Mensal ({{ total_relatorios }})</a>
-      <a href="?aba=pendentes{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}"
+      <a href="?aba=pendentes{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}{% if plano_sel %}&plano={{ plano_sel }}{% endif %}"
          class="tab-link {% if aba == 'pendentes' %}active{% endif %}">Revisão ({{ total_pendentes }})</a>
-      <a href="?aba=alertas{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}"
+      <a href="?aba=alertas{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}{% if plano_sel %}&plano={{ plano_sel }}{% endif %}"
          class="tab-link {% if aba == 'alertas' %}active{% endif %}">Alertas de acompanhamento ({{ total_alertas }})</a>
     </div>
   </div>
@@ -83,6 +91,7 @@
   <form method="post" action="{% url 'portal:revisao_devolver' %}">
     {% csrf_token %}
     <input type="hidden" name="ati" value="{{ ati_sel }}">
+    <input type="hidden" name="plano" value="{{ plano_sel }}">
     <input type="hidden" name="periodo" value="{{ periodo_sel }}">
     <input type="hidden" name="status" value="{{ status_sel }}">
     <div class="table-wrap">
