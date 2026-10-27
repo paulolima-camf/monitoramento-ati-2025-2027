@@ -495,7 +495,13 @@ def revisao_previa_notas_view(request, pk):
     recusados_ids = {cid for cid in criterios_ids if dados.get(f'recusar_criterio_{cid}') == '1'}
 
     notas = _notas_revisadas(reg, regras, recusados_ids)
-    return JsonResponse({campo: ('—' if valor is None else str(valor)) for campo, valor in notas.items()})
+    resposta = {campo: ('—' if valor is None else str(valor)) for campo, valor in notas.items()}
+    # Sugestão automática de status (item 7, 27/10/2026) — mesma régua que já existia só na hora
+    # de salvar: sem nenhum ajuste vira "Validado", qualquer ajuste vira "Incompleto". Nunca
+    # sugere "Rejeitado" — isso continua sendo escolha manual do analista, só no painel ao lado.
+    tem_ajuste = bool(recusados_ids) or reg.dt_entrega_revisada is not None or reg.qtd_metas_aplicadas_revisada is not None
+    resposta['status_sugerido'] = 'incompleto' if tem_ajuste else 'validado'
+    return JsonResponse(resposta)
 
 
 def _aplicar_notas_ao_registro(reg, notas):
@@ -618,89 +624,13 @@ def revisao_detalhe_view(request, pk):
                                        'confira o que mudou (linha do tempo abaixo) antes de salvar de novo.')
             return redirect('portal:revisao_detalhe', pk=pk)
 
-        acao = request.POST.get('acao', 'veredito')
-
-        if acao == 'revisar_dados':
-            # Fase 5, item B (19/10/2026) — formulário PRÓPRIO, sem exigir veredito: a CAMF
-            # precisa poder recusar um critério, corrigir data/quantidade ou comentar um item
-            # específico sem ser obrigada a decidir Validado/Incompleto/Rejeitado só pra isso.
-            # **Confirmado 19/10/2026**: fica só PRÉVIA (não grava em nota_qualidade/nota_prazo/
-            # nota_quantidade do registro) — a ATI continua vendo a nota que ela mesma declarou
-            # até a CAMF de fato devolver (o status da revisão, do lado da ATI, também fica
-            # mascarado como "Pendente" até lá — ver `_nota_trimestre_ati`). Única exceção
-            # continua sendo "Rejeitado" (zera de verdade, imediato — ver branch `veredito`
-            # abaixo), que é uma ação deliberadamente mais drástica, não uma revisão fina.
-            with transaction.atomic():
-                for info in criterios_qs:
-                    recusado = request.POST.get(f'recusar_criterio_{info.criterio_qualidade_id}') == '1'
-                    if recusado:
-                        registro_entrega_criterio_revisao.objects.update_or_create(
-                            registro_entrega=reg, criterio_qualidade_meta=info.criterio_qualidade,
-                            defaults={'aceito': False, 'usuario': request.user})
-                    else:
-                        registro_entrega_criterio_revisao.objects.filter(
-                            registro_entrega=reg, criterio_qualidade_meta=info.criterio_qualidade).delete()
-
-                    # Comentário por item (Fase 5, item B — 19/10/2026): um comentário por
-                    # critério, independente de recusa — só visível à ATI quando devolvida
-                    # (mesma régua de `_oculta_status_da_ati`).
-                    coment = (request.POST.get(f'comentario_criterio_{info.criterio_qualidade_id}') or '').strip()
-                    if coment:
-                        registro_entrega_comentario_item.objects.update_or_create(
-                            registro_entrega=reg, tipo='criterio', criterio_qualidade_meta=info.criterio_qualidade,
-                            defaults={'comentario': coment, 'usuario': request.user})
-                    else:
-                        registro_entrega_comentario_item.objects.filter(
-                            registro_entrega=reg, tipo='criterio',
-                            criterio_qualidade_meta=info.criterio_qualidade).delete()
-
-                _salvar_comentario_item(reg, 'produto_principal',
-                                        request.POST.get('comentario_produto_principal'), request.user)
-                _salvar_comentario_item(reg, 'prazo', request.POST.get('comentario_prazo'), request.user)
-                _salvar_comentario_item(reg, 'quantidade', request.POST.get('comentario_quantidade'), request.user)
-
-                from django.utils.dateparse import parse_date
-                dt_rev = (request.POST.get('dt_entrega_revisada') or '').strip()
-                reg.dt_entrega_revisada = parse_date(dt_rev) if dt_rev else None
-                qtd_rev = (request.POST.get('qtd_metas_aplicadas_revisada') or '').strip().replace(',', '.')
-                try:
-                    reg.qtd_metas_aplicadas_revisada = Decimal(qtd_rev) if qtd_rev else None
-                except InvalidOperation:
-                    reg.qtd_metas_aplicadas_revisada = None
-                    messages.warning(request, 'Quantidade revisada inválida — ignorada.')
-
-                # Status automático (Fase 5, item C, achado 19/10/2026 — regra já estava no plano,
-                # nunca tinha sido codificada): sem nenhum ajuste -> Validado automático; qualquer
-                # ajuste (critério recusado, ou data/quantidade revisada) -> Incompleto automático.
-                # "Rejeitado" nunca é automático nos dois sentidos — só o painel "Avaliação da CAMF",
-                # abaixo, mexe nele. O analista ainda pode trocar manualmente depois, se discordar
-                # do que o sistema sugeriu.
-                status_anterior = reg.status
-                if status_anterior != 'rejeitado':
-                    tem_ajuste = (bool(_recusados_de(reg)) or reg.dt_entrega_revisada is not None
-                                 or reg.qtd_metas_aplicadas_revisada is not None)
-                    reg.status = 'incompleto' if tem_ajuste else 'validado'
-                # Validado não tem devolução — é ali que a nota vira oficial (US-5.2, 20/10/2026).
-                # Sem ajuste, ela coincide com a declarada; o que muda é que uma revisão desfeita
-                # (critério recusado e depois aceito de novo) deixa de ficar presa na nota antiga.
-                if reg.status == 'validado':
-                    _aplicar_notas_ao_registro(reg, _notas_revisadas(reg, regras))
-
-                reg.save()
-                registro_entrega_historico.objects.create(
-                    registro_entrega=reg, tipo_evento='revisao_rascunho', usuario=request.user,
-                    status_anterior=status_anterior, status_novo=reg.status,
-                    comentario='Critérios/data/quantidade/comentários revisados — avaliação recalculada automaticamente.')
-            messages.success(request, f'Revisão salva — avaliação automática: {reg.get_status_display()}. '
-                                       'A ATI só vê isso depois que a meta for devolvida na aba "Revisão".')
-            return redirect('portal:revisao_detalhe', pk=pk)
-
-        # Fase 5, item C (redesenho 15/10/2026, confirmado pelo João): a Avaliação da Meta NUNCA
-        # mais devolve a meta pra ATI diretamente — só salva o veredito sugerido/ajustado (rascunho
-        # ou definitivo) junto do registro. `enviado_em` não é mais tocado aqui; a devolução de
-        # fato (zerar enviado_em + gravar complementacao_prazo) é ação em lote e consciente, feita
-        # na aba "Revisão" (revisao_devolver_view) — nunca efeito colateral de salvar uma meta
-        # isolada.
+        # Item 7 (27/10/2026) — botão único: antes eram duas ações separadas ("revisar_dados" e
+        # "veredito"), por desenho deliberado (Fase 5, item C, 15/10/2026), não por restrição
+        # técnica. Unificado a pedido do João: críticos recusados, comentários por item, data/
+        # quantidade revisadas e o veredito (status + comentário geral) salvam juntos, num clique
+        # só. O <select> de status chega à tela com a sugestão automática pré-marcada (JS, mesmo
+        # endpoint da prévia ao vivo) mas continua sempre editável — o servidor confia no que foi
+        # de fato submetido, nunca sobrescreve a escolha do analista.
         novo_status = request.POST.get('status')
         if novo_status not in STATUS_REVISAO_ESCOLHIVEIS:
             messages.error(request, 'Escolha um status de revisão válido.')
@@ -708,6 +638,50 @@ def revisao_detalhe_view(request, pk):
         status_anterior = reg.status
         comentario = (request.POST.get('comentario') or '').strip() or None
         with transaction.atomic():
+            for info in criterios_qs:
+                recusado = request.POST.get(f'recusar_criterio_{info.criterio_qualidade_id}') == '1'
+                if recusado:
+                    registro_entrega_criterio_revisao.objects.update_or_create(
+                        registro_entrega=reg, criterio_qualidade_meta=info.criterio_qualidade,
+                        defaults={'aceito': False, 'usuario': request.user})
+                else:
+                    registro_entrega_criterio_revisao.objects.filter(
+                        registro_entrega=reg, criterio_qualidade_meta=info.criterio_qualidade).delete()
+
+                # Comentário por item (Fase 5, item B — 19/10/2026): um comentário por
+                # critério, independente de recusa — só visível à ATI quando devolvida
+                # (mesma régua de `_oculta_status_da_ati`).
+                coment = (request.POST.get(f'comentario_criterio_{info.criterio_qualidade_id}') or '').strip()
+                if coment:
+                    registro_entrega_comentario_item.objects.update_or_create(
+                        registro_entrega=reg, tipo='criterio', criterio_qualidade_meta=info.criterio_qualidade,
+                        defaults={'comentario': coment, 'usuario': request.user})
+                else:
+                    registro_entrega_comentario_item.objects.filter(
+                        registro_entrega=reg, tipo='criterio',
+                        criterio_qualidade_meta=info.criterio_qualidade).delete()
+
+            _salvar_comentario_item(reg, 'produto_principal',
+                                    request.POST.get('comentario_produto_principal'), request.user)
+            _salvar_comentario_item(reg, 'prazo', request.POST.get('comentario_prazo'), request.user)
+            _salvar_comentario_item(reg, 'quantidade', request.POST.get('comentario_quantidade'), request.user)
+
+            from django.utils.dateparse import parse_date
+            dt_rev = (request.POST.get('dt_entrega_revisada') or '').strip()
+            reg.dt_entrega_revisada = parse_date(dt_rev) if dt_rev else None
+            qtd_rev = (request.POST.get('qtd_metas_aplicadas_revisada') or '').strip().replace(',', '.')
+            try:
+                reg.qtd_metas_aplicadas_revisada = Decimal(qtd_rev) if qtd_rev else None
+            except InvalidOperation:
+                reg.qtd_metas_aplicadas_revisada = None
+                messages.warning(request, 'Quantidade revisada inválida — ignorada.')
+
+            # Fase 5, item C (redesenho 15/10/2026, confirmado pelo João): a Avaliação da Meta NUNCA
+            # mais devolve a meta pra ATI diretamente — só salva o veredito sugerido/ajustado
+            # (rascunho ou definitivo) junto do registro. `enviado_em` não é mais tocado aqui; a
+            # devolução de fato (zerar enviado_em + gravar complementacao_prazo) é ação em lote e
+            # consciente, feita na aba "Revisão" (revisao_devolver_view) — nunca efeito colateral
+            # de salvar uma meta isolada.
             # "Rejeitado" zera as notas (achado 17/10/2026) — caso drástico, trava a contribuição
             # do registro em 0 enquanto ESTIVER rejeitado. Reversível: ao sair de Rejeitado, as
             # notas são recalculadas considerando os critérios recusados e data/quantidade
@@ -740,8 +714,9 @@ def revisao_detalhe_view(request, pk):
             registro_entrega_historico.objects.create(
                 registro_entrega=reg, tipo_evento='revisao_rascunho', usuario=request.user,
                 status_anterior=status_anterior, status_novo=novo_status, comentario=comentario)
-        messages.success(request, 'Rascunho da revisão salvo. A devolução pra ATI — que faz este '
-                                   'resultado valer pra ela — acontece na aba "Revisão".')
+        messages.success(request, f'Rascunho da revisão salvo — avaliação: {reg.get_status_display()}. '
+                                   'A devolução pra ATI — que faz este resultado valer pra ela — '
+                                   'acontece na aba "Revisão".')
         return redirect('portal:revisao_detalhe', pk=pk)
 
     inst = _instituicao_do_registro(reg)

@@ -118,11 +118,13 @@ class AcessoRevisao(MonitoramentoBase):
 
 
 class PerCriterioEVereditoRejeitado(MonitoramentoBase):
-    """Fase 5, item B (19/10/2026, achado real no teste local): a recusa de critério e a revisão
-    de data/quantidade viraram um FORMULÁRIO PRÓPRIO (`acao=revisar_dados`), sem exigir veredito —
-    antes viviam dentro do mesmo form que o `status` (obrigatório no HTML), então uma recusa nunca
-    chegava a salvar se o analista não escolhesse um veredito primeiro. Agora grava de verdade em
-    nota_qualidade/nota_prazo/nota_quantidade (não é mais só prévia), exceto enquanto Rejeitado."""
+    """Fase 5, item B (19/10/2026): a recusa de critério e a revisão de data/quantidade NUNCA
+    gravam de verdade em nota_qualidade/nota_prazo/nota_quantidade — ficam só prévia pra CAMF, até
+    a meta ser devolvida (exceto Rejeitado, que zera de verdade na hora). Item 7 (27/10/2026,
+    botão único): não existe mais ação separada — critérios/data/quantidade e o veredito (status)
+    salvam sempre juntos; o analista não precisa ESCOLHER o status manualmente (a sugestão
+    automática do JS cobre isso), mas o POST sempre carrega um valor de status, pré-marcado ou
+    não — `_revisar()` abaixo simula essa sugestão."""
 
     def _registro_com_evidencia(self):
         # Mimetiza o que `portal/relatorio.py` já teria calculado e gravado ao a ATI salvar como
@@ -141,9 +143,18 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         reg.save()
         return reg
 
-    def _revisar(self, c, reg, **campos):
+    def _revisar(self, c, reg, status=None, **campos):
+        # Item 7 (27/10/2026): não existe mais ação separada sem status — o status é sempre
+        # obrigatório no POST (vem pré-marcado pela sugestão automática via JS, no form real).
+        # Aqui infere a mesma sugestão (sem ajuste -> validado, com ajuste -> incompleto), pra não
+        # precisar passar `status=` em toda chamada — só quando o teste quer um valor diferente
+        # do que a sugestão daria (ex. manter "rejeitado" mesmo com um ajuste novo).
+        if status is None:
+            tem_ajuste = (any(k.startswith('recusar_criterio_') for k in campos)
+                         or campos.get('dt_entrega_revisada') or campos.get('qtd_metas_aplicadas_revisada'))
+            status = 'incompleto' if tem_ajuste else 'validado'
         return c.post(reverse('portal:revisao_detalhe', args=[reg.pk]),
-                      {'acao': 'revisar_dados', **campos})
+                      {'status': status, **campos})
 
     def test_recusar_criterio_nao_exige_veredito_e_fica_so_na_previa(self):
         """Confirmado 19/10/2026: recusar critério NÃO grava em nota_qualidade — fica só prévia
@@ -166,6 +177,25 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         self.assertTrue(r2.context['criterios_info'][0].recusado)
         self.assertEqual(r2.context['notas']['nota_qualidade'], 0)  # prévia reflete a recusa
 
+    def test_botao_unico_salva_criterios_e_veredito_juntos(self):
+        """Item 7 (27/10/2026): não existe mais "Salvar revisão de critérios e dados" separado de
+        "Salvar rascunho da revisão" — um clique só salva critério recusado + comentário geral +
+        status, e grava só UM evento no histórico (antes, salvar os dois botões em sequência
+        gerava dois)."""
+        reg = self._registro_com_evidencia()
+        c = self.entrar(self.user_camf)
+        r = c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {
+            'status': 'incompleto', 'comentario': 'Falta o comprovante',
+            f'recusar_criterio_{self.criterio.id}': '1'})
+        self.assertRedirects(r, reverse('portal:revisao_detalhe', args=[reg.pk]))
+        reg.refresh_from_db()
+        self.assertEqual(reg.status, 'incompleto')
+        self.assertEqual(reg.comentario, 'Falta o comprovante')
+        self.assertTrue(registro_entrega_criterio_revisao.objects.filter(
+            registro_entrega=reg, criterio_qualidade_meta=self.criterio, aceito=False).exists())
+        self.assertEqual(
+            registro_entrega_historico.objects.filter(registro_entrega=reg).count(), 1)
+
     def test_status_automatico_validado_sem_ajuste_incompleto_com_ajuste(self):
         """Fase 5, item C (regra já estava no plano, nunca tinha sido codificada — achado
         19/10/2026): salvar "revisar_dados" sem nenhum ajuste sugere Validado automaticamente;
@@ -185,10 +215,13 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         self.assertEqual(reg.status, 'validado')
 
     def test_status_automatico_nunca_mexe_em_rejeitado(self):
+        """Hoje a sugestão é só do lado do JS (nunca sobrescreve o <select> depois que o analista
+        mexe nele manualmente — `__statusTocadoManualmente`) — aqui simula esse "já mexi" mantendo
+        status='rejeitado' explícito no POST, mesmo ajustando um critério."""
         reg = self._registro_com_evidencia()
         c = self.entrar(self.user_camf)
-        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'acao': 'veredito', 'status': 'rejeitado'})
-        self._revisar(c, reg, **{f'recusar_criterio_{self.criterio.id}': '1'})
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'status': 'rejeitado'})
+        self._revisar(c, reg, status='rejeitado', **{f'recusar_criterio_{self.criterio.id}': '1'})
         reg.refresh_from_db()
         self.assertEqual(reg.status, 'rejeitado')  # continua Rejeitado, não virou Incompleto
 
@@ -319,8 +352,8 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
     def test_revisar_dados_nao_sobrescreve_zero_enquanto_rejeitado(self):
         reg = self._registro_com_evidencia()
         c = self.entrar(self.user_camf)
-        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'acao': 'veredito', 'status': 'rejeitado'})
-        self._revisar(c, reg, **{f'recusar_criterio_{self.criterio.id}': '1'})
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'status': 'rejeitado'})
+        self._revisar(c, reg, status='rejeitado', **{f'recusar_criterio_{self.criterio.id}': '1'})
         reg.refresh_from_db()
         self.assertEqual(reg.status, 'rejeitado')
         self.assertEqual(reg.nota_qualidade, 0)  # continua travado em 0, não recalculou

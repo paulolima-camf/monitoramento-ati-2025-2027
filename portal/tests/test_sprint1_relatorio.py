@@ -44,9 +44,12 @@ class CenarioDevolucao(MonitoramentoBase):
         return reg
 
     def _recusar_criterio_e_devolver(self, reg):
+        # Item 7 (27/10/2026, botão único): status é sempre obrigatório no POST agora — aqui
+        # 'incompleto' simula a sugestão automática que o JS pré-marcaria (há um ajuste: o
+        # critério recusado), já que o analista não escolheu nada manualmente.
         c = self.entrar(self.user_camf)
         c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {
-            'acao': 'revisar_dados', f'recusar_criterio_{self.criterio.id}': '1'})
+            'status': 'incompleto', f'recusar_criterio_{self.criterio.id}': '1'})
         c.post(reverse('portal:revisao_devolver'), {
             'periodo': '2026-09', 'devolver': [str(reg.pk)], 'prazo_dias': '10'})
         reg.refresh_from_db()
@@ -59,7 +62,7 @@ class NotaDaCamfVoltaParaAti(CenarioDevolucao):
     def test_recusa_e_so_previa_ate_devolver(self):
         reg = self._enviado()
         self.entrar(self.user_camf).post(reverse('portal:revisao_detalhe', args=[reg.pk]), {
-            'acao': 'revisar_dados', f'recusar_criterio_{self.criterio.id}': '1'})
+            'status': 'incompleto', f'recusar_criterio_{self.criterio.id}': '1'})
         reg.refresh_from_db()
         self.assertEqual(reg.status, 'incompleto')
         self.assertEqual(reg.nota_item, Decimal('8.50'))   # rascunho da CAMF não vaza
@@ -81,7 +84,7 @@ class NotaDaCamfVoltaParaAti(CenarioDevolucao):
         reg = self._enviado()
         c = self.entrar(self.user_camf)
         c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {
-            'acao': 'revisar_dados', 'dt_entrega_revisada': '2026-09-25'})   # 15 dias → prazo 8
+            'status': 'incompleto', 'dt_entrega_revisada': '2026-09-25'})   # 15 dias → prazo 8
         c.post(reverse('portal:revisao_devolver'), {
             'periodo': '2026-09', 'devolver': [str(reg.pk)], 'prazo_dias': '10'})
         reg.refresh_from_db()
@@ -93,7 +96,7 @@ class NotaDaCamfVoltaParaAti(CenarioDevolucao):
         reg = self._enviado()
         reg.nota_item = Decimal('1.00'); reg.save()   # valor velho qualquer
         self.entrar(self.user_camf).post(reverse('portal:revisao_detalhe', args=[reg.pk]),
-                                         {'acao': 'revisar_dados'})
+                                         {'status': 'validado'})
         reg.refresh_from_db()
         self.assertEqual(reg.status, 'validado')
         self.assertEqual(reg.nota_item, Decimal('8.50'))

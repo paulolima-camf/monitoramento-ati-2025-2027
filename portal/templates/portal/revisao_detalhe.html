@@ -33,9 +33,8 @@
   </div>
 </div>
 
-<form method="post" id="form-revisar-dados">
+<form method="post" id="form-revisao">
   {% csrf_token %}
-  <input type="hidden" name="acao" value="revisar_dados">
   <input type="hidden" name="dt_atualizacao_esperada" value="{{ dt_atualizacao_token }}">
 
 <div class="panel">
@@ -94,16 +93,12 @@
       {% endif %}
     </div>
     <p class="field-hint">Deixe em branco pra usar o valor declarado pela ATI. Recusar critério, revisar data/quantidade e os comentários por item
-      salvam direto, sem precisar escolher uma avaliação pra isso — ao salvar, a <strong>avaliação é sugerida automaticamente</strong>: sem nenhum
-      ajuste acima vira "Validado"; qualquer ajuste vira "Incompleto" (dá pra trocar manualmente depois, no painel de Avaliação ao lado, se
-      discordar da sugestão — "Rejeitado" nunca é automático). A nota em si fica como <strong>prévia interna da CAMF</strong>: a ATI só vê o
-      resultado (nota/status/comentário) depois que a meta for de fato devolvida. Exceção: a avaliação "Rejeitado" zera a nota de verdade na hora.</p>
-    <div class="form-actions">
-      <button type="submit" class="btn btn-primary btn-sm">Salvar revisão de critérios e dados</button>
-    </div>
+      salvam junto com o veredito, num botão só, lá embaixo no painel "Avaliação da CAMF" — o <strong>status chega pré-marcado com a sugestão
+      automática</strong> conforme você mexe acima (sem nenhum ajuste, "Validado"; qualquer ajuste, "Incompleto"; "Rejeitado" nunca é automático),
+      mas continua editável até o clique final. A nota em si fica como <strong>prévia interna da CAMF</strong>: a ATI só vê o resultado (nota/
+      status/comentário) depois que a meta for de fato devolvida. Exceção: a avaliação "Rejeitado" zera a nota de verdade na hora.</p>
   </div>
 </div>
-</form>
 
 <div class="panel">
   <div class="panel-head"><div><h3>Espaços participativos vinculados{% if espacos_trimestre_label %} — soma do {{ espacos_trimestre_label }}{% endif %}</h3></div></div>
@@ -192,50 +187,49 @@
       {% if ja_devolvido %} — devolvido/visível pra ATI{% else %} — <strong>rascunho, ainda não devolvido</strong>{% endif %}
       {% if registro.comentario %} — último comentário: "{{ registro.comentario }}"{% endif %}</p>
     {% endif %}
-    <form method="post" id="form-veredito">
-      {% csrf_token %}
-      <input type="hidden" name="acao" value="veredito">
-      <input type="hidden" name="dt_atualizacao_esperada" value="{{ dt_atualizacao_token }}">
-      <div class="field">
-        <label for="status">Avaliação sugerida</label>
-        <select id="status" name="status" required onchange="document.getElementById('aviso-rejeitado').hidden = (this.value !== 'rejeitado')">
-          <option value="">— escolha —</option>
-          {% for v, l in status_choices %}<option value="{{ v }}" {% if registro.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
-        </select>
-      </div>
-      <div class="field">
-        <label for="comentario">Comentário geral</label>
-        <textarea id="comentario" name="comentario" rows="4" placeholder="Visível para a ATI quando a meta for de fato devolvida.">{{ registro.comentario }}</textarea>
-      </div>
-      <div id="aviso-rejeitado" {% if registro.status != 'rejeitado' %}hidden{% endif %} class="field-hint" style="background:#FEE4E2;border:1px solid #FDA29B;border-radius:8px;padding:10px 12px;">
-        <strong>Rejeitado zera todas as notas</strong> enquanto estiver selecionado (caso drástico — registro
-        incoerente/sem condições de avaliação). Reversível: ao trocar pra outra avaliação, as notas voltam a ser
-        calculadas da evidência real.
-      </div>
-      <div class="field-hint" style="background:#FFF8F1;border:1px solid #FDBA74;border-radius:8px;padding:10px 12px;">
-        Salvar aqui NUNCA devolve nada pra ATI — fica rascunho interno, qualquer que seja a avaliação
-        (Validado/Incompleto/Rejeitado). A ATI só vê o resultado (e, se for Incompleto/Rejeitado, só
-        reabre a edição) quando a CAMF de fato devolver na aba
-        <a href="{% url 'portal:revisao' %}?aba=pendentes">Revisão</a>.
-      </div>
-      <div class="form-actions">
-        <a class="btn btn-ghost" href="{% url 'portal:revisao' %}">Voltar à lista</a>
-        <button type="submit" class="btn btn-primary" onclick="return document.getElementById('status').value !== 'rejeitado' || confirm('Rejeitado zera todas as notas deste registro enquanto estiver selecionado. Confirma?')">Salvar rascunho da revisão</button>
-      </div>
-    </form>
+    <div class="field">
+      <label for="status">Avaliação sugerida</label>
+      <select id="status" name="status" required form="form-revisao" onchange="document.getElementById('aviso-rejeitado').hidden = (this.value !== 'rejeitado'); window.__statusTocadoManualmente = true;">
+        <option value="">— escolha —</option>
+        {% for v, l in status_choices %}<option value="{{ v }}" {% if registro.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="comentario">Comentário geral</label>
+      <textarea id="comentario" name="comentario" rows="4" form="form-revisao" placeholder="Visível para a ATI quando a meta for de fato devolvida.">{{ registro.comentario }}</textarea>
+    </div>
+    <div id="aviso-rejeitado" {% if registro.status != 'rejeitado' %}hidden{% endif %} class="field-hint" style="background:#FEE4E2;border:1px solid #FDA29B;border-radius:8px;padding:10px 12px;">
+      <strong>Rejeitado zera todas as notas</strong> enquanto estiver selecionado (caso drástico — registro
+      incoerente/sem condições de avaliação). Reversível: ao trocar pra outra avaliação, as notas voltam a ser
+      calculadas da evidência real.
+    </div>
+    <div class="field-hint" style="background:#FFF8F1;border:1px solid #FDBA74;border-radius:8px;padding:10px 12px;">
+      Salvar aqui NUNCA devolve nada pra ATI — fica rascunho interno, qualquer que seja a avaliação
+      (Validado/Incompleto/Rejeitado). A ATI só vê o resultado (e, se for Incompleto/Rejeitado, só
+      reabre a edição) quando a CAMF de fato devolver na aba
+      <a href="{% url 'portal:revisao' %}?aba=pendentes">Revisão</a>.
+    </div>
+    <div class="form-actions">
+      <a class="btn btn-ghost" href="{% url 'portal:revisao' %}">Voltar à lista</a>
+      <button type="submit" form="form-revisao" class="btn btn-primary" onclick="return document.getElementById('status').value !== 'rejeitado' || confirm('Rejeitado zera todas as notas deste registro enquanto estiver selecionado. Confirma?')">Salvar rascunho da revisão</button>
+    </div>
   </div>
 </div>
 
 </div>
 </div>
+</form>
 <script>
   // Prévia de nota ao vivo (item 6, 27/10/2026) — recalcula sem salvar nem recarregar a página,
-  // a cada mudança de critério recusado, data revisada ou quantidade revisada. Nunca interfere
-  // no "Salvar revisão de critérios e dados" — só lê os campos, não os altera.
+  // a cada mudança de critério recusado, data revisada ou quantidade revisada. Item 7 (botão
+  // único, mesmo dia): o mesmo endpoint também devolve a sugestão de status, que pré-marca o
+  // <select> — mas só enquanto o analista não tiver escolhido manualmente (ver `onchange` do
+  // select, que marca `__statusTocadoManualmente`); depois disso, a sugestão para de sobrescrever.
   (function () {
     var url = '{% url "portal:revisao_previa_notas" registro.pk %}';
     var status = document.getElementById('previa-ao-vivo-status');
     var statusTexto = status ? status.querySelector('.ponto').nextSibling : null;
+    var selectStatus = document.getElementById('status');
     var csrf = document.querySelector('[name=csrfmiddlewaretoken]');
     var dtRevisada = document.getElementById('dt_entrega_revisada');
     var qtdRevisada = document.getElementById('qtd_metas_aplicadas_revisada');
@@ -259,6 +253,9 @@
           var alvo = document.getElementById('previa-' + campo);
           if (alvo) { alvo.textContent = notas[campo]; }
         });
+        if (selectStatus && !window.__statusTocadoManualmente && notas.status_sugerido) {
+          selectStatus.value = notas.status_sugerido;
+        }
         if (statusTexto) { statusTexto.nodeValue = 'ao vivo'; }
       }).catch(function () {
         if (statusTexto) { statusTexto.nodeValue = 'ao vivo'; }
@@ -271,6 +268,12 @@
     if (dtRevisada) { dtRevisada.addEventListener('input', agendar); }
     if (qtdRevisada) { qtdRevisada.addEventListener('input', agendar); }
     checksRecusar.forEach(function (c) { c.addEventListener('change', agendar); });
+
+    // "Rejeitado" é sempre escolha manual (nunca sugestão automática) — se a ficha já foi salva
+    // assim numa sessão anterior, trata como "já tocado" de cara, pra um recálculo ao carregar a
+    // página não sobrescrever silenciosamente a decisão de quem usou o sistema antes.
+    if (selectStatus && selectStatus.value === 'rejeitado') { window.__statusTocadoManualmente = true; }
+    recalcular();  // aplica a sugestão já na carga, inclusive numa ficha "pendente" (nunca avaliada)
   })();
 </script>
 {% endblock %}
