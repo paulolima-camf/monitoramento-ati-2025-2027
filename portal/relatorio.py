@@ -288,6 +288,27 @@ def _nota_trimestre_ati(regioes_mostrar, trimestre_label, grupo, meses_trimestre
         soma_ponderada = sum(l['peso'] * l[campo] for l in validas)
         return soma_ponderada / soma_peso if soma_peso else None
 
+    # Item 11 (27/10/2026): "Nota Final com Pesquisa de Satisfação" combinando mais de uma região
+    # (ex. Guaicuy R4+R5) — a nota da pesquisa é manual POR REGIÃO (mesma chave do Consolidado),
+    # então a contribuição (peso 0,15) só é exata se TODAS as regiões envolvidas já tiverem a nota
+    # cadastrada; sem isso, fica "—" (pendente) em vez de um número que ignoraria região faltante.
+    def _resultado_com_pesquisa(linhas, chave):
+        from decimal import Decimal
+        from portal.revisao import _nota_pesquisa_do_trimestre
+        validas = [l for l in linhas if l['nota_contribuicao'] is not None]
+        if not validas:
+            return None
+        def _regiao_da_linha(l):
+            return l['reg'].regiao_id if l['tipo'] == 'registro' else l['regiao'].id
+        pesquisa_por_regiao = {r.id: _nota_pesquisa_do_trimestre(r, trimestre_label).get(chave)
+                               for r in regioes_mostrar}
+        if any(pesquisa_por_regiao.get(_regiao_da_linha(l)) is None for l in validas):
+            return None
+        soma_peso = sum(l['peso'] for l in validas)
+        soma_base = sum(l['peso'] * l['nota_contribuicao'] for l in validas)
+        soma_pesquisa = sum(l['peso'] * pesquisa_por_regiao[_regiao_da_linha(l)] for l in validas)
+        return soma_base / soma_peso + Decimal('0.15') * (soma_pesquisa / soma_peso)
+
     from datetime import date as _date
 
     def _ordem(l):
@@ -295,7 +316,7 @@ def _nota_trimestre_ati(regioes_mostrar, trimestre_label, grupo, meses_trimestre
             return (_chave_codigo(l['reg'].meta_padrao_monitoramento.codigo), l['reg'].dt_prevista or _date.min)
         return (_chave_codigo(l['meta'].codigo), l['data_prevista'] or _date.min)
 
-    resultados, resultados_sem = {}, {}
+    resultados, resultados_sem, resultados_com_pesquisa = {}, {}, {}
     # 23/10/2026 (Fase 8b, item E): volta a ser UMA lista só por bloco — "registro" e
     # "nao_entregue" juntos, ordenados numericamente pelo código da meta (não mais separados em
     # duas tabelas, Fase 8 item B já tinha unificado a renderização; isso fecha a ordenação na
@@ -304,8 +325,9 @@ def _nota_trimestre_ati(regioes_mostrar, trimestre_label, grupo, meses_trimestre
     for chave, linhas in combinados.items():
         resultados[chave] = _media_ponderada(linhas, 'nota_contribuicao')
         resultados_sem[chave] = _media_ponderada(linhas, 'nota_contribuicao_sem_pesquisa')
+        resultados_com_pesquisa[chave] = _resultado_com_pesquisa(linhas, chave)
         linhas.sort(key=_ordem)
-    return combinados, resultados, resultados_sem, atrasadas_combinadas
+    return combinados, resultados, resultados_sem, atrasadas_combinadas, resultados_com_pesquisa
 
 
 @login_required(login_url='portal:login')
@@ -585,16 +607,18 @@ def relatorio_lista_view(request):
     # Fase 6, item H (19/10/2026): "Ver nota do trimestre" — síntese autodeclarada do trimestre
     # corrente, mesma lógica que a CAMF vê no Consolidado (inclui "Não Entregue" quando o prazo
     # contratual já passou sem conclusão).
-    blocos_tri, resultados_tri, resultados_tri_sem, atrasadas_tri = _nota_trimestre_ati(
+    blocos_tri, resultados_tri, resultados_tri_sem, atrasadas_tri, resultados_tri_com_pesquisa = _nota_trimestre_ati(
         regioes_mostrar, trimestre_label, grupo, meses_trimestre)
     blocos_trimestre_view = [
         {'rotulo': 'Anexo I.1', 'chave': 'anexo_i1', 'linhas': blocos_tri.get('anexo_i1', []),
          'resultado': resultados_tri.get('anexo_i1'), 'resultado_sem_pesquisa': resultados_tri_sem.get('anexo_i1'),
+         'resultado_com_pesquisa': resultados_tri_com_pesquisa.get('anexo_i1'),
          'atrasadas': atrasadas_tri.get('anexo_i1', [])},
         {'rotulo': 'Participação Informada', 'chave': 'participacao_informada',
          'linhas': blocos_tri.get('participacao_informada', []),
          'resultado': resultados_tri.get('participacao_informada'),
          'resultado_sem_pesquisa': resultados_tri_sem.get('participacao_informada'),
+         'resultado_com_pesquisa': resultados_tri_com_pesquisa.get('participacao_informada'),
          'atrasadas': atrasadas_tri.get('participacao_informada', [])},
     ]
     # Mesmo filtro de Plano de Trabalho também restringe o quadro "Ver nota do trimestre".

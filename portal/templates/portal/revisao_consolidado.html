@@ -26,7 +26,7 @@
 </div>
 
 <p class="field-hint" style="background:#FEF3C7;padding:10px 14px;border-radius:8px;">● AO VIVO — recalculado a cada entrega enviada. Ainda não é o resultado oficial
-  (Pesquisa de Satisfação e os prazos do Termo Aditivo entram numa próxima etapa). A devolução pra ATI
+  (os prazos do Termo Aditivo entram numa próxima etapa). A devolução pra ATI
   acontece na aba <a href="{% url 'portal:revisao' %}?aba=pendentes">Revisão</a> — este painel é só leitura/agregação.</p>
 
 {% if trimestre_fim %}
@@ -114,8 +114,23 @@
   {% endif %}
   <div class="panel-body pad">
     <div style="font-weight:600;">Nota Final sem Pesquisa de Satisfação: {{ b.resultado_sem_pesquisa|floatformat:2|default:"—" }}</div>
-    <div style="font-weight:600;margin-top:4px;">Resultado (com pesquisa, antes da contribuição da Pesquisa de Satisfação — ainda não implementada): {{ b.resultado|floatformat:2|default:"—" }}</div>
-    <p class="field-hint" style="margin-top:6px;">A "Nota Final com Pesquisa de Satisfação" de verdade (Resultado + contribuição da Pesquisa, peso 0,15) entra quando o campo manual da Pesquisa for implementado — por ora ela ficaria igual ao Resultado acima, sem a parcela da pesquisa.</p>
+    <div style="font-weight:600;margin-top:4px;">Nota Final com Pesquisa de Satisfação: {{ b.resultado_com_pesquisa|floatformat:2|default:"—" }}</div>
+    {% if b.resultado_com_pesquisa is None %}
+    <p class="field-hint" style="margin-top:4px;">{% if b.resultado is None %}Sem meta avaliada neste trimestre ainda.{% else %}Falta a nota da Pesquisa de Satisfação (abaixo) pra completar — por ora o "sem pesquisa" acima já é o resultado possível.{% endif %}</p>
+    {% endif %}
+    <form method="post" class="inline-form" style="margin-top:10px;align-items:flex-end;">
+      {% csrf_token %}
+      <input type="hidden" name="regiao" value="{{ regiao_sel.id }}">
+      <input type="hidden" name="periodo" value="{{ periodo_sel }}">
+      <input type="hidden" name="tipo_plano" value="{{ b.chave }}">
+      <div class="field" style="margin:0;">
+        <label for="pesquisa-{{ b.chave }}">Nota da Pesquisa de Satisfação (0 a 10, manual)</label>
+        <input type="text" inputmode="decimal" id="pesquisa-{{ b.chave }}" name="nota" style="width:100px;"
+               value="{{ b.pesquisa_nota|default_if_none:'' }}">
+      </div>
+      <button type="submit" class="btn btn-secondary btn-sm">Salvar nota da pesquisa</button>
+    </form>
+    <p class="field-hint" style="margin-top:6px;">Entrada manual — a pesquisa em si não tem mecanismo estruturado no sistema. Contribui com peso 0,15 na Nota Final com Pesquisa de Satisfação deste Plano de Trabalho/trimestre.</p>
   </div>
 </div>
 {% endfor %}

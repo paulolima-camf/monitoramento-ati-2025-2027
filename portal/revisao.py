@@ -32,10 +32,10 @@ from django.utils import timezone
 
 from ati_camf.models import instituicao, instituicao_regiao, regiao
 from camf import catalogo_datas as cat
-from camf.models import (meta_nao_entregue_desconsiderada, meta_prazo, registro_entrega,
-                         registro_entrega_comentario_item, registro_entrega_criterio_revisao,
-                         registro_entrega_edicao, registro_entrega_espaco, registro_entrega_evidencia,
-                         registro_entrega_historico)
+from camf.models import (meta_nao_entregue_desconsiderada, meta_prazo, nota_pesquisa_satisfacao,
+                         registro_entrega, registro_entrega_comentario_item,
+                         registro_entrega_criterio_revisao, registro_entrega_edicao,
+                         registro_entrega_espaco, registro_entrega_evidencia, registro_entrega_historico)
 
 from .preenchimento import _exigir_staff
 
@@ -1115,9 +1115,44 @@ def revisao_desconsiderar_view(request):
     return redirect(volta)
 
 
+def _nota_pesquisa_do_trimestre(regiao_obj, trimestre_label):
+    """`{tipo_plano: Decimal}` — nota manual da Pesquisa de Satisfação (item 11, 27/10/2026) já
+    cadastrada pra esta região/trimestre, por Plano de Trabalho. Ausente = ainda não preenchida."""
+    return {n.tipo_plano: n.nota for n in nota_pesquisa_satisfacao.objects.filter(
+        regiao=regiao_obj, trimestre_label=trimestre_label)}
+
+
 @login_required(login_url='portal:login')
 def revisao_consolidado_view(request):
     _exigir_staff(request)
+    if request.method == 'POST':
+        # Item 11 (27/10/2026): nota manual da Pesquisa de Satisfação, por Plano de Trabalho
+        # (região × tipo_plano) × trimestre — mesma chave que o painel já usa pra agrupar.
+        regiao_id_post = request.POST.get('regiao')
+        periodo_post = request.POST.get('periodo')
+        tipo_plano_post = request.POST.get('tipo_plano')
+        reg_post = regiao.objects.filter(id=regiao_id_post).first()
+        erro = None
+        if not reg_post or not periodo_post or tipo_plano_post not in ('anexo_i1', 'participacao_informada'):
+            erro = 'Dados inválidos — recarregue a página e tente de novo.'
+        else:
+            bruto = (request.POST.get('nota') or '').strip().replace(',', '.')
+            try:
+                nota_valor = Decimal(bruto)
+            except InvalidOperation:
+                erro = 'Nota inválida — use um número de 0 a 10.'
+            else:
+                if nota_valor < 0 or nota_valor > 10:
+                    erro = 'A nota da Pesquisa de Satisfação deve estar entre 0 e 10.'
+        if erro:
+            messages.error(request, erro)
+        else:
+            nota_pesquisa_satisfacao.objects.update_or_create(
+                regiao=reg_post, tipo_plano=tipo_plano_post, trimestre_label=periodo_post,
+                defaults={'nota': nota_valor, 'usuario': request.user})
+            messages.success(request, 'Nota da Pesquisa de Satisfação salva.')
+        return redirect(f"{reverse('portal:revisao_consolidado')}?regiao={regiao_id_post}&periodo={periodo_post}")
+
     regioes = regiao.objects.filter(instituicao_regiao__dt_fim__isnull=True).distinct().order_by('codigo')
     regiao_sel_id = request.GET.get('regiao') or (regioes.first().id if regioes else None)
     reg_obj = regioes.filter(id=regiao_sel_id).first()
@@ -1129,16 +1164,32 @@ def revisao_consolidado_view(request):
     if reg_obj and periodo_sel:
         blocos, resultados, resultados_sem_pesquisa = _notas_do_trimestre(reg_obj, periodo_sel, grupo, periodos)
         atrasadas = _entregas_atrasadas_fora_do_trimestre(reg_obj, grupo, periodos)
+        pesquisa = _nota_pesquisa_do_trimestre(reg_obj, periodo_sel)
     else:
         blocos, resultados, resultados_sem_pesquisa = {}, {}, {}
-        atrasadas = {}
+        atrasadas, pesquisa = {}, {}
+
+    def _resultado_com_pesquisa(chave):
+        # Item 11: a nota do item "com pesquisa" (nota_item, teto 8,5) já reserva peso 0,15 pra
+        # pesquisa sem preenchê-lo (`pesos()`) — soma linear é exata porque o peso é o mesmo em
+        # toda linha do bloco, então dá pra somar depois da média ponderada em vez de refazer o
+        # cálculo linha a linha (ver achado em `camf/models.py:nota_pesquisa_satisfacao`).
+        r, p = resultados.get(chave), pesquisa.get(chave)
+        if r is None or p is None:
+            return None
+        return r + p * Decimal('0.15')
+
     blocos_view = [
-        {'rotulo': 'Anexo I.1', 'linhas': blocos.get('anexo_i1', []), 'resultado': resultados.get('anexo_i1'),
-         'resultado_sem_pesquisa': resultados_sem_pesquisa.get('anexo_i1'),
-         'atrasadas': atrasadas.get('anexo_i1', [])},
-        {'rotulo': 'Participação Informada', 'linhas': blocos.get('participacao_informada', []),
+        {'rotulo': 'Anexo I.1', 'chave': 'anexo_i1', 'linhas': blocos.get('anexo_i1', []),
+         'resultado': resultados.get('anexo_i1'), 'resultado_sem_pesquisa': resultados_sem_pesquisa.get('anexo_i1'),
+         'resultado_com_pesquisa': _resultado_com_pesquisa('anexo_i1'),
+         'pesquisa_nota': pesquisa.get('anexo_i1'), 'atrasadas': atrasadas.get('anexo_i1', [])},
+        {'rotulo': 'Participação Informada', 'chave': 'participacao_informada',
+         'linhas': blocos.get('participacao_informada', []),
          'resultado': resultados.get('participacao_informada'),
          'resultado_sem_pesquisa': resultados_sem_pesquisa.get('participacao_informada'),
+         'resultado_com_pesquisa': _resultado_com_pesquisa('participacao_informada'),
+         'pesquisa_nota': pesquisa.get('participacao_informada'),
          'atrasadas': atrasadas.get('participacao_informada', [])},
     ]
     trimestre_fim = cat.intervalo_do_periodo(periodo_sel, grupo)[1] if periodo_sel else None

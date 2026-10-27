@@ -1105,7 +1105,7 @@ class IndicadorPanorama(MonitoramentoBase):
         from portal.relatorio import _nota_trimestre_ati
         meta_prazo.objects.create(
             meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-02-15')
-        blocos, resultados, _, _atrasadas = _nota_trimestre_ati(
+        blocos, resultados, _, _atrasadas, _com_pesquisa = _nota_trimestre_ati(
             [self.r3], '1º Trimestre de 2026', 'padrao', ['2026-01', '2026-02', '2026-03'])
         # 23/10/2026: "Não Entregue" volta a conviver na MESMA lista que os 'registro' (Fase 8b,
         # item E — ordenação única), só que aqui não há nenhum 'registro' mesmo, então a lista
@@ -1113,6 +1113,29 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertEqual(len(blocos['anexo_i1']), 1)
         self.assertEqual(blocos['anexo_i1'][0]['tipo'], 'nao_entregue')
         self.assertEqual(resultados['anexo_i1'], 0)  # a média continua somando o 0
+
+    def test_ver_nota_do_trimestre_mostra_com_pesquisa_depois_que_a_camf_lanca(self):
+        """Item 11 (27/10/2026): o lado ATI só mostra a Nota Final com Pesquisa de Satisfação
+        depois que a CAMF lança a nota manual (Consolidado Trimestral) pra esta região/trimestre —
+        antes disso, fica pendente (None), mesmo com `resultado` (sem pesquisa) já calculado."""
+        from camf.models import nota_pesquisa_satisfacao
+        from portal.relatorio import _nota_trimestre_ati
+        registro_entrega.objects.create(
+            id_externo='cp1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            status='validado', nota_item=Decimal('8.00'), enviado_em=timezone.now())
+        _blocos, resultados, _sem, _atrasadas, com_pesquisa = _nota_trimestre_ati(
+            [self.r3], '3º Trimestre de 2026', 'padrao', ['2026-07', '2026-08', '2026-09'])
+        self.assertEqual(resultados['anexo_i1'], Decimal('8.00'))
+        self.assertIsNone(com_pesquisa['anexo_i1'])
+
+        nota_pesquisa_satisfacao.objects.create(
+            regiao=self.r3, tipo_plano='anexo_i1', trimestre_label='3º Trimestre de 2026',
+            nota=Decimal('6.00'), usuario=self.user_camf)
+        _blocos, resultados, _sem, _atrasadas, com_pesquisa = _nota_trimestre_ati(
+            [self.r3], '3º Trimestre de 2026', 'padrao', ['2026-07', '2026-08', '2026-09'])
+        # 8,00 + 6,00 × 0,15 = 8,90
+        self.assertEqual(com_pesquisa['anexo_i1'], Decimal('8.900'))
 
     def test_rascunho_incompleto_vs_completo(self):
         self._com_entrega_datada()

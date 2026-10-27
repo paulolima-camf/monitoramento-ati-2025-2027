@@ -845,6 +845,47 @@ class ConsolidadoTrimestral(MonitoramentoBase):
         self.assertContains(
             r, '<span class="pill pill-accent" title="Enviado — aguardando revisão da CAMF.">Pendente</span>')
 
+    def test_sem_nota_de_pesquisa_mostra_pendente(self):
+        """Item 11 (27/10/2026): sem a nota manual da Pesquisa de Satisfação cadastrada, a Nota
+        Final com Pesquisa fica "—" (pendente) — "sem pesquisa" já aparece normalmente."""
+        self._registro(status='validado', nota_item='8.00', nota_item_sem_pesquisa='8.80')
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao_consolidado'), {'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026'})
+        blocos = {b['rotulo']: b for b in r.context['blocos_view']}
+        self.assertIsNone(blocos['Anexo I.1']['resultado_com_pesquisa'])
+        self.assertEqual(blocos['Anexo I.1']['resultado_sem_pesquisa'], Decimal('8.80'))
+
+    def test_salvar_nota_de_pesquisa_completa_a_nota_final(self):
+        """Item 11 (27/10/2026): nota manual (0-10) por Plano de Trabalho × trimestre, peso 0,15
+        — "Nota Final com Pesquisa de Satisfação" = resultado (nota_item, teto 8,5) + nota×0,15."""
+        self._registro(status='validado', nota_item='8.00')
+        c = self.entrar(self.user_camf)
+        r = c.post(reverse('portal:revisao_consolidado'), {
+            'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026', 'tipo_plano': 'anexo_i1',
+            'nota': '8,0'}, follow=True)
+        self.assertContains(r, 'Nota da Pesquisa de Satisfação salva')
+        blocos = {b['rotulo']: b for b in r.context['blocos_view']}
+        self.assertEqual(blocos['Anexo I.1']['pesquisa_nota'], Decimal('8.00'))
+        # 8,00 (resultado) + 8,0 × 0,15 = 9,20
+        self.assertEqual(blocos['Anexo I.1']['resultado_com_pesquisa'], Decimal('9.200'))
+
+        from camf.models import nota_pesquisa_satisfacao
+        self.assertEqual(nota_pesquisa_satisfacao.objects.count(), 1)
+        # Salvar de novo a mesma chave atualiza, não duplica.
+        c.post(reverse('portal:revisao_consolidado'), {
+            'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026', 'tipo_plano': 'anexo_i1',
+            'nota': '10'})
+        self.assertEqual(nota_pesquisa_satisfacao.objects.count(), 1)
+        self.assertEqual(nota_pesquisa_satisfacao.objects.first().nota, Decimal('10'))
+
+    def test_nota_de_pesquisa_fora_da_faixa_e_recusada(self):
+        r = self.entrar(self.user_camf).post(reverse('portal:revisao_consolidado'), {
+            'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026', 'tipo_plano': 'anexo_i1',
+            'nota': '10.5'}, follow=True)
+        self.assertContains(r, 'deve estar entre 0 e 10')
+        from camf.models import nota_pesquisa_satisfacao
+        self.assertEqual(nota_pesquisa_satisfacao.objects.count(), 0)
+
 
 class MetasNaoEntreguesFase6(MonitoramentoBase):
     """Fase 6, itens C/E/F (16-17/10/2026) — linha sintética "Metas Não Entregues" (nota 0) na

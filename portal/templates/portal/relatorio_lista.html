@@ -138,8 +138,8 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
       </table>
     </div>
     <p style="margin:6px 0 0;font-size:13px;">Nota do trimestre até agora (sem Pesquisa de Satisfação): <strong>{{ b.resultado_sem_pesquisa|floatformat:2|default:"—" }}</strong>
-      <span class="field-hint" style="display:inline;">— com pesquisa (antes da contribuição da Pesquisa de Satisfação, ainda manual): {{ b.resultado|floatformat:2|default:"—" }}</span></p>
-    <p class="field-hint">"Com pesquisa" tem teto 8,5 (sobram 1,5 pontos pra Pesquisa de Satisfação, ainda manual); "sem pesquisa" tem teto 10. "Em branco/Sem Registro" e "Não entregue" em
+      <span class="field-hint" style="display:inline;">— com Pesquisa de Satisfação: {{ b.resultado_com_pesquisa|floatformat:2|default:"—" }}{% if b.resultado_com_pesquisa is None and b.resultado is not None %} (a CAMF ainda não lançou a nota da pesquisa deste trimestre){% endif %}</span></p>
+    <p class="field-hint">"Sem pesquisa" tem teto 10; "com Pesquisa de Satisfação" soma a nota manual que a CAMF lança no Consolidado Trimestral (peso 0,15). "Em branco/Sem Registro" e "Não entregue" em
       cinza ainda são provisórios (contam 0, mas dá tempo de corrigir antes do prazo contratual acima — vira nota real sozinho se for concluída a tempo) — só "Não entregue" em
       vermelho é definitivo.</p>
     {% endif %}
