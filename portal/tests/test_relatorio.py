@@ -1115,6 +1115,56 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertContains(r, 'Vence em 31/12')
 
 
+class ValidacaoPeriodoMetaComData(MonitoramentoBase):
+    """Bug achado pelo João, 27/10/2026 (caso real: Meta 3 do IBGP, prazo 31/12, registrada em
+    setembro passou a compor a nota de setembro depois de salva) — meta com prazo fixo não tinha a
+    mesma trava que já existia pra meta sem data (`metas_sem_data_liberada_no_mes`): nada impedia
+    escolher, pro `periodo_avaliatorio`, um mês sem nenhum prazo dela."""
+
+    def test_recusa_mes_sem_nenhum_prazo_da_meta(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-12-31')
+        r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_novo'), {
+            'regiao': self.r3.id, 'meta_padrao_monitoramento': self.meta_pad.id,
+            'periodo_avaliatorio': '2026-09'})
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'não tem entrega prevista neste mês')
+        self.assertEqual(registro_entrega.objects.count(), 0)
+
+    def test_aceita_o_mes_certo_do_prazo(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-12-31')
+        r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_novo'), {
+            'regiao': self.r3.id, 'meta_padrao_monitoramento': self.meta_pad.id,
+            'periodo_avaliatorio': '2026-12'})
+        reg = registro_entrega.objects.get()
+        self.assertEqual(reg.periodo_avaliatorio, '2026-12')
+
+    def test_carry_over_atrasada_continua_permitido(self):
+        """Resolução tardia (Fase 4) sempre grava no período ORIGINAL do vencimento (ver
+        `CarryOverAtrasada.test_registrar_atrasada_mostra_mes_fixo_e_grava_no_original`), então a
+        trava nova nem chega a barrar — confirma que `atrasada=1` não regride."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_novo'), {
+            'regiao': self.r3.id, 'meta_padrao_monitoramento': self.meta_pad.id,
+            'periodo_avaliatorio': '2026-09', 'atrasada': '1', 'situacao_execucao': 'nao_iniciada'})
+        reg = registro_entrega.objects.get()
+        self.assertEqual(reg.periodo_avaliatorio, '2026-09')
+
+    def test_meta_rotulada_nao_e_afetada(self):
+        """Metas com entregas rotuladas (processos decisórios, ex. meta 17) não têm uma data por
+        entrega — a trava de rótulo já existente cobre essas, a nova não deve interferir."""
+        meta17 = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='17', descricao='Processos decisórios',
+            produto_principal='Material', peso=1)
+        meta_prazo.objects.create(meta_padrao_monitoramento=meta17, n_entrega=1, rotulo='(1) x')
+        r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_novo'), {
+            'regiao': self.r3.id, 'meta_padrao_monitoramento': meta17.id,
+            'periodo_avaliatorio': '2026-09', 'entrega_rotulo': '1'})
+        self.assertEqual(registro_entrega.objects.count(), 1)  # passou sem cair no erro de prazo
+
+
 class CarryOverAtrasada(MonitoramentoBase):
     """Fase 4 (redesenhado 14/10/2026, caso real ADAI): entrega vencida sem registro concluído
     reaparece como "Atrasada desde <mês>" em todo mês seguinte — "o sumiço é o bug"."""

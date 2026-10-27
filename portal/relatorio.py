@@ -627,6 +627,25 @@ def relatorio_novo_view(request):
         elif meta is not None and reg is not None and meta in cat.metas_sem_data(reg):
             if not cat.metas_sem_data_liberada_no_mes(meta, mes[0], mes[1], reg.grupo_plano_trabalho):
                 erros.append('Esta meta só pode ser registrada no último mês do trimestre.')
+        # Bug do carry-over (achado do João, 27/10/2026 — Meta 3 do IBGP, prazo 31/12 registrada
+        # em setembro passou a contar na nota de setembro): faltava, pra metas COM data fixa, a
+        # mesma trava que já existia pra metas sem data acima. Sem isso, nada impedia escolher
+        # qualquer mês pro `periodo_avaliatorio` de uma meta datada, mesmo um sem nenhum prazo
+        # dela — `dt_prevista` ficava None (linha ~668) e `_notas_do_trimestre` (portal/revisao.py)
+        # não tinha como saber que aquele mês não era o vencimento real. Isenta metas "atrasada=1"
+        # (carry-over genuíno, que resolve de propósito num mês posterior ao vencimento original)
+        # e metas com entregas rotuladas (`entrega_rotulo`, ex. meta 7 — processos decisórios —
+        # não têm uma data por entrega, a trava de rótulo abaixo já cobre essas). Só entra em jogo
+        # pra metas com pelo menos um `meta_prazo` datado cadastrado — uma meta sem nenhum prazo no
+        # catálogo (nem datado, nem "sem data" explícito) não tem contra o que validar.
+        elif (meta is not None and reg is not None and dados.get('atrasada') != '1'
+              and meta not in cat.metas_sem_data(reg)
+              and meta_prazo.objects.filter(meta_padrao_monitoramento=meta, data_prevista__isnull=False).exists()
+              and not meta_prazo.objects.filter(meta_padrao_monitoramento=meta, rotulo__isnull=False).exists()
+              and not any(p.meta_padrao_monitoramento_id == meta.id
+                          for p in cat.prazos_do_mes(mes[0], mes[1], reg.grupo_plano_trabalho))):
+            erros.append('Esta meta não tem entrega prevista neste mês — escolha o mês do '
+                         'cronograma dela, ou use o link "Atrasada" se for complementar um mês em aberto.')
         rotulos_meta = []
         if meta is not None and not erros:
             rotulos_meta = list(meta_prazo.objects.filter(
