@@ -310,6 +310,12 @@ table.data tbody tr.linha-indisponivel:hover { background: none; }
 .multi-dd-botao { width: 100%; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); font-family: inherit; font-size: 14.5px; cursor: pointer; }
 .multi-dd-botao::after { content: '▾'; float: right; color: var(--muted); }
 .multi-dd-painel { position: absolute; z-index: 5; left: 0; right: 0; margin-top: 4px; max-height: 220px; overflow: auto; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 10px; box-shadow: 0 6px 18px rgba(0, 0, 0, .12); }
+/* Bug achado pelo João, 27/10/2026: o painel acima é `position: absolute`, mas o `.panel` que o
+   contém tem `overflow: hidden` (só pra cortar os próprios cantos/sombra) — isso clipava a última
+   linha do dropdown mesmo sem nada estourar a página. `.panel-com-dropdown` destrava o overflow só
+   onde um dropdown deste tipo vive (hoje, só "1. Identificação" do relatório mensal); não precisa
+   de `overflow: hidden` porque esse painel não tem nenhum elemento colado na borda. */
+.panel-com-dropdown { overflow: visible; }
 .multi-dd-painel .chk { display: block; margin-bottom: 6px; font-size: 13.5px; }
 .multi-dd-painel .vazio { color: var(--muted); font-size: 13px; }
 .form-actions { display: flex; gap: 10px; margin-top: 22px; }
