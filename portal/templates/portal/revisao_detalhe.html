@@ -164,18 +164,21 @@
 <div class="revisao-col-lateral">
 
 <div class="panel">
-  <div class="panel-head"><div><h3>Notas (calculadas)</h3><div class="nome-sql" id="previa-ao-vivo-status">ao vivo</div></div></div>
+  <div class="panel-head">
+    <div><h3>Notas (calculadas)</h3></div>
+    <span class="ao-vivo-badge" id="previa-ao-vivo-status"><span class="ponto"></span>ao vivo</span>
+  </div>
   <div class="panel-body pad">
-    <table class="data">
-      <tbody>
-        <tr><th>Nota de prazo</th><td id="previa-nota_prazo">{{ notas.nota_prazo|default:"—" }}</td></tr>
-        <tr><th>Nota de qualidade</th><td id="previa-nota_qualidade">{{ notas.nota_qualidade|default:"—" }}</td></tr>
-        <tr><th>Nota de quantidade</th><td id="previa-nota_quantidade">{{ notas.nota_quantidade|default:"—" }}</td></tr>
-        <tr><th>Nota do item (com pesquisa)</th><td><strong id="previa-nota_item">{{ notas.nota_item|default:"—" }}</strong></td></tr>
-        <tr><th>Nota do item (sem pesquisa)</th><td><strong id="previa-nota_item_sem_pesquisa">{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></td></tr>
-      </tbody>
-    </table>
-    <p class="field-hint">Prévia — já reflete os critérios recusados e a data/quantidade revisadas ao lado, mas é só pra conferência da CAMF: não
+    <div class="stats-notas">
+      <div class="stat-nota"><div class="rotulo">Prazo</div><div class="valor" id="previa-nota_prazo">{{ notas.nota_prazo|default:"—" }}</div></div>
+      <div class="stat-nota"><div class="rotulo">Qualidade</div><div class="valor" id="previa-nota_qualidade">{{ notas.nota_qualidade|default:"—" }}</div></div>
+      <div class="stat-nota"><div class="rotulo">Quantidade</div><div class="valor" id="previa-nota_quantidade">{{ notas.nota_quantidade|default:"—" }}</div></div>
+    </div>
+    <div class="notas-item-par">
+      <div class="nota-item-card"><div class="rotulo">Nota do item — com pesquisa</div><div class="valor" id="previa-nota_item">{{ notas.nota_item|default:"—" }}</div></div>
+      <div class="nota-item-card"><div class="rotulo">Nota do item — sem pesquisa</div><div class="valor" id="previa-nota_item_sem_pesquisa">{{ notas.nota_item_sem_pesquisa|default:"—" }}</div></div>
+    </div>
+    <p class="field-hint" style="margin-top:12px;">Prévia — já reflete os critérios recusados e a data/quantidade revisadas ao lado, mas é só pra conferência da CAMF: não
       é gravado no registro (a ATI continua vendo a nota que ela mesma declarou), exceto quando a avaliação é <strong>Rejeitado</strong>, que zera
       de verdade todas as notas enquanto estiver selecionado.</p>
   </div>
@@ -232,6 +235,7 @@
   (function () {
     var url = '{% url "portal:revisao_previa_notas" registro.pk %}';
     var status = document.getElementById('previa-ao-vivo-status');
+    var statusTexto = status ? status.querySelector('.ponto').nextSibling : null;
     var csrf = document.querySelector('[name=csrfmiddlewaretoken]');
     var dtRevisada = document.getElementById('dt_entrega_revisada');
     var qtdRevisada = document.getElementById('qtd_metas_aplicadas_revisada');
@@ -246,7 +250,7 @@
       checksRecusar.forEach(function (c) {
         if (c.checked) { dados.set(c.name, '1'); }
       });
-      if (status) { status.textContent = 'recalculando…'; }
+      if (statusTexto) { statusTexto.nodeValue = 'recalculando…'; }
       fetch(url, {
         method: 'POST', body: dados,
         headers: { 'X-CSRFToken': csrf.value, 'X-Requested-With': 'XMLHttpRequest' },
@@ -255,9 +259,9 @@
           var alvo = document.getElementById('previa-' + campo);
           if (alvo) { alvo.textContent = notas[campo]; }
         });
-        if (status) { status.textContent = 'ao vivo'; }
+        if (statusTexto) { statusTexto.nodeValue = 'ao vivo'; }
       }).catch(function () {
-        if (status) { status.textContent = 'ao vivo'; }
+        if (statusTexto) { statusTexto.nodeValue = 'ao vivo'; }
       });
     }
     function agendar() {

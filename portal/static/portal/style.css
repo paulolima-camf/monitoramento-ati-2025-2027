@@ -278,6 +278,19 @@ table.data tbody tr.linha-indisponivel:hover { background: none; }
 .pill-bad { background: var(--bad-soft); color: var(--bad); }
 .pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
+/* Painel "Notas (calculadas)" da Avaliação da Meta — refino visual (item 6, 27/10/2026). */
+.ao-vivo-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--good); }
+.ao-vivo-badge .ponto { width: 6px; height: 6px; border-radius: 50%; background: var(--good); animation: ao-vivo-pulsar 1.8s ease-in-out infinite; }
+@keyframes ao-vivo-pulsar { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+.stats-notas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+.stat-nota { background: var(--surface-2); border-radius: var(--radius-sm); padding: 10px 8px; text-align: center; }
+.stat-nota .rotulo { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.stat-nota .valor { font-size: 19px; font-weight: 700; margin-top: 3px; }
+.notas-item-par { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.nota-item-card { background: var(--accent-strong); color: var(--on-accent); border-radius: var(--radius-sm); padding: 12px 14px; }
+.nota-item-card .rotulo { font-size: 10.5px; opacity: .85; text-transform: uppercase; letter-spacing: .03em; }
+.nota-item-card .valor { font-size: 24px; font-weight: 800; margin-top: 3px; }
+
 .empty-row td { padding: 30px 20px; text-align: center; color: var(--muted); font-size: 13px; }
 
 /* ---------- Mensagens / erros ---------- */
