@@ -565,8 +565,8 @@ def _mapa_principais(regioes, metas_padrao):
 
 def _secundarias_do_plano(plano_obj, excluir_codigo=None):
     """Atividades FINALÍSTICAS do plano (classificação contém 'fim'), UMA por código (dedup) — as de
-    apoio/gestão ficam de fora. `excluir_codigo` tira a principal da lista. É sempre de UM plano só:
-    uma secundária nunca pode ser de outro plano (ponto a alinhar com o financeiro — ver memória)."""
+    apoio/gestão ficam de fora. `excluir_codigo` tira a principal da lista. É de UM plano só — quem
+    quiser a lista combinada com o outro plano da mesma instituição/região, ver `_outro_plano`."""
     vistas = {}
     for a in (atividade.objects
               .filter(plano=plano_obj, classificacao_atividade__nome__icontains='fim')
@@ -576,17 +576,35 @@ def _secundarias_do_plano(plano_obj, excluir_codigo=None):
     return list(vistas.values())
 
 
+def _outro_plano(plano_obj):
+    """O outro Plano de Trabalho da MESMA instituição e região (ex.: Anexo I.1 × Participação
+    Informada) — "Secundária de plano distinto" (Fase 5, "Pontos em aberto"; resolvido 27/10/2026,
+    sem esperar alinhamento com o financeiro — decisão do João). `None` se não existir um segundo
+    plano nessa região (ex. tipo 'processo', sem região definida)."""
+    if plano_obj.regiao_id is None:
+        return None
+    return (plano.objects.filter(instituicao=plano_obj.instituicao, regiao=plano_obj.regiao)
+            .exclude(id=plano_obj.id).first())
+
+
 def _opcoes(atividades):
     return [{'id': a.id, 'codigo': a.codigo, 'descricao': a.descricao} for a in atividades]
 
 
 def _secundarias_map(regioes, inst):
-    """{'regiao_id|tipo_plano': [atividade...]} — as secundárias possíveis por plano, para o JS do
-    'novo' montar o dropdown conforme região e meta. A principal é removida no JS (depende da meta)."""
+    """{'regiao_id|tipo_plano': {'mesmo': [...], 'outro_nome': str|None, 'outro': [...]}} — as
+    secundárias possíveis por plano (do mesmo plano da meta E do outro plano da região), pro JS do
+    'novo' montar o dropdown com as duas seções. A principal é removida no JS (depende da meta)."""
     mapa = {}
     for reg in regioes:
-        for p in plano.objects.filter(instituicao=inst, regiao=reg):
-            mapa[f'{reg.id}|{p.tipo_plano}'] = _opcoes(_secundarias_do_plano(p))
+        planos_reg = list(plano.objects.filter(instituicao=inst, regiao=reg))
+        for p in planos_reg:
+            outro = next((o for o in planos_reg if o.id != p.id), None)
+            mapa[f'{reg.id}|{p.tipo_plano}'] = {
+                'mesmo': _opcoes(_secundarias_do_plano(p)),
+                'outro_nome': outro.get_tipo_plano_display() if outro else None,
+                'outro': _opcoes(_secundarias_do_plano(outro)) if outro else [],
+            }
     return mapa
 
 
@@ -1016,9 +1034,17 @@ def relatorio_editar_view(request, pk):
     plano_meta = cat_ativ.plano_da_meta(registro.meta_padrao_monitoramento, registro.regiao)
     secundarias = _secundarias_do_plano(
         plano_meta, excluir_codigo=principal.codigo if principal else None) if plano_meta else []
-    sel_codigos = set(registro_entrega_atividade.objects
-                      .filter(registro_entrega=registro, principal=False)
-                      .values_list('atividade__codigo', flat=True))
+    # Secundária de plano distinto (27/10/2026): o outro plano da mesma região entra como uma
+    # segunda seção no dropdown, separada visualmente — nunca misturada com `secundarias`, porque
+    # o código pode se repetir entre planos (Guaicuy repete código entre R4/R5) e colidiria.
+    outro_plano = _outro_plano(plano_meta) if plano_meta else None
+    secundarias_outro_plano = _secundarias_do_plano(outro_plano) if outro_plano else []
+    # IDs, não códigos (27/10/2026): com duas seções de planos diferentes no mesmo checklist, um
+    # código repetido entre eles (ex. Guaicuy) marcaria "selecionada" a atividade errada se a
+    # comparação fosse por código — `registro_entrega_atividade` já guarda o vínculo por id.
+    sel_ids = set(registro_entrega_atividade.objects
+                  .filter(registro_entrega=registro, principal=False)
+                  .values_list('atividade_id', flat=True))
     espacos_editar = _espacos_do_mes_ref(inst, registro.periodo_avaliatorio) if inst else []
     # Já vinculados antes deste filtro por mês entrar (ou de um mês diferente, por qualquer
     # motivo) continuam aparecendo no checklist — só não aparecem NOVOS espaços de fora do mês.
@@ -1193,8 +1219,10 @@ def relatorio_editar_view(request, pk):
         # campo próprio (travado). Pré-seleção por código, porque o id pode variar entre as linhas
         # repetidas da mesma atividade no orçamento.
         'secundarias_opcoes': _opcoes(secundarias),
-        'secundarias_selecionadas': [a for a in secundarias if a.codigo in sel_codigos],
-        'sel_codigos': sel_codigos,
+        'secundarias_outro_plano_opcoes': _opcoes(secundarias_outro_plano),
+        'outro_plano_nome': outro_plano.get_tipo_plano_display() if outro_plano else None,
+        'secundarias_selecionadas': [a for a in secundarias + secundarias_outro_plano if a.id in sel_ids],
+        'sel_ids': sel_ids,
         'sel_espacos': set(registro_entrega_espaco.objects
                            .filter(registro_entrega=registro).values_list('espaco_participativo_id', flat=True)),
         'situacao_execucao_choices': _choices('situacao_execucao'),
@@ -1650,12 +1678,16 @@ def _sincronizar_vinculos(registro, inst, dados):
     principal = cat_ativ.atividade_principal(registro.meta_padrao_monitoramento, registro.regiao)
     principal_id = principal.id if principal else None
 
-    # Secundárias só podem ser do MESMO plano da meta — nunca de outro plano/região.
+    # Secundárias podem ser do plano da meta OU do outro plano da mesma região (27/10/2026) —
+    # nunca de uma região diferente.
     pl = cat_ativ.plano_da_meta(registro.meta_padrao_monitoramento, registro.regiao)
+    outro_pl = _outro_plano(pl) if pl else None
+    planos_validos = [p for p in (pl, outro_pl) if p]
     ativ_ids = {int(x) for x in dados.getlist('atividades') if x.isdigit()}
     ativ_ids.discard(principal_id)
-    secundarias = (set(atividade.objects.filter(plano=pl, id__in=ativ_ids).values_list('id', flat=True))
-                   if pl else set())
+    secundarias = (set(atividade.objects.filter(plano__in=planos_validos, id__in=ativ_ids)
+                      .values_list('id', flat=True))
+                   if planos_validos else set())
 
     desejadas = set(secundarias) | ({principal_id} if principal_id else set())
     registro_entrega_atividade.objects.filter(registro_entrega=registro).exclude(

@@ -318,6 +318,10 @@ table.data tbody tr.linha-indisponivel:hover { background: none; }
 .panel-com-dropdown { overflow: visible; }
 .multi-dd-painel .chk { display: block; margin-bottom: 6px; font-size: 13.5px; }
 .multi-dd-painel .vazio { color: var(--muted); font-size: 13px; }
+/* Separação visual da "secundária de plano distinto" (27/10/2026) — segunda seção do dropdown,
+   com as atividades do OUTRO plano da mesma região. */
+.dd-grupo-titulo { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); border-top: 1px solid var(--line-soft); margin: 8px 0 6px; padding-top: 8px; }
+.multi-dd-painel .chk:first-child, .multi-dd-painel .dd-grupo-titulo:first-child { margin-top: 0; border-top: none; padding-top: 0; }
 .form-actions { display: flex; gap: 10px; margin-top: 22px; }
 .form-actions { align-items: center; flex-wrap: wrap; }
 .form-actions .form-inline { display: inline; margin: 0; }

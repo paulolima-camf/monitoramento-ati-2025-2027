@@ -15,7 +15,7 @@ from ati_orc.models import atividade, meta
 from camf.catalogo_atividades import atividade_principal, principais_para
 from camf.models import (meta_padrao_monitoramento, registro_entrega,
                          registro_entrega_atividade)
-from portal.relatorio import _secundarias_do_plano
+from portal.relatorio import _outro_plano, _secundarias_do_plano
 
 from .base import BLOCO_GUAICUY, BLOCO_NACAB, CenarioPortal
 
@@ -110,6 +110,35 @@ class AtividadePrincipal(CenarioPortal):
         opcoes = _secundarias_do_plano(self.plano_guaicuy_r4, excluir_codigo='X1')
         self.assertEqual(opcoes, [])
 
+    # ------------------------------------------------------------------ outro plano (27/10/2026)
+    def test_outro_plano_mesma_regiao(self):
+        self.assertEqual(_outro_plano(self.plano_pi_r3), self.plano_nacab)
+        self.assertEqual(_outro_plano(self.plano_nacab), self.plano_pi_r3)
+
+    def test_outro_plano_none_sem_regiao_diferente(self):
+        # plano_pi_r4 (Guaicuy) não tem relação de "outro plano" com plano_pi_r3 (NACAB) — regiões
+        # diferentes não contam como "a mesma região, outro tipo de plano".
+        self.assertNotEqual(_outro_plano(self.plano_pi_r4), self.plano_pi_r3)
+
+    def test_ficha_mostra_secao_do_outro_plano_no_dropdown(self):
+        # atv_anexo é classificada como "Meio" (não entra no dropdown, que só lista finalísticas) —
+        # precisa de uma atividade FIM de verdade no outro plano (Anexo/R3) pra este teste.
+        atv_anexo_fim = atividade.objects.create(
+            plano=self.plano_nacab, meta=self.meta_nacab, regiao=self.r3, codigo='A-FIM',
+            descricao='Atividade finalística do Anexo', dt_inicio='2026-05-01', dt_fim='2027-08-31',
+            situacao_atividade=self.situacao, classificacao_atividade=self.cl_fim)
+        reg = registro_entrega.objects.create(
+            id_externo='op1', origem='NACAB-R3', meta_padrao_monitoramento=self.mp_pi,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        registro_entrega_atividade.objects.create(
+            registro_entrega=reg, atividade=atv_anexo_fim, principal=False)
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'dd-grupo-titulo')
+        self.assertContains(r, self.plano_nacab.get_tipo_plano_display())
+        # A atividade do outro plano, já vinculada, vem marcada — por id, não por código.
+        self.assertContains(
+            r, f'<input type="checkbox" name="atividades" value="{atv_anexo_fim.id}" checked>')
+
     # ------------------------------------------------------------------ salvamento
     def test_salvar_grava_principal_e_secundarias(self):
         # A principal (atv_pi_pref) é mandada TAMBÉM, para provar que não vira secundária duplicada.
@@ -126,12 +155,28 @@ class AtividadePrincipal(CenarioPortal):
         secundarias = set(vinc.filter(principal=False).values_list('atividade_id', flat=True))
         self.assertEqual(secundarias, {self.atv_sec.id})
 
-    def test_salvar_recusa_secundaria_de_outro_plano(self):
-        # atv_anexo é do plano Anexo de R3 (outro plano) — não pode entrar como secundária da meta PI.
+    def test_salvar_aceita_secundaria_do_outro_plano_da_mesma_regiao(self):
+        """Secundária de plano distinto (27/10/2026, decisão do João — sem esperar alinhamento com
+        o financeiro): atv_anexo é do plano Anexo de R3/NACAB, "o outro plano" da meta PI (também
+        R3/NACAB) — agora ENTRA como secundária, não é mais recusada."""
         self.entrar(self.user_nacab).post(reverse('portal:relatorio_novo'), {
             'regiao': self.r3.id, 'meta_padrao_monitoramento': self.mp_pi.id,
             'periodo_avaliatorio': '2026-09',
             'atividades': [self.atv_anexo.id],
+        })
+        reg = registro_entrega.objects.get()
+        secundarias = set(registro_entrega_atividade.objects
+                          .filter(registro_entrega=reg, principal=False)
+                          .values_list('atividade_id', flat=True))
+        self.assertEqual(secundarias, {self.atv_anexo.id})
+
+    def test_salvar_recusa_secundaria_de_regiao_diferente(self):
+        """A trava continua existindo pra região/instituição diferente — só o OUTRO plano da MESMA
+        região é aceito. atv_pi_num é do plano PI de R4/Guaicuy, sem relação com a meta PI de R3."""
+        self.entrar(self.user_nacab).post(reverse('portal:relatorio_novo'), {
+            'regiao': self.r3.id, 'meta_padrao_monitoramento': self.mp_pi.id,
+            'periodo_avaliatorio': '2026-09',
+            'atividades': [self.atv_pi_num.id],
         })
         reg = registro_entrega.objects.get()
         secundarias = registro_entrega_atividade.objects.filter(registro_entrega=reg, principal=False)

@@ -76,11 +76,18 @@
               <button type="button" class="multi-dd-botao" id="sec-dd-botao" aria-expanded="false">Nenhuma selecionada</button>
               <div class="multi-dd-painel" id="sec-dd-painel" hidden>
                 {% if editando %}{% for a in secundarias_opcoes %}
-                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id }}" {% if a.codigo in sel_codigos %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
-                {% empty %}<div class="vazio">Nenhuma atividade finalística no plano.</div>{% endfor %}{% endif %}
+                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
+                {% empty %}<div class="vazio">Nenhuma atividade finalística no plano.</div>{% endfor %}
+                {% if secundarias_outro_plano_opcoes %}
+                <div class="dd-grupo-titulo">{{ outro_plano_nome }}</div>
+                {% for a in secundarias_outro_plano_opcoes %}
+                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
+                {% endfor %}
+                {% endif %}
+                {% endif %}
               </div>
             </div>
-            <div class="field-hint">Clique e marque outras atividades finalísticas do mesmo plano.</div>
+            <div class="field-hint">Clique e marque outras atividades finalísticas — do mesmo plano ou do outro plano desta região.</div>
           </div>
         </div>
 
@@ -1113,19 +1120,29 @@
       if (painel) {
         var marcados = {};
         painel.querySelectorAll('input:checked').forEach(function (i) { marcados[i.value] = true; });
-        var lista = info ? (secMap[regiao() + '|' + tipoDe(info.codigo)] || []) : [];
+        // Secundária de plano distinto (27/10/2026): secMap[...] virou {mesmo, outro_nome, outro}
+        // — duas seções separadas, nunca misturadas por código (pode repetir entre planos).
+        var grupo = info ? (secMap[regiao() + '|' + tipoDe(info.codigo)] || {}) : {};
         var codP = p ? p.codigo : null;
         painel.innerHTML = '';
-        lista.forEach(function (a) {
-          if (a.codigo === codP) { return; }
-          var lab = document.createElement('label'); lab.className = 'chk';
-          var inp = document.createElement('input');
-          inp.type = 'checkbox'; inp.name = 'atividades'; inp.value = a.id;
-          if (marcados[String(a.id)]) { inp.checked = true; }
-          lab.appendChild(inp);
-          lab.appendChild(document.createTextNode(' ' + a.codigo + ' — ' + a.descricao));
-          painel.appendChild(lab);
-        });
+        function montarChecklist(itens, excluirCod) {
+          itens.forEach(function (a) {
+            if (excluirCod && a.codigo === excluirCod) { return; }
+            var lab = document.createElement('label'); lab.className = 'chk';
+            var inp = document.createElement('input');
+            inp.type = 'checkbox'; inp.name = 'atividades'; inp.value = a.id;
+            if (marcados[String(a.id)]) { inp.checked = true; }
+            lab.appendChild(inp);
+            lab.appendChild(document.createTextNode(' ' + a.codigo + ' — ' + a.descricao));
+            painel.appendChild(lab);
+          });
+        }
+        montarChecklist(grupo.mesmo || [], codP);
+        if (grupo.outro && grupo.outro.length) {
+          var titulo = document.createElement('div'); titulo.className = 'dd-grupo-titulo';
+          titulo.textContent = grupo.outro_nome || ''; painel.appendChild(titulo);
+          montarChecklist(grupo.outro, null);
+        }
         if (!painel.children.length) {
           var v = document.createElement('div'); v.className = 'vazio';
           v.textContent = 'Nenhuma atividade finalística no plano.'; painel.appendChild(v);
