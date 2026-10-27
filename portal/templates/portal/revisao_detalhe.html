@@ -6,6 +6,14 @@
 {% block conteudo %}
 <p><a href="{% url 'portal:revisao_individual' registro.pk %}" class="field-hint">← Ver Registro da ATI desta meta</a></p>
 
+{% if quem_esta_editando %}
+<div class="aviso-provisorio">
+  <strong>{{ quem_esta_editando.usuario.get_username }}</strong> já está com esta avaliação aberta
+  (desde {{ quem_esta_editando.desde|date:"d/m H:i" }}) — combine antes de salvar, pra não perder o
+  que a outra pessoa já preencheu.
+</div>
+{% endif %}
+
 <div class="revisao-grid">
 <div class="revisao-col-principal">
 
@@ -294,6 +302,20 @@
     // página não sobrescrever silenciosamente a decisão de quem usou o sistema antes.
     if (selectStatus && selectStatus.value === 'rejeitado') { window.__statusTocadoManualmente = true; }
     recalcular();  // aplica a sugestão já na carga, inclusive numa ficha "pendente" (nunca avaliada)
+  })();
+</script>
+
+<script>
+  // Indicador de presença "Em preenchimento" (item 3b, 27/10/2026) — mesmo heartbeat do lado ATI.
+  (function () {
+    var form = document.getElementById('form-revisao');
+    var token = form.querySelector('[name=csrfmiddlewaretoken]').value;
+    var url = '{% url "portal:revisao_heartbeat" registro.pk %}';
+    setInterval(function () {
+      var dados = new FormData();
+      dados.append('csrfmiddlewaretoken', token);
+      fetch(url, {method: 'POST', body: dados, credentials: 'same-origin'});
+    }, 150000);
   })();
 </script>
 {% endblock %}

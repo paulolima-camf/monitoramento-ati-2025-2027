@@ -451,6 +451,45 @@ class EdicaoOtimistaRascunho(MonitoramentoBase):
             registro_entrega=reg, tipo_evento='revisao_rascunho').count()
         self.assertEqual(hist_count, 1)  # só o save do João gerou histórico
 
+
+class IndicadorDePresenca(MonitoramentoBase):
+    """Item 3b (27/10/2026) — "Em preenchimento", mesma mecânica dos dois lados (ATI em
+    `relatorio.py`, aqui o lado CAMF)."""
+
+    def _registro_enviado(self, **extra):
+        from django.utils import timezone
+        return registro_entrega.objects.create(
+            id_externo='pres1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', enviado_em=timezone.now(),
+            situacao_execucao='concluida', **extra)
+
+    def _segundo_analista_camf(self):
+        from django.contrib.auth.models import User
+        return User.objects.create_user('outro.camf', password='apenas-para-teste-nao-e-credencial',
+                                        is_staff=True)
+
+    def test_banner_em_preenchimento_aparece_so_pra_outra_pessoa(self):
+        outro = self._segundo_analista_camf()
+        reg = self._registro_enviado()
+        self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        reg.refresh_from_db()
+        self.assertEqual(reg.editando_por, self.user_camf)
+
+        r_mesma_pessoa = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertIsNone(r_mesma_pessoa.context['quem_esta_editando'])
+
+        r_outra_pessoa = self.entrar(outro).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertIsNotNone(r_outra_pessoa.context['quem_esta_editando'])
+        self.assertContains(r_outra_pessoa, 'já está com esta avaliação aberta')
+
+    def test_heartbeat_renova_editando_desde(self):
+        reg = self._registro_enviado()
+        r = self.entrar(self.user_camf).post(reverse('portal:revisao_heartbeat', args=[reg.pk]))
+        self.assertEqual(r.status_code, 200)
+        reg.refresh_from_db()
+        self.assertEqual(reg.editando_por, self.user_camf)
+        self.assertIsNotNone(reg.editando_desde)
+
     def test_sem_token_no_post_nao_bloqueia(self):
         """Compatibilidade: um POST sem o campo (ex. chamada direta) não é tratado como conflito —
         só bloqueia quando o token enviado DIVERGE do atual."""
@@ -722,6 +761,18 @@ class DevolucaoNaAbaRevisao(MonitoramentoBase):
         r = self.entrar(self.user_camf).get(
             reverse('portal:revisao'), {'aba': 'pendentes', 'periodo': '2026-09'})
         self.assertContains(r, 'devolvida 1×')
+
+    def test_pilula_em_preenchimento_na_lista_pendentes(self):
+        """Item 3b (27/10/2026): pílula "Em preenchimento por Fulano" na lista, quando outro
+        analista CAMF está com a ficha aberta agora."""
+        from django.contrib.auth.models import User
+        outro = User.objects.create_user('outro.camf2', password='apenas-para-teste-nao-e-credencial',
+                                         is_staff=True)
+        reg = self._registro(status='pendente')
+        self.entrar(outro).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao'), {'aba': 'pendentes', 'periodo': '2026-09'})
+        self.assertContains(r, 'Em preenchimento por outro.camf2')
 
     def test_prazo_nunca_passa_do_limite_legal(self):
         """30 dias a partir de hoje passaria do limite de 15 dias úteis após o fim do trimestre

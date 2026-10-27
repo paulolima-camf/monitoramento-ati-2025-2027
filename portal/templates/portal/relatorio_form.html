@@ -10,8 +10,17 @@
 <div class="erro-box"><h4>{{ erros|length }} problema(s):</h4><ul>{% for e in erros %}<li>{{ e }}</li>{% endfor %}</ul></div>
 {% endif %}
 
+{% if quem_esta_editando %}
+<div class="aviso-provisorio">
+  <strong>{{ quem_esta_editando.usuario.get_username }}</strong> já está com esta ficha aberta
+  (desde {{ quem_esta_editando.desde|date:"d/m H:i" }}) — combine antes de salvar, pra não perder o
+  que a outra pessoa já preencheu.
+</div>
+{% endif %}
+
 <form method="post" id="form-relatorio">
   {% csrf_token %}
+  {% if editando %}<input type="hidden" name="dt_atualizacao_esperada" value="{{ dt_atualizacao_token }}">{% endif %}
 <fieldset class="fieldset-limpo" {% if devolucao_restrita %}disabled{% endif %}>
 <div class="panel panel-com-dropdown">
   <div class="panel-head"><div><h3>1. Identificação</h3></div></div>
@@ -1346,6 +1355,24 @@
     // Meta pré-selecionada (vinda do panorama): alinha o Plano de Trabalho a ela antes de montar.
     if (selT && selM.value && metasInfo[selM.value]) { selT.value = tipoDe(metasInfo[selM.value].codigo); }
     reconstruir();
+  })();
+</script>
+{% endif %}
+
+{% if editando and pode_editar %}
+<script>
+  // Indicador de presença "Em preenchimento" (item 3b, 27/10/2026): sinal de vida a cada 2,5 min
+  // enquanto a aba fica aberta — não depende de clicar em "Salvar". Expira sozinho no servidor
+  // depois de ~10 min sem heartbeat (`_quem_esta_editando`).
+  (function () {
+    var form = document.getElementById('form-relatorio');
+    var token = form.querySelector('[name=csrfmiddlewaretoken]').value;
+    var url = '{% url "portal:relatorio_heartbeat" registro.pk %}';
+    setInterval(function () {
+      var dados = new FormData();
+      dados.append('csrfmiddlewaretoken', token);
+      fetch(url, {method: 'POST', body: dados, credentials: 'same-origin'});
+    }, 150000);
   })();
 </script>
 {% endif %}

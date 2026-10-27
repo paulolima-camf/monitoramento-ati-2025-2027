@@ -131,6 +131,7 @@
               {% elif l.reg.status == 'rejeitado' %}<span class="pill pill-bad">{% if l.reg.pk in pks_aguardando_devolucao %}Rejeitado — rascunho, não devolvido{% else %}Rejeitado — devolvido{% endif %}</span>
               {% else %}<span class="pill pill-muted">Pendente</span>{% endif %}
               {% if l.qtd_devolutivas %}<span class="pill pill-muted" title="Já foi devolvida pra ATI {{ l.qtd_devolutivas }} vez(es) antes desta avaliação.">devolvida {{ l.qtd_devolutivas }}×</span>{% endif %}
+              {% if l.em_preenchimento %}<span class="pill pill-muted">Em preenchimento por {{ l.em_preenchimento.usuario.get_username }}</span>{% endif %}
             </td>
           </tr>
           {% empty %}<tr class="empty-row"><td colspan="7">Nenhuma meta Concluída aguardando revisão com este filtro.</td></tr>{% endfor %}

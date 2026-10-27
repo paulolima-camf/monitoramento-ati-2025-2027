@@ -4,3 +4,4 @@
 {% elif estado == 'enviado_incompleto' %}<span class="pill pill-warn">Enviado em {{ l.registro.enviado_em|date:"d/m/Y" }} — incompleto</span>
 {% elif estado == 'enviado_pendente' or estado == 'validado' or estado == 'rejeitado' %}<span class="pill pill-accent">Enviado em {{ l.registro.enviado_em|date:"d/m/Y" }}</span>
 {% else %}<span class="pill pill-muted">—</span>{% endif %}
+{% if l.registro.em_preenchimento %}<span class="pill pill-muted">Em preenchimento por {{ l.registro.em_preenchimento.usuario.get_username }}</span>{% endif %}

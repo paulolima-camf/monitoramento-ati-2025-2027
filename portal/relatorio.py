@@ -13,6 +13,7 @@ critério e ver a prévia de nota.
 import os
 import re
 import uuid
+from datetime import timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -93,6 +94,29 @@ def _legendas_edicao(registro, campos):
         vistos.add(e.campo)
         legendas[e.campo] = f'Preenchido por {_nome_usuario_edicao(e.usuario)} em {e.dt_edicao:%d/%m %H:%M}'
     return legendas
+
+
+MINUTOS_EXPIRA_PREENCHIMENTO = 10   # item 3b (27/10/2026) — rede de segurança pra aba fechada/crash
+
+
+def _quem_esta_editando(registro, excluir_usuario_id=None):
+    """`{'usuario': ..., 'desde': ...}` se outra pessoa (não `excluir_usuario_id`) tem a ficha
+    marcada como "em preenchimento" AGORA (heartbeat dentro de `MINUTOS_EXPIRA_PREENCHIMENTO` min)
+    — senão `None`. Item 3b, indicador de presença, sem schema de lock de verdade: só avisa."""
+    if not registro.editando_por_id or not registro.editando_desde:
+        return None
+    if registro.editando_por_id == excluir_usuario_id:
+        return None
+    if timezone.now() - registro.editando_desde > timedelta(minutes=MINUTOS_EXPIRA_PREENCHIMENTO):
+        return None
+    return {'usuario': registro.editando_por, 'desde': registro.editando_desde}
+
+
+def _marcar_em_preenchimento(registro, usuario):
+    """Marca/renova o heartbeat — chamado ao abrir a ficha (GET) e a cada heartbeat JS."""
+    registro.editando_por = usuario
+    registro.editando_desde = timezone.now()
+    registro.save(update_fields=['editando_por', 'editando_desde'])
 
 
 def _historico_edicoes(registro, ocultar_camf=False):
@@ -525,6 +549,15 @@ def relatorio_lista_view(request):
     blocos = [{'nome': nome, 'linhas': planos[nome], 'sem_data': sem_planos[nome]}
               for nome in ordem_filtrada if planos[nome] or sem_planos[nome]]
 
+    # Indicador de presença "Em preenchimento" (item 3b, 27/10/2026) — pílula extra ao lado do
+    # status do envio, no panorama. Atributo dinâmico no próprio objeto (não é campo de banco),
+    # só pra esta renderização — `_relatorio_estado_pill.html` lê `l.registro.em_preenchimento`.
+    for bloco in blocos:
+        for l in bloco['linhas'] + bloco['sem_data']:
+            if l.get('registro') is not None:
+                l['registro'].em_preenchimento = _quem_esta_editando(
+                    l['registro'], excluir_usuario_id=request.user.id)
+
     # KPIs provisórios (Fase 2, 08/10) — nota média do mês e do trimestre correspondente. Descartado
     # por ora: indicador de prazo (decisão do João).
     notas_mes = [r.nota_item for r in feitos.values()
@@ -925,6 +958,22 @@ def relatorio_novo_view(request):
 
 
 @login_required(login_url='portal:login')
+def relatorio_heartbeat_view(request, pk):
+    """Item 3b (27/10/2026): sinal de vida enquanto a aba fica aberta — JS chama a cada 2-3 min
+    pra renovar `editando_desde` sem precisar clicar em "Salvar". Só POST, só de quem pode editar
+    (mesma régua de `relatorio_editar_view`); não existe o que fazer num GET aqui."""
+    if request.method != 'POST':
+        return JsonResponse({'ok': False}, status=405)
+    insts = instituicoes_do_usuario(request.user)
+    inst = _inst_unica(insts)
+    registro = get_object_or_404(_registros_da_conta(insts), pk=pk)
+    if inst is None or registro.enviado_em is not None:
+        return JsonResponse({'ok': False}, status=403)
+    _marcar_em_preenchimento(registro, request.user)
+    return JsonResponse({'ok': True})
+
+
+@login_required(login_url='portal:login')
 def relatorio_editar_view(request, pk):
     insts = instituicoes_do_usuario(request.user)
     inst = _inst_unica(insts)
@@ -942,6 +991,15 @@ def relatorio_editar_view(request, pk):
 
     erros = []
     if request.method == 'POST' and pode_editar:
+        # Aviso de sobrescrita (item 3b, 27/10/2026) — mesmo padrão já usado do lado CAMF
+        # (`portal/revisao.py`): `dt_atualizacao` (já existe, auto_now) como token de versão, sem
+        # schema novo. Só bloqueia quando o token veio preenchido — os mini-formulários de
+        # evidência (forms separados, sem esse campo) não são afetados.
+        token_esperado = request.POST.get('dt_atualizacao_esperada', '')
+        if token_esperado and token_esperado != registro.dt_atualizacao.isoformat():
+            messages.warning(request, 'Outra pessoa salvou este relatório enquanto você editava — '
+                                      'confira o que mudou (seção "Edições de campo") antes de salvar de novo.')
+            return redirect('portal:relatorio_editar', pk=pk)
         acao = request.POST.get('acao')
         if criterios_editaveis is not None and acao not in (
                 'evidencia', 'remover_evidencia', 'declarar_atendido_por_produto'):
@@ -1107,6 +1165,13 @@ def relatorio_editar_view(request, pk):
                 messages.warning(request, 'Ainda falta preencher: '
                                  + ', '.join(f['rotulo'] for f in faltando) + '.')
             return redirect('portal:relatorio_editar', pk=pk)
+
+    # Indicador de presença "Em preenchimento" (item 3b, 27/10/2026): quem já tinha a ficha
+    # marcada (se ainda dentro da janela, outra pessoa) entra no banner ANTES de marcar esta
+    # visita por cima — senão a própria marcação apagaria o que a gente quer avisar.
+    quem_esta_editando = _quem_esta_editando(registro, excluir_usuario_id=request.user.id)
+    if pode_editar:
+        _marcar_em_preenchimento(registro, request.user)
 
     # Sem cálculo quando a declaração de "sem demanda" está marcada, mesmo com Execução
     # "Concluída" (achado do João, 16/10/2026 — ver `_vale_nota`): não há nada a avaliar.
@@ -1274,6 +1339,8 @@ def relatorio_editar_view(request, pk):
 
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': True, 'registro': registro, 'erros': erros, 'dados': dados,
+        'dt_atualizacao_token': registro.dt_atualizacao.isoformat(),
+        'quem_esta_editando': quem_esta_editando,
         'prazo_sugerido': prazo_sugerido,
         'exec_sugerido': exec_sugerido,
         'vence_neste_mes': vence_neste_mes,

@@ -225,8 +225,12 @@ def revisao_lista_view(request):
     # Indicador de "2ª devolutiva" etc. (achado do João, 27/10/2026) — uma query em lote, não
     # por linha.
     devolutivas = _devolutivas_por_pk([l['reg'] for l in linhas_pendentes])
+    from portal.relatorio import _quem_esta_editando
     for l in linhas_pendentes:
         l['qtd_devolutivas'] = devolutivas.get(l['reg'].pk, 0)
+        # Indicador de presença "Em preenchimento" (item 3b, 27/10/2026) — mesma mecânica do lado
+        # ATI, pílula extra na lista de pendentes.
+        l['em_preenchimento'] = _quem_esta_editando(l['reg'], excluir_usuario_id=request.user.id)
 
     # Fase 5, "Atualização de implementação — 17/10/2026": a devolução pra ATI mora aqui agora
     # (não mais no Consolidado) — checkbox por linha, só nas que têm veredito Incompleto/Rejeitado
@@ -592,6 +596,19 @@ def _devolutivas_por_pk(regs):
 
 
 @login_required(login_url='portal:login')
+def revisao_heartbeat_view(request, pk):
+    """Item 3b (27/10/2026): mesmo heartbeat do lado ATI (`relatorio.relatorio_heartbeat_view`),
+    pro lado CAMF — só POST, só de quem é staff."""
+    if request.method != 'POST':
+        return JsonResponse({'ok': False}, status=405)
+    _exigir_staff(request)
+    reg = get_object_or_404(registro_entrega, pk=pk)
+    from portal.relatorio import _marcar_em_preenchimento
+    _marcar_em_preenchimento(reg, request.user)
+    return JsonResponse({'ok': True})
+
+
+@login_required(login_url='portal:login')
 def revisao_detalhe_view(request, pk):
     _exigir_staff(request)
     from camf.models import meta_padrao_monitoramento_criterio
@@ -755,6 +772,11 @@ def revisao_detalhe_view(request, pk):
     espacos_trimestre, espacos_total, espacos_trimestre_label = _espacos_trimestre(reg)
     from portal.relatorio import _historico_edicoes   # item 3 (27/10/2026) — CAMF nunca filtra
     historico_edicoes = _historico_edicoes(reg)
+    # Indicador de presença "Em preenchimento" (item 3b, 27/10/2026) — vale pros dois lados, mesma
+    # tabela: quem já tinha a ficha marcada entra no banner ANTES de marcar esta visita por cima.
+    from portal.relatorio import _marcar_em_preenchimento, _quem_esta_editando
+    quem_esta_editando = _quem_esta_editando(reg, excluir_usuario_id=request.user.id)
+    _marcar_em_preenchimento(reg, request.user)
 
     return render(request, 'portal/revisao_detalhe.html', {
         'pagina_ativa': 'revisao',
@@ -774,6 +796,7 @@ def revisao_detalhe_view(request, pk):
         # Rejeitado ainda são só rascunho enquanto não passam pela devolução da aba Revisão.
         'ja_devolvido': not _oculta_status_da_ati(reg),
         'qtd_devolutivas': _qtd_devolutivas(reg),
+        'quem_esta_editando': quem_esta_editando,
     })
 
 

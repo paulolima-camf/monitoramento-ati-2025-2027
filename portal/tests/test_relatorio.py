@@ -10,6 +10,7 @@ outra ATI recebe 404; a CAMF baixa).
 import io
 import tempfile
 import zipfile
+from datetime import timedelta
 from decimal import Decimal
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -231,6 +232,70 @@ class TelasRelatorio(MonitoramentoBase):
         r = c.get(reverse('portal:relatorio_editar', args=[reg.pk]))
         self.assertIn('metodologia', r.context['legendas_edicao'])
         self.assertContains(r, f'Preenchido por {self.user_nacab.username}')
+
+    def _segundo_usuario_nacab(self):
+        from django.contrib.auth.models import Group, User
+        from ati_camf.models import usuario_instituicao
+        user = User.objects.create_user('outro.nacab', password='apenas-para-teste-nao-e-credencial')
+        user.groups.add(Group.objects.get(name='ATI'))
+        usuario_instituicao.objects.create(usuario=user, instituicao=self.nacab)
+        return user
+
+    def test_banner_em_preenchimento_aparece_so_pra_outra_pessoa(self):
+        """Item 3b (27/10/2026): abrir a ficha marca `editando_por`/`editando_desde` — outra
+        pessoa que abrir depois vê o banner; a própria pessoa que está editando, não."""
+        outro = self._segundo_usuario_nacab()
+        reg = registro_entrega.objects.create(
+            id_externo='y-pres', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        reg.refresh_from_db()
+        self.assertEqual(reg.editando_por, self.user_nacab)
+
+        r_mesma_pessoa = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertIsNone(r_mesma_pessoa.context['quem_esta_editando'])
+
+        r_outra_pessoa = self.entrar(outro).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertIsNotNone(r_outra_pessoa.context['quem_esta_editando'])
+        self.assertContains(r_outra_pessoa, 'já está com esta ficha aberta')
+
+    def test_banner_em_preenchimento_nao_aparece_depois_de_expirar(self):
+        reg = registro_entrega.objects.create(
+            id_externo='y-exp', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09',
+            editando_por=self._segundo_usuario_nacab(),
+            editando_desde=timezone.now() - timedelta(minutes=11))
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertIsNone(r.context['quem_esta_editando'])
+
+    def test_heartbeat_renova_editando_desde(self):
+        reg = registro_entrega.objects.create(
+            id_externo='y-hb', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        c = self.entrar(self.user_nacab)
+        r = c.post(reverse('portal:relatorio_heartbeat', args=[reg.pk]))
+        self.assertEqual(r.status_code, 200)
+        reg.refresh_from_db()
+        self.assertEqual(reg.editando_por, self.user_nacab)
+        self.assertIsNotNone(reg.editando_desde)
+
+    def test_aviso_sobrescrita_nao_salva_com_token_desatualizado(self):
+        """Item 3b (27/10/2026): mesmo padrão já usado do lado CAMF — se `dt_atualizacao` mudou
+        desde que a página foi carregada, avisa e NÃO sobrescreve."""
+        reg = registro_entrega.objects.create(
+            id_externo='y-tok', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', justificativa='original')
+        c = self.entrar(self.user_nacab)
+        token_velho = reg.dt_atualizacao.isoformat()
+        reg.justificativa = 'mudou por fora'
+        reg.save()   # simula outra pessoa salvando entre o GET e o POST desta
+        r = c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'concluida',
+            'situacao_prazo': 'dentro', 'justificativa': 'eu tentei salvar',
+            'dt_atualizacao_esperada': token_velho}, follow=True)
+        self.assertContains(r, 'Outra pessoa salvou este relatório')
+        reg.refresh_from_db()
+        self.assertEqual(reg.justificativa, 'mudou por fora')
 
     def test_editar_aceita_quantidade_com_virgula(self):
         """Bug relatado em 07/10/2026: campo era `type="number"`, que descarta silenciosamente
@@ -766,6 +831,22 @@ class IndicadorPanorama(MonitoramentoBase):
         self._com_entrega_datada()
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
         self.assertContains(r, 'pill-muted')
+
+    def test_pilula_em_preenchimento_no_panorama(self):
+        """Item 3b (27/10/2026): pílula "Em preenchimento por Fulano" ao lado do status do envio,
+        quando outra pessoa tem a ficha aberta agora."""
+        from django.contrib.auth.models import Group, User
+        from ati_camf.models import usuario_instituicao
+        self._com_entrega_datada()
+        outro = User.objects.create_user('outro.nacab2', password='apenas-para-teste-nao-e-credencial')
+        outro.groups.add(Group.objects.get(name='ATI'))
+        usuario_instituicao.objects.create(usuario=outro, instituicao=self.nacab)
+        reg = registro_entrega.objects.create(
+            id_externo='y-pan', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        self.entrar(outro).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'Em preenchimento por outro.nacab2')
 
     def test_prazo_limite_trimestre_destacado(self):
         """Fase 6, item B (16-17/10/2026) — setembro/2026 (grupo padrao) cai no 3º Trimestre de
