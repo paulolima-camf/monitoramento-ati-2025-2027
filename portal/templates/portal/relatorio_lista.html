@@ -27,6 +27,45 @@
   <div class="field-hint" style="margin:0;">Prazo contratual (Cláusula 3.4) — não trava o envio; metas sem registro depois dele entram como "Não Entregue" (nota 0) na nota do trimestre.</div>
 </div>
 
+{% comment %}
+Filtros antes de "Ver nota do trimestre" (achado do João, 27/10/2026, comparando com o mockup do
+artefato — a ordem real estava invertida): Mês/Região/Plano de Trabalho + "Novo relatório" ficam
+logo após o prazo, e só depois vem o quadro de nota do trimestre.
+{% endcomment %}
+<div class="panel">
+  <div class="panel-head">
+    <div>
+      <form method="get" class="inline-form">
+        <label for="mes" class="field-inline-label">Mês:</label>
+        <select id="mes" name="mes" onchange="this.form.submit()">
+          {% for m in meses %}<option value="{{ m.valor }}" {% if m.valor == mes_valor %}selected{% endif %}>{{ m.display }}</option>{% endfor %}
+        </select>
+        {% if regioes|length > 1 %}
+        <label for="regiao" class="field-inline-label">Região:</label>
+        <select id="regiao" name="regiao" onchange="this.form.submit()">
+          <option value="">Todas</option>
+          {% for r in regioes %}<option value="{{ r.id }}" {% if regiao_sel == r.id|stringformat:'s' %}selected{% endif %}>{{ r.codigo }}</option>{% endfor %}
+        </select>
+        {% endif %}
+        <label for="plano" class="field-inline-label">Plano de Trabalho:</label>
+        <select id="plano" name="plano" onchange="this.form.submit()">
+          <option value="">Todos</option>
+          <option value="anexo_i1" {% if plano_sel == 'anexo_i1' %}selected{% endif %}>Anexo I.1</option>
+          <option value="pi" {% if plano_sel == 'pi' %}selected{% endif %}>Participação Informada</option>
+        </select>
+        <noscript><button type="submit" class="btn btn-ghost btn-sm">Ver</button></noscript>
+      </form>
+    </div>
+    {% if pode_registrar %}
+    <div class="btn-row">
+      <a class="btn btn-primary btn-sm" href="{% url 'portal:relatorio_novo' %}">
+        <svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        Novo relatório</a>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
 <details class="panel">
   <summary class="panel-head" style="cursor:pointer;"><div><h3>Ver nota do trimestre (autodeclarada) ▾</h3></div></summary>
   <div class="panel-body pad">
@@ -131,37 +170,6 @@
 </details>
 
 <div class="panel">
-  <div class="panel-head">
-    <div>
-      <form method="get" class="inline-form">
-        <label for="mes" class="field-inline-label">Mês:</label>
-        <select id="mes" name="mes" onchange="this.form.submit()">
-          {% for m in meses %}<option value="{{ m.valor }}" {% if m.valor == mes_valor %}selected{% endif %}>{{ m.display }}</option>{% endfor %}
-        </select>
-        {% if regioes|length > 1 %}
-        <label for="regiao" class="field-inline-label">Região:</label>
-        <select id="regiao" name="regiao" onchange="this.form.submit()">
-          <option value="">Todas</option>
-          {% for r in regioes %}<option value="{{ r.id }}" {% if regiao_sel == r.id|stringformat:'s' %}selected{% endif %}>{{ r.codigo }}</option>{% endfor %}
-        </select>
-        {% endif %}
-        <label for="plano" class="field-inline-label">Plano de Trabalho:</label>
-        <select id="plano" name="plano" onchange="this.form.submit()">
-          <option value="">Todos</option>
-          <option value="anexo_i1" {% if plano_sel == 'anexo_i1' %}selected{% endif %}>Anexo I.1</option>
-          <option value="pi" {% if plano_sel == 'pi' %}selected{% endif %}>Participação Informada</option>
-        </select>
-        <noscript><button type="submit" class="btn btn-ghost btn-sm">Ver</button></noscript>
-      </form>
-    </div>
-    {% if pode_registrar %}
-    <div class="btn-row">
-      <a class="btn btn-primary btn-sm" href="{% url 'portal:relatorio_novo' %}">
-        <svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-        Novo relatório</a>
-    </div>
-    {% endif %}
-  </div>
 
   {% for bloco in blocos %}
   <div class="table-wrap">
@@ -169,7 +177,7 @@
     {% if bloco.linhas %}
     <table class="data">
       <thead>
-        <tr><th>ID Meta</th><th>Descrição</th><th>Região</th><th>Prazo</th><th>Execução</th><th>Status do envio</th><th></th></tr>
+        <tr><th>ID Meta</th><th>Descrição</th><th>Região</th><th>Prazo</th><th>Execução</th><th>Preenchimento</th><th></th></tr>
       </thead>
       <tbody>
         {% for l in bloco.linhas %}
@@ -209,7 +217,7 @@
       após o ciclo") — a ATI pode registrá-las em qualquer mês.</p>
     <div class="table-wrap">
       <table class="data">
-        <thead><tr><th>ID Meta</th><th>Descrição</th><th>Região</th><th>Status do envio</th><th></th></tr></thead>
+        <thead><tr><th>ID Meta</th><th>Descrição</th><th>Região</th><th>Preenchimento</th><th></th></tr></thead>
         <tbody>
           {% for l in bloco.sem_data %}
           {% if l.registro %}

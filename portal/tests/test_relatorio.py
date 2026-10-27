@@ -1054,19 +1054,28 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertContains(r, 'incompleto')
         self.assertContains(r, 'Enviado em')
 
+    def test_filtros_vem_antes_de_ver_nota_do_trimestre(self):
+        """Achado do João, 27/10/2026, comparando com o mockup do artefato: a ordem real estava
+        invertida (nota do trimestre antes dos filtros) — o mockup já tinha a ordem certa."""
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        html = r.content.decode()
+        self.assertLess(html.index('name="mes"'), html.index('Ver nota do trimestre'))
+
     def test_colunas_renomeadas_e_prazo_destacado(self):
         """Fase 1c, item J (15/10/2026): "Status"/"Envio"/"Entrega prevista" viram "Execução"/
-        "Status do envio"/"Prazo". Achado do João, 16/10/2026: a coluna Prazo destaca "Vence
-        este mês" (sem repetir a data — a tela já filtra por mês) pra entrega dentro do mês
-        selecionado; o dia exato fica só no tooltip."""
+        "Status do envio"/"Prazo" — "Status do envio" virou "Preenchimento" em 27/10/2026 (o nome
+        já descrevia completude do preenchimento, não só se foi enviado). Achado do João,
+        16/10/2026: a coluna Prazo destaca "Vence este mês" (sem repetir a data — a tela já filtra
+        por mês) pra entrega dentro do mês selecionado; o dia exato fica só no tooltip."""
         self._com_entrega_datada()
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
         self.assertContains(r, '<th>Execução</th>')
-        self.assertContains(r, '<th>Status do envio</th>')
+        self.assertContains(r, '<th>Preenchimento</th>')
         self.assertContains(r, '<th>Prazo</th>')
         self.assertNotContains(r, '<th>Status</th>')
         self.assertNotContains(r, '<th>Envio</th>')
         self.assertNotContains(r, '<th>Entrega prevista</th>')
+        self.assertNotContains(r, '<th>Status do envio</th>')
         self.assertContains(r, 'Vence este mês')
         self.assertContains(r, 'title="15/09/2026"')
 
@@ -1092,7 +1101,7 @@ class IndicadorPanorama(MonitoramentoBase):
 
     def test_execucao_vira_pilula_colorida(self):
         """Achado do João, 16/10/2026: a coluna "Execução" era texto puro — ganha pílula
-        colorida igual às outras colunas ("Status do envio"/"Prazo")."""
+        colorida igual às outras colunas ("Preenchimento"/"Prazo")."""
         self._com_entrega_datada()
         registro_entrega.objects.create(
             id_externo='exec1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,

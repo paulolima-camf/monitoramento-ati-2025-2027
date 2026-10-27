@@ -70,7 +70,8 @@ def classe_situacao(situacao):
 
 
 # Achado do João, 16/10/2026: a coluna "Execução" do panorama era só texto puro, sem destaque
-# visual nenhum (diferente de "Status do envio"/"Prazo", que já são pílulas coloridas) — por
+# visual nenhum (diferente de "Preenchimento"/"Prazo", que já são pílulas coloridas — "Status do
+# envio" virou "Preenchimento" em 27/10/2026, o nome já descrevia completude, não só envio) — por
 # CÓDIGO (`situacao_execucao`, estável), não por nome exibido, já que o filtro é usado direto
 # sobre o campo do model, não sobre o texto traduzido.
 _CORES_EXECUCAO = {
