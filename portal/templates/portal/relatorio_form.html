@@ -526,7 +526,19 @@
 
 {% if editando %}
 <div class="panel" data-bloco="avaliacao">
-  <div class="panel-head"><div><h3>{% if devolvida %}Nota prévia da CAMF{% else %}Notas (prévia){% endif %}</h3><div class="nome-sql">ver explicação/monitoramento.md</div></div></div>
+  <div class="panel-head">
+    <div><h3>{% if devolvida %}Nota prévia da CAMF{% else %}Notas (prévia){% endif %}</h3><div class="nome-sql">ver explicação/monitoramento.md</div></div>
+    <!-- "Status da Revisão" (item 13, 27/10/2026, pedido do João no lugar da prévia de status
+         autodeclarada, descartada): cinza em rascunho (nada enviado ainda), laranja quando
+         enviado mas ainda sem devolutiva (continua "Pendente" pra ATI até lá), e o status real da
+         CAMF quando já devolvida. -->
+    {% if devolvida %}
+      {% if registro.status == 'validado' %}<span class="pill pill-good">Validado</span>
+      {% elif registro.status == 'incompleto' %}<span class="pill pill-warn">Incompleto</span>
+      {% elif registro.status == 'rejeitado' %}<span class="pill pill-bad">Rejeitado</span>{% endif %}
+    {% elif registro.enviado_em %}<span class="pill pill-warn">Pendente</span>
+    {% else %}<span class="pill pill-muted">Pendente</span>{% endif %}
+  </div>
   <div class="panel-body pad">
     {% if devolvida %}
     <div class="aviso-correlacao" id="nota-previa-camf">
@@ -538,16 +550,18 @@
       Sem cálculo de nota — declaração de "sem demanda" marcada. A CAMF decide na revisão se
       aceita (nota fica fora do cálculo do mês) ou se a ATI precisa enviar normalmente.
     </div>
-    <table class="data" id="tabela-notas" {% if registro.sem_demanda_no_mes %}hidden{% endif %}>
-      <tbody>
-        <tr><th>Nota de prazo</th><td id="nota-prazo-valor">{{ notas.nota_prazo|default:"—" }}</td><td class="field-hint" id="nota-prazo-faixa"></td></tr>
-        <tr><th>Nota de qualidade</th><td id="nota-qualidade-valor">{{ notas.nota_qualidade|default:"—" }}</td><td class="field-hint">100% dos critérios = 10 · no mínimo 50% = 7 · abaixo de 50% = 4 · nenhum = 0</td></tr>
-        <tr><th>Nota de quantidade</th><td id="nota-quantidade-valor">{{ notas.nota_quantidade|default:"—" }}</td><td class="field-hint" id="nota-quantidade-faixa"></td></tr>
-        <tr><th>Nota do item (com pesquisa, teto 8,5)</th><td><strong id="nota-item-valor">{{ notas.nota_item|default:"—" }}</strong></td><td class="field-hint" id="composicao-cp"></td></tr>
-        <tr><th>Nota do item (sem pesquisa, teto 10)</th><td><strong id="nota-item-sp-valor">{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></td><td class="field-hint" id="composicao-sp"></td></tr>
-      </tbody>
-    </table>
-    <p class="field-hint" id="legenda-notas" {% if registro.sem_demanda_no_mes %}hidden{% endif %}>A de prazo e a de quantidade atualizam ao digitar (prévia, sem salvar);
+    <div id="tabela-notas" {% if registro.sem_demanda_no_mes %}hidden{% endif %}>
+      <div class="stats-notas">
+        <div class="stat-nota"><div class="rotulo">Prazo</div><div class="valor" id="nota-prazo-valor">{{ notas.nota_prazo|default:"—" }}</div><div class="field-hint" id="nota-prazo-faixa"></div></div>
+        <div class="stat-nota"><div class="rotulo">Qualidade</div><div class="valor" id="nota-qualidade-valor">{{ notas.nota_qualidade|default:"—" }}</div><div class="field-hint">100%=10 · 50%+=7 · abaixo=4 · nenhum=0</div></div>
+        <div class="stat-nota"><div class="rotulo">Quantidade</div><div class="valor" id="nota-quantidade-valor">{{ notas.nota_quantidade|default:"—" }}</div><div class="field-hint" id="nota-quantidade-faixa"></div></div>
+      </div>
+      <div class="notas-item-par">
+        <div class="nota-item-card"><div class="rotulo">Nota do item — com pesquisa</div><div class="valor" id="nota-item-valor">{{ notas.nota_item|default:"—" }}</div><div class="teto" id="composicao-cp"></div></div>
+        <div class="nota-item-card"><div class="rotulo">Nota do item — sem pesquisa</div><div class="valor" id="nota-item-sp-valor">{{ notas.nota_item_sem_pesquisa|default:"—" }}</div><div class="teto" id="composicao-sp"></div></div>
+      </div>
+    </div>
+    <p class="field-hint" id="legenda-notas" style="margin-top:10px;" {% if registro.sem_demanda_no_mes %}hidden{% endif %}>A de prazo e a de quantidade atualizam ao digitar (prévia, sem salvar);
       a de qualidade só atualiza depois de anexar um arquivo — e as notas do item, que somam as
       três, acompanham a mais lenta das duas. Tudo é recalculado de verdade ao salvar.</p>
   </div>

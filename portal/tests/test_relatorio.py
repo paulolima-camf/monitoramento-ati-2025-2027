@@ -1054,6 +1054,35 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertContains(r, 'incompleto')
         self.assertContains(r, 'Enviado em')
 
+    def test_badge_status_da_revisao_rascunho_cinza(self):
+        """Item 13 (27/10/2026) — painel "Notas (prévia)" ganha a etiqueta "Status da Revisão":
+        cinza/"Pendente" enquanto nada foi enviado."""
+        reg = registro_entrega.objects.create(
+            id_externo='sr1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, '<span class="pill pill-muted">Pendente</span>')
+
+    def test_badge_status_da_revisao_enviado_laranja(self):
+        """Enviado mas ainda sem devolutiva: continua "Pendente" pra ATI, mas destacado (laranja)
+        — já saiu da mão dela."""
+        from django.utils import timezone
+        reg = registro_entrega.objects.create(
+            id_externo='sr2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            enviado_em=timezone.now())
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, '<span class="pill pill-warn">Pendente</span>')
+
+    def test_badge_status_da_revisao_devolvida_mostra_status_real(self):
+        """Devolvida (Incompleto) — a etiqueta mostra o status real da CAMF, não mais "Pendente"."""
+        reg = registro_entrega.objects.create(
+            id_externo='sr3', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            status='incompleto', complementacao_prazo='2026-11-05')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, '<span class="pill pill-warn">Incompleto</span>')
+
     def test_filtros_vem_antes_de_ver_nota_do_trimestre(self):
         """Achado do João, 27/10/2026, comparando com o mockup do artefato: a ordem real estava
         invertida (nota do trimestre antes dos filtros) — o mockup já tinha a ordem certa."""
