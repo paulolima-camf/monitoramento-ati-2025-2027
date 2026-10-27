@@ -316,8 +316,10 @@
       <label for="dt_entrega">Data de entrega (real)</label>
       <input type="date" id="dt_entrega" name="dt_entrega" form="form-relatorio" value="{{ dados.dt_entrega }}" {% if devolucao_restrita %}disabled{% endif %}>
       <div class="field-hint">A data real da entrega — é contra a data prevista que a nota de prazo é calculada.</div>
-      {% if comentario_prazo_camf %}<div class="field-hint aviso-correlacao">Comentário da CAMF: "{{ comentario_prazo_camf }}"</div>{% endif %}
     </div>
+    {% if comentario_prazo_camf %}
+    <div class="aviso-correlacao"><strong>Comentário da CAMF — prazo:</strong> {{ comentario_prazo_camf }}</div>
+    {% endif %}
 
     <div class="anexo-slot" id="produto-principal">
       <div class="anexo-slot-info">Produto principal
@@ -337,9 +339,6 @@
         </span>
         {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
       </div>
-      {% if comentario_produto_principal_camf %}
-      <div class="field-hint aviso-correlacao">Comentário da CAMF: "{{ comentario_produto_principal_camf }}"</div>
-      {% endif %}
       {% if pode_editar and not devolucao_restrita %}
       <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
         {% csrf_token %}
@@ -352,6 +351,9 @@
       </form>
       {% endif %}
     </div>
+    {% if comentario_produto_principal_camf %}
+    <div class="aviso-correlacao"><strong>Comentário da CAMF — produto principal:</strong> {{ comentario_produto_principal_camf }}</div>
+    {% endif %}
 
     <div data-bloco="criterios_qualidade">
       {% if permite_sem_demanda %}<p class="field-hint">Os critérios abaixo ficam dispensados se "Não houve demanda/ocorrência este mês" (perto de "Outros documentos") estiver marcado e aceito pela CAMF.</p>{% endif %}
@@ -378,9 +380,6 @@
           </span>
           {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
         </div>
-        {% if info.comentario_camf %}
-        <div class="field-hint aviso-correlacao">Comentário da CAMF: "{{ info.comentario_camf }}"</div>
-        {% endif %}
         {% if info.editavel %}
         <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
           {% csrf_token %}
@@ -402,6 +401,9 @@
         {% endif %}
         {% endif %}
       </div>
+      {% if info.comentario_camf %}
+      <div class="aviso-correlacao"><strong>Comentário da CAMF — {{ info.criterio_qualidade.nome }}:</strong> {{ info.comentario_camf }}</div>
+      {% endif %}
       {% empty %}<p class="field-hint">Esta meta não exige critério de qualidade.</p>{% endfor %}
     </div>
 
@@ -464,8 +466,10 @@
       <label for="qtd_metas_aplicadas">Quantidade aplicada</label>
       <input type="text" inputmode="decimal" id="qtd_metas_aplicadas" name="qtd_metas_aplicadas" form="form-relatorio" value="{{ dados.qtd_metas_aplicadas }}" {% if devolucao_restrita %}disabled{% endif %}>
       <div class="field-hint">Só para metas quantitativas — define a nota de quantidade pela faixa da região. Use ponto ou vírgula para decimal.{% if permite_sem_demanda %} Dispensada se "Não houve demanda/ocorrência este mês" estiver marcado e aceito pela CAMF.{% endif %}</div>
-      {% if comentario_quantidade_camf %}<div class="field-hint aviso-correlacao">Comentário da CAMF: "{{ comentario_quantidade_camf }}"</div>{% endif %}
     </div>
+    {% if comentario_quantidade_camf %}
+    <div class="aviso-correlacao"><strong>Comentário da CAMF — quantidade:</strong> {{ comentario_quantidade_camf }}</div>
+    {% endif %}
 
     {% if espacos_trimestre is not None %}
     <div class="field field-wide" data-bloco="espacos_acumulado">
