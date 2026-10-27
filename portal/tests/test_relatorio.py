@@ -179,6 +179,23 @@ class TelasRelatorio(MonitoramentoBase):
         self.assertEqual(reg.metodologia, 'assim')
         self.assertEqual(reg.nota_quantidade, 10)
 
+    def test_salva_comentario_de_entregas_e_evidencias(self):
+        """Item 2/9 (27/10/2026): campo novo no fim da Seção 3, mesmo tratamento dos demais
+        campos de texto (CAMPOS_TEXTO) — salva no rascunho e volta preenchido na tela."""
+        reg = registro_entrega.objects.create(
+            id_externo='y-com', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        c = self.entrar(self.user_nacab)
+        r = c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'concluida',
+            'situacao_prazo': 'dentro',
+            'comentario_entrega_ati': 'Anexei a ata da reunião como evidência.'})
+        self.assertRedirects(r, reverse('portal:relatorio_editar', args=[reg.pk]))
+        reg.refresh_from_db()
+        self.assertEqual(reg.comentario_entrega_ati, 'Anexei a ata da reunião como evidência.')
+        r = c.get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'Anexei a ata da reunião como evidência.')
+
     def test_editar_aceita_quantidade_com_virgula(self):
         """Bug relatado em 07/10/2026: campo era `type="number"`, que descarta silenciosamente
         valor com vírgula decimal (comum no Brasil) sem mostrar erro nenhum. Virou campo de

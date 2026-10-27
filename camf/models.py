@@ -564,6 +564,15 @@ class registro_entrega(models.Model):
     qtd_metas_aplicadas_revisada = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True,
         verbose_name='Quantidade aplicada (revisada pela CAMF)',
         db_comment='Quando preenchida, substitui qtd_metas_aplicadas no cálculo de nota_quantidade.')
+    # --- Comentário de entregas/evidências da ATI (item 2/9, desenho confirmado 27/10/2026): campo
+    # único, livre, no fim da Seção 3 — serve três propósitos sem desenho bespoke pra nenhum deles:
+    # comentário geral sobre o que foi entregue, contestação da ATI quando a CAMF revisa
+    # dt_entrega/qtd_metas_aplicadas (item 8, valor revisado continua travado — isto é só o
+    # contraponto por escrito), e histórico entre devolutivas (resolvido pela trilha de auditoria
+    # por campo do item 3, sem versionamento próprio aqui). Editável enquanto rascunho, trava no
+    # envio — mesma regra dos demais campos.
+    comentario_entrega_ati = models.TextField(blank=True, null=True, verbose_name='Comentário sobre entregas e evidências',
+        db_comment='Comentário livre da ATI sobre o que foi entregue; também usado para contestar por escrito prazo/quantidade revisados pela CAMF.')
     # --- Snapshot pré-rejeição (achado 19/10/2026): "Rejeitado" zera nota_* na hora (ver item C),
     # mas enquanto a meta não for DEVOLVIDA (enviado_em ainda preenchido), isso é só rascunho
     # interno da CAMF — a ATI não pode ver o 0 ainda. Guarda aqui o valor de ANTES da rejeição,

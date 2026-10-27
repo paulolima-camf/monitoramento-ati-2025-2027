@@ -38,7 +38,7 @@ from .views import escopo_do_usuario, instituicoes_do_usuario
 
 # Campos de texto do relatório (nome do input = nome do campo no model).
 CAMPOS_TEXTO = ['justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos',
-                'acomp_camf_descricao']
+                'acomp_camf_descricao', 'comentario_entrega_ati']
 
 # Estados de rascunho a partir dos quais dá pra clicar "Enviar" no panorama (Fase 1c, item I,
 # 15/10/2026): enviar incompleto passou a ser permitido, com alerta — deixou de exigir
@@ -872,7 +872,7 @@ def relatorio_editar_view(request, pk):
     criterios_editaveis = _criterios_editaveis_na_devolucao(registro)
 
     if request.method == 'POST' and request.POST.get('acao') == 'autosave':
-        return _autosave_textos(registro, request.POST, pode_editar and criterios_editaveis is None)
+        return _autosave_textos(registro, request.POST, pode_editar, criterios_editaveis is not None)
 
     erros = []
     if request.method == 'POST' and pode_editar:
@@ -881,6 +881,14 @@ def relatorio_editar_view(request, pk):
                 'evidencia', 'remover_evidencia', 'declarar_atendido_por_produto'):
             # "Salvar rascunho" na devolução restrita (US-5.5): os campos travados não mudam, e o
             # que é editável (anexo de critério recusado) já foi gravado ao anexar.
+            # Item 8 (contestação, 27/10/2026): `comentario_entrega_ati` é a única exceção a essa
+            # trava — serve pra ATI contestar por escrito prazo/quantidade revisados pela CAMF sem
+            # poder sobrescrever os valores já oficializados.
+            if 'comentario_entrega_ati' in request.POST:
+                novo = (request.POST.get('comentario_entrega_ati') or '').strip() or None
+                if novo != registro.comentario_entrega_ati:
+                    registro.comentario_entrega_ati = novo
+                    registro.save(update_fields=['comentario_entrega_ati', 'dt_atualizacao'])
             messages.success(request, 'Rascunho salvo. Nesta devolução só os critérios recusados '
                                       'pela CAMF podem ser alterados — os anexos já ficam gravados.')
             return redirect('portal:relatorio_editar', pk=pk)
@@ -1347,14 +1355,22 @@ def _bloqueio_na_devolucao(registro, post, criterios_editaveis):
     return recusa   # "Salvar rascunho" do formulário principal: textos/execução/datas travados
 
 
-def _autosave_textos(registro, post, permitido):
+def _autosave_textos(registro, post, pode_editar, devolucao_restrita):
     """US-4.1 (20/10/2026): salvamento automático dos campos de texto, chamado pelo navegador
     alguns segundos depois de a pessoa parar de digitar. Bug relatado: digitava os textos, anexava
     uma imagem e o recarregamento da página apagava o que ainda não tinha sido salvo. Só grava os
-    campos de texto que vieram no pedido — nada de nota, situação ou vínculo."""
-    if not permitido:
+    campos de texto que vieram no pedido — nada de nota, situação ou vínculo.
+
+    Na devolução restrita (US-5.5), os textos normais ficam travados — exceto
+    `comentario_entrega_ati` (item 8, 27/10/2026), a contestação da ATI, que continua autosalvável
+    mesmo com os demais campos bloqueados."""
+    if not pode_editar:
+        return JsonResponse({'ok': False}, status=403)
+    if devolucao_restrita and 'comentario_entrega_ati' not in post:
         return JsonResponse({'ok': False}, status=403)
     campos = [c for c in CAMPOS_TEXTO if c in post]
+    if devolucao_restrita:
+        campos = [c for c in campos if c == 'comentario_entrega_ati']
     for campo in campos:
         setattr(registro, campo, (post.get(campo) or '').strip() or None)
     if campos:
@@ -1629,8 +1645,9 @@ def _avisos_espelho(meta):
 _CAMPOS_ESPELHO = [
     'situacao_execucao', 'situacao_prazo', 'dt_entrega', 'qtd_metas_aplicadas',
     'justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos',
-    'necessita_acomp_camf', 'acomp_camf_descricao', 'nota_prazo', 'nota_qualidade',
-    'nota_quantidade', 'nota_item', 'nota_item_sem_pesquisa', 'preenchido_por', 'enviado_em',
+    'necessita_acomp_camf', 'acomp_camf_descricao', 'comentario_entrega_ati', 'nota_prazo',
+    'nota_qualidade', 'nota_quantidade', 'nota_item', 'nota_item_sem_pesquisa', 'preenchido_por',
+    'enviado_em',
 ]
 
 

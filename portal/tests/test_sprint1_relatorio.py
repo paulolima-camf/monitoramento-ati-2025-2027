@@ -161,6 +161,26 @@ class SoOCriterioRecusadoNaDevolucao(CenarioDevolucao):
         r = self.c.post(self.url, {'acao': 'autosave', 'justificativa': 'x'})
         self.assertEqual(r.status_code, 403)
 
+    def test_contestacao_e_a_unica_exceção_na_devolucao_restrita(self):
+        """Item 8 (27/10/2026): `comentario_entrega_ati` continua editável mesmo com os demais
+        campos travados — é a contestação por escrito da ATI, sem poder sobrescrever o que a
+        CAMF já revisou."""
+        r = self.c.post(self.url, {'justificativa': 'mudei',
+                                   'comentario_entrega_ati': 'Já corrigi o anexo faltante.'},
+                        follow=True)
+        self.assertContains(r, 'Rascunho salvo')
+        self.reg.refresh_from_db()
+        self.assertEqual(self.reg.justificativa, 'texto da ATI')
+        self.assertEqual(self.reg.comentario_entrega_ati, 'Já corrigi o anexo faltante.')
+
+    def test_autosave_da_contestacao_na_devolucao_restrita(self):
+        r = self.c.post(self.url, {'acao': 'autosave', 'justificativa': 'x',
+                                   'comentario_entrega_ati': 'contesto a data revisada'})
+        self.assertEqual(r.status_code, 200)
+        self.reg.refresh_from_db()
+        self.assertEqual(self.reg.comentario_entrega_ati, 'contesto a data revisada')
+        self.assertEqual(self.reg.justificativa, 'texto da ATI')
+
     def test_botoes_salvar_e_enviar_devolutiva(self):
         """US-5.5."""
         r = self.c.get(self.url)

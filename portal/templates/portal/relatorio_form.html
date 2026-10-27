@@ -493,6 +493,13 @@
     </div>
     {% endif %}
 
+    <div class="field field-wide" data-bloco="comentario_entrega_ati">
+      <div class="form-section-title">Comentário sobre entregas e evidências</div>
+      <label for="comentario_entrega_ati">Comentário (opcional)</label>
+      <textarea id="comentario_entrega_ati" name="comentario_entrega_ati" form="form-relatorio" {% if not pode_editar %}disabled{% endif %}>{{ dados.comentario_entrega_ati }}</textarea>
+      <div class="field-hint">Observações sobre o que foi entregue neste mês{% if registro.dt_entrega_revisada or registro.qtd_metas_aplicadas_revisada %}, ou contraponto à data/quantidade revisada pela CAMF abaixo — o valor revisado continua valendo, mas a CAMF vê seu comentário na próxima revisão{% endif %}.</div>
+    </div>
+
   </div>
 </div>
 <script>
