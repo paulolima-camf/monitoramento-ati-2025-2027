@@ -54,6 +54,7 @@ urlpatterns = [
     path('revisao/', revisao.revisao_lista_view, name='revisao'),
     path('revisao/devolver/', revisao.revisao_devolver_view, name='revisao_devolver'),
     path('revisao/<int:pk>/', revisao.revisao_detalhe_view, name='revisao_detalhe'),
+    path('revisao/<int:pk>/previa-notas/', revisao.revisao_previa_notas_view, name='revisao_previa_notas'),
     path('revisao/<int:pk>/responder-acompanhamento/', revisao.revisao_responder_acomp_view,
         name='revisao_responder_acomp'),
     path('revisao/<int:pk>/individual/', revisao.revisao_individual_view, name='revisao_individual'),

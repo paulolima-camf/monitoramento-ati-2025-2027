@@ -25,7 +25,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import Count, Q
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -465,6 +465,37 @@ def _notas_revisadas(reg, regras, recusados_ids=None):
     finally:
         reg.dt_entrega, reg.qtd_metas_aplicadas = dt_original, qtd_original
     return notas
+
+
+@login_required(login_url='portal:login')
+def revisao_previa_notas_view(request, pk):
+    """Endpoint AJAX (item 6, 27/10/2026) — recalcula a prévia de notas ao vivo, conforme o
+    analista marca/desmarca critério ou digita prazo/quantidade revisados, sem reload de página e
+    sem gravar nada no banco. Reaproveita `_notas_revisadas`/`regras.calcular_notas` — a única
+    diferença é que os valores revisados vêm do POST (o que está na tela agora), não do banco."""
+    _exigir_staff(request)
+    from camf.models import meta_padrao_monitoramento_criterio
+    from camf import monitoramento_regras as regras
+    from django.utils.dateparse import parse_date
+
+    reg = get_object_or_404(registro_entrega, pk=pk, enviado_em__isnull=False)
+    dados = request.POST
+
+    dt_rev = (dados.get('dt_entrega_revisada') or '').strip()
+    reg.dt_entrega_revisada = parse_date(dt_rev) if dt_rev else None
+    qtd_rev = (dados.get('qtd_metas_aplicadas_revisada') or '').strip().replace(',', '.')
+    try:
+        reg.qtd_metas_aplicadas_revisada = Decimal(qtd_rev) if qtd_rev else None
+    except InvalidOperation:
+        reg.qtd_metas_aplicadas_revisada = None
+
+    criterios_ids = (meta_padrao_monitoramento_criterio.objects
+                     .filter(meta_padrao_monitoramento=reg.meta_padrao_monitoramento_id)
+                     .values_list('criterio_qualidade_id', flat=True))
+    recusados_ids = {cid for cid in criterios_ids if dados.get(f'recusar_criterio_{cid}') == '1'}
+
+    notas = _notas_revisadas(reg, regras, recusados_ids)
+    return JsonResponse({campo: ('—' if valor is None else str(valor)) for campo, valor in notas.items()})
 
 
 def _aplicar_notas_ao_registro(reg, notas):

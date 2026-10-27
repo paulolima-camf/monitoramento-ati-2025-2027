@@ -220,6 +220,37 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
         self.assertLess(r.context['notas']['nota_prazo'], Decimal('10.00'))  # prévia reflete a revisão
 
+    def test_previa_ao_vivo_recusa_criterio_sem_gravar_nada(self):
+        """Item 6 (27/10/2026) — endpoint AJAX pra recalcular sem reload nem salvar. Mesma régua
+        do `revisar_dados` (não grava em `nota_qualidade` do registro), só que sem precisar de
+        POST no form inteiro nem redirect."""
+        reg = self._registro_com_evidencia()
+        nota_qualidade_original = reg.nota_qualidade
+        c = self.entrar(self.user_camf)
+        r = c.post(reverse('portal:revisao_previa_notas', args=[reg.pk]),
+                  {f'recusar_criterio_{self.criterio.id}': '1'})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()['nota_qualidade'], '0')
+        reg.refresh_from_db()
+        self.assertEqual(reg.nota_qualidade, nota_qualidade_original)  # intocado no banco
+
+    def test_previa_ao_vivo_revisa_data_sem_gravar_nada(self):
+        reg = self._registro_com_evidencia()
+        c = self.entrar(self.user_camf)
+        r = c.post(reverse('portal:revisao_previa_notas', args=[reg.pk]),
+                  {'dt_entrega_revisada': '2026-11-01'})
+        self.assertEqual(r.status_code, 200)
+        self.assertLess(Decimal(r.json()['nota_prazo']), Decimal('10.00'))
+        reg.refresh_from_db()
+        self.assertIsNone(reg.dt_entrega_revisada)  # intocado no banco
+        self.assertEqual(reg.nota_prazo, Decimal('10.00'))
+
+    def test_previa_ao_vivo_exige_staff(self):
+        reg = self._registro_com_evidencia()
+        r = self.entrar(self.user_nacab).post(
+            reverse('portal:revisao_previa_notas', args=[reg.pk]), {})
+        self.assertEqual(r.status_code, 404)
+
     def test_comentario_prazo_e_quantidade_salvos_e_recuperados(self):
         """Achado 19/10/2026: o artefato original já previa comentário por item também pra prazo e
         quantidade, não só pra critério/produto principal."""

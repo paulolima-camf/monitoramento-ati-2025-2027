@@ -164,15 +164,15 @@
 <div class="revisao-col-lateral">
 
 <div class="panel">
-  <div class="panel-head"><div><h3>Notas (calculadas)</h3></div></div>
+  <div class="panel-head"><div><h3>Notas (calculadas)</h3><div class="nome-sql" id="previa-ao-vivo-status">ao vivo</div></div></div>
   <div class="panel-body pad">
     <table class="data">
       <tbody>
-        <tr><th>Nota de prazo</th><td>{{ notas.nota_prazo|default:"—" }}</td></tr>
-        <tr><th>Nota de qualidade</th><td>{{ notas.nota_qualidade|default:"—" }}</td></tr>
-        <tr><th>Nota de quantidade</th><td>{{ notas.nota_quantidade|default:"—" }}</td></tr>
-        <tr><th>Nota do item (com pesquisa)</th><td><strong>{{ notas.nota_item|default:"—" }}</strong></td></tr>
-        <tr><th>Nota do item (sem pesquisa)</th><td><strong>{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></td></tr>
+        <tr><th>Nota de prazo</th><td id="previa-nota_prazo">{{ notas.nota_prazo|default:"—" }}</td></tr>
+        <tr><th>Nota de qualidade</th><td id="previa-nota_qualidade">{{ notas.nota_qualidade|default:"—" }}</td></tr>
+        <tr><th>Nota de quantidade</th><td id="previa-nota_quantidade">{{ notas.nota_quantidade|default:"—" }}</td></tr>
+        <tr><th>Nota do item (com pesquisa)</th><td><strong id="previa-nota_item">{{ notas.nota_item|default:"—" }}</strong></td></tr>
+        <tr><th>Nota do item (sem pesquisa)</th><td><strong id="previa-nota_item_sem_pesquisa">{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></td></tr>
       </tbody>
     </table>
     <p class="field-hint">Prévia — já reflete os critérios recusados e a data/quantidade revisadas ao lado, mas é só pra conferência da CAMF: não
@@ -225,4 +225,48 @@
 
 </div>
 </div>
+<script>
+  // Prévia de nota ao vivo (item 6, 27/10/2026) — recalcula sem salvar nem recarregar a página,
+  // a cada mudança de critério recusado, data revisada ou quantidade revisada. Nunca interfere
+  // no "Salvar revisão de critérios e dados" — só lê os campos, não os altera.
+  (function () {
+    var url = '{% url "portal:revisao_previa_notas" registro.pk %}';
+    var status = document.getElementById('previa-ao-vivo-status');
+    var csrf = document.querySelector('[name=csrfmiddlewaretoken]');
+    var dtRevisada = document.getElementById('dt_entrega_revisada');
+    var qtdRevisada = document.getElementById('qtd_metas_aplicadas_revisada');
+    var checksRecusar = document.querySelectorAll('input[name^="recusar_criterio_"]');
+    if (!csrf || (!dtRevisada && !qtdRevisada && !checksRecusar.length)) { return; }
+
+    var timer = null;
+    function recalcular() {
+      var dados = new URLSearchParams();
+      if (dtRevisada) { dados.set('dt_entrega_revisada', dtRevisada.value); }
+      if (qtdRevisada) { dados.set('qtd_metas_aplicadas_revisada', qtdRevisada.value); }
+      checksRecusar.forEach(function (c) {
+        if (c.checked) { dados.set(c.name, '1'); }
+      });
+      if (status) { status.textContent = 'recalculando…'; }
+      fetch(url, {
+        method: 'POST', body: dados,
+        headers: { 'X-CSRFToken': csrf.value, 'X-Requested-With': 'XMLHttpRequest' },
+      }).then(function (r) { return r.json(); }).then(function (notas) {
+        Object.keys(notas).forEach(function (campo) {
+          var alvo = document.getElementById('previa-' + campo);
+          if (alvo) { alvo.textContent = notas[campo]; }
+        });
+        if (status) { status.textContent = 'ao vivo'; }
+      }).catch(function () {
+        if (status) { status.textContent = 'ao vivo'; }
+      });
+    }
+    function agendar() {
+      clearTimeout(timer);
+      timer = setTimeout(recalcular, 250);  // debounce — evita um fetch por tecla digitada
+    }
+    if (dtRevisada) { dtRevisada.addEventListener('input', agendar); }
+    if (qtdRevisada) { qtdRevisada.addEventListener('input', agendar); }
+    checksRecusar.forEach(function (c) { c.addEventListener('change', agendar); });
+  })();
+</script>
 {% endblock %}
