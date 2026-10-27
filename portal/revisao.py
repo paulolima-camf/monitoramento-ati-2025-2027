@@ -54,16 +54,44 @@ def _registros_enviados():
             .order_by('-enviado_em'))
 
 
-def _filtrar_por_ati(qs, ati_sel):
+def _filtrar_por_ati(qs, ati_sel, trimestre_sel=''):
     """Instituição não é FK direta do registro (sai da região) — filtra em Python, lista é pequena
-    (um relatório mensal por meta/região/mês, não por lançamento financeiro)."""
+    (um relatório mensal por meta/região/mês, não por lançamento financeiro). `trimestre_sel`
+    (achado do João comparando com o mockup "Monitoramento Metas", 24/10/2026 — só Plano de
+    Trabalho tinha entrado em 23/10, Região e Período ficaram de fora) também é filtrado aqui
+    porque depende do grupo (calendário) da região do próprio registro, não dá pra fazer no banco
+    sem um `case/when` — a lista já é pequena, mesmo raciocínio do filtro de ATI."""
     linhas = []
     for reg in qs:
+        if trimestre_sel and _trimestre_do_registro(reg) != trimestre_sel:
+            continue
         inst = _instituicao_do_registro(reg)
         if ati_sel and (inst is None or inst.nome.lower() != ati_sel.lower()):
             continue
         linhas.append({'reg': reg, 'inst': inst})
     return linhas
+
+
+def _trimestre_do_registro(reg):
+    """Rótulo do trimestre ("3º Trimestre de 2026") a que o mês do registro pertence, no
+    calendário (grupo) da PRÓPRIA região — o mesmo "AAAA-MM" pode cair em trimestres diferentes
+    dependendo do grupo (padrão × r1r2, ver `camf/catalogo_datas.py`)."""
+    ano, mes = cat.parse_mes(reg.periodo_avaliatorio)
+    return cat._rotulo_do_periodo(date(ano, mes, 1), reg.regiao.grupo_plano_trabalho)
+
+
+def _trimestres_disponiveis_revisao():
+    """Rótulos de trimestre presentes nos registros enviados, mais recente primeiro — pro filtro
+    de Período em Monitoramento Metas. Cada registro usa o calendário da própria região, então
+    não dá pra reaproveitar `_trimestres_disponiveis` (que assume um grupo só, como no
+    Consolidado) sem misturar regiões de grupos diferentes."""
+    vistos = {}
+    for reg in _registros_enviados().select_related('regiao'):
+        label = _trimestre_do_registro(reg)
+        if label not in vistos:
+            m = cat._RE_TRIMESTRE.search(label)
+            vistos[label] = (int(m.group(2)), int(m.group(1)))
+    return sorted(vistos, key=vistos.get, reverse=True)
 
 
 def _periodos_do_trimestre(dt_referencia, grupo):
@@ -128,15 +156,19 @@ def _filtrar_por_plano(qs, plano_sel):
     return qs
 
 
-def _relatorios_mensais(ati_sel='', periodo_sel='', plano_sel=''):
+def _relatorios_mensais(ati_sel='', periodo_sel='', plano_sel='', regiao_sel='', trimestre_sel=''):
     """Fase 5, item F2 (16/10/2026) — aba "Relatório Mensal" (1ª aba): uma linha por ATI × mês,
     não por meta. Só relatórios com pelo menos uma meta já enviada aparecem (mesmo escopo de
     `enviado_em` do resto da Revisão)."""
     qs = _filtrar_por_plano(_registros_enviados(), plano_sel)
     if periodo_sel:
         qs = qs.filter(periodo_avaliatorio=periodo_sel)
+    if regiao_sel:
+        qs = qs.filter(regiao_id=regiao_sel)
     grupos = {}
     for reg in qs:
+        if trimestre_sel and _trimestre_do_registro(reg) != trimestre_sel:
+            continue
         inst = _instituicao_do_registro(reg)
         if inst is None or (ati_sel and inst.nome.lower() != ati_sel.lower()):
             continue
@@ -159,6 +191,12 @@ def revisao_lista_view(request):
         aba = 'geral'
 
     ati_sel = request.GET.get('ati', '')
+    # Região e Período (trimestre) — pedido do João, 24/10/2026: estavam no mockup "Monitoramento
+    # Metas" mas só existem de fato no Consolidado Trimestral hoje; aqui entram como filtros a
+    # MAIS (Período é por trimestre, não substitui o filtro de Mês abaixo, que continua por mês
+    # específico dentro do trimestre).
+    regiao_sel = request.GET.get('regiao', '')
+    trimestre_sel = request.GET.get('trimestre', '')
     periodo_sel = request.GET.get('periodo', '')
     plano_sel = request.GET.get('plano', '')
     if plano_sel not in ('anexo_i1', 'pi'):
@@ -172,23 +210,31 @@ def revisao_lista_view(request):
     if periodo_sel:
         qs_pendentes = qs_pendentes.filter(periodo_avaliatorio=periodo_sel)
         qs_alertas = qs_alertas.filter(periodo_avaliatorio=periodo_sel)
+    if regiao_sel:
+        qs_pendentes = qs_pendentes.filter(regiao_id=regiao_sel)
+        qs_alertas = qs_alertas.filter(regiao_id=regiao_sel)
 
     status_sel = request.GET.get('status', '')
     if status_sel and aba == 'pendentes':
         qs_pendentes = qs_pendentes.filter(status=status_sel)
 
-    linhas_pendentes = _filtrar_por_ati(qs_pendentes, ati_sel)
-    linhas_alertas = _filtrar_por_ati(qs_alertas, ati_sel)
-    relatorios_mensais = _relatorios_mensais(ati_sel, periodo_sel, plano_sel)
+    linhas_pendentes = _filtrar_por_ati(qs_pendentes, ati_sel, trimestre_sel)
+    linhas_alertas = _filtrar_por_ati(qs_alertas, ati_sel, trimestre_sel)
+    relatorios_mensais = _relatorios_mensais(ati_sel, periodo_sel, plano_sel, regiao_sel, trimestre_sel)
 
     # Fase 5, "Atualização de implementação — 17/10/2026": a devolução pra ATI mora aqui agora
     # (não mais no Consolidado) — checkbox por linha, só nas que têm veredito Incompleto/Rejeitado
     # ainda não devolvido (`complementacao_prazo` vazio é o sinal de "ainda não devolvida").
+    # "Validado" entrou aqui em 24/10/2026 (achado do João) — usa `_validado_devolvido`
+    # (histórico) em vez de `complementacao_prazo`, que Validado nunca toca.
     pks_aguardando_devolucao = {
         l['reg'].pk for l in linhas_pendentes
-        if l['reg'].status in ('incompleto', 'rejeitado') and l['reg'].complementacao_prazo is None}
+        if (l['reg'].status in ('incompleto', 'rejeitado') and l['reg'].complementacao_prazo is None)
+        or (l['reg'].status == 'validado' and not _validado_devolvido(l['reg']))}
 
     atis = instituicao.objects.filter(instituicao_regiao__dt_fim__isnull=True).distinct().order_by('nome')
+    regioes = regiao.objects.filter(instituicao_regiao__dt_fim__isnull=True).distinct().order_by('codigo')
+    trimestres = _trimestres_disponiveis_revisao()
     periodos = (_registros_enviados().values_list('periodo_avaliatorio', flat=True)
                 .distinct().order_by('-periodo_avaliatorio'))
 
@@ -204,10 +250,10 @@ def revisao_lista_view(request):
         'total_pendentes': len(linhas_pendentes), 'total_alertas': len(linhas_alertas),
         'total_relatorios': len(relatorios_mensais),
         'pendentes': pendentes_count, 'alertas_abertos': alertas_abertos_count,
-        'atis': atis, 'periodos': periodos,
+        'atis': atis, 'periodos': periodos, 'regioes': regioes, 'trimestres': trimestres,
         'status_choices': registro_entrega._meta.get_field('status').choices,
         'status_sel': status_sel, 'ati_sel': ati_sel, 'periodo_sel': periodo_sel,
-        'plano_sel': plano_sel,
+        'plano_sel': plano_sel, 'regiao_sel': regiao_sel, 'trimestre_sel': trimestre_sel,
         'pks_aguardando_devolucao': pks_aguardando_devolucao,
         'total_aguardando_devolucao': len(pks_aguardando_devolucao),
         'prazo_min': PRAZO_COMPLEMENTACAO_MIN_DIAS, 'prazo_max': PRAZO_COMPLEMENTACAO_MAX_DIAS,
@@ -219,8 +265,9 @@ def revisao_devolver_view(request):
     """Fase 5, "Atualização de implementação — 17/10/2026": a devolução pra ATI sai do
     Consolidado Trimestral e passa a acontecer aqui, direto na aba "Revisão" — junto de onde o
     veredito é salvo. "Devolver selecionadas" usa os pks marcados; "Devolver todas" aplica a
-    TODAS as linhas aguardando devolução dentro do filtro já aplicado em cima (ATI/Mês/Status) —
-    nunca mais do que isso (nunca "todas as ATIs do sistema"). O prazo de complementação (1-30
+    TODAS as linhas aguardando devolução dentro do filtro já aplicado em cima (ATI/Região/
+    Período/Mês/Status) — nunca mais do que isso (nunca "todas as ATIs do sistema"). O prazo de
+    complementação (1-30
     dias corridos, escolhido aqui) nunca passa do limite legal (Cláusula 3.4, 15 dias úteis após
     o fim do trimestre de CADA registro — calculado por registro, já que o filtro pode misturar
     períodos diferentes quando "Mês" = Todos)."""
@@ -229,12 +276,18 @@ def revisao_devolver_view(request):
         return redirect('portal:revisao')
 
     ati_sel = request.POST.get('ati', '')
+    regiao_sel = request.POST.get('regiao', '')
+    trimestre_sel = request.POST.get('trimestre', '')
     periodo_sel = request.POST.get('periodo', '')
     status_sel = request.POST.get('status', '')
     plano_sel = request.POST.get('plano', '')
     volta = f"{reverse('portal:revisao')}?aba=pendentes"
     if ati_sel:
         volta += f"&ati={ati_sel}"
+    if regiao_sel:
+        volta += f"&regiao={regiao_sel}"
+    if trimestre_sel:
+        volta += f"&trimestre={trimestre_sel}"
     if periodo_sel:
         volta += f"&periodo={periodo_sel}"
     if status_sel:
@@ -242,12 +295,19 @@ def revisao_devolver_view(request):
     if plano_sel:
         volta += f"&plano={plano_sel}"
 
+    # "Validado" entrou na devolução em 24/10/2026 (achado do João) — `complementacao_prazo` não
+    # exclui nenhum "Validado" (nunca é tocado por esse status), então a exclusão de quem já foi
+    # devolvido é feita abaixo via `_validado_devolvido` (histórico).
     qs = _filtrar_por_plano(_registros_enviados(), plano_sel).filter(
-        situacao_execucao='concluida', status__in=['incompleto', 'rejeitado'],
+        situacao_execucao='concluida', status__in=['incompleto', 'rejeitado', 'validado'],
         complementacao_prazo__isnull=True)
     if periodo_sel:
         qs = qs.filter(periodo_avaliatorio=periodo_sel)
-    candidatas = {l['reg'].pk: l['reg'] for l in _filtrar_por_ati(qs, ati_sel)}
+    if regiao_sel:
+        qs = qs.filter(regiao_id=regiao_sel)
+    candidatas = {
+        l['reg'].pk: l['reg'] for l in _filtrar_por_ati(qs, ati_sel, trimestre_sel)
+        if l['reg'].status != 'validado' or not _validado_devolvido(l['reg'])}
 
     todas = request.POST.get('devolver_todas') == '1'
     if todas:
@@ -274,6 +334,18 @@ def revisao_devolver_view(request):
             reg = candidatas.get(pk)
             if reg is None:
                 continue
+            if reg.status == 'validado':
+                # Achado do João, 24/10/2026: "Validado" não reabre edição (não há o que a ATI
+                # corrigir) — devolver aqui só confirma de vez que a nota é oficial e libera a
+                # visão da ATI (`_validado_devolvido`), sem tocar `enviado_em`/
+                # `complementacao_prazo`, que não se aplicam a este status.
+                registro_entrega_historico.objects.create(
+                    registro_entrega=reg, tipo_evento='revisado', usuario=request.user,
+                    status_anterior=reg.status, status_novo=reg.status,
+                    comentario='Devolvida pela aba Revisão — nota confirmada, visível pra ATI.')
+                qtd += 1
+                devolvidas.append(reg)
+                continue
             grupo = reg.regiao.grupo_plano_trabalho
             ano, mes = cat.parse_mes(reg.periodo_avaliatorio)
             limite_legal = cat.prazo_limite_ati(date(ano, mes, 1), grupo)
@@ -293,7 +365,7 @@ def revisao_devolver_view(request):
             qtd += 1
             devolvidas.append(reg)
     if qtd:
-        messages.success(request, f'{qtd} meta(s) devolvida(s) com prazo de complementação.')
+        messages.success(request, f'{qtd} meta(s) devolvida(s) pra ATI.')
         _avisar_ati_por_email(request, devolvidas)
     return redirect(volta)
 
@@ -316,12 +388,16 @@ def _avisar_ati_por_email(request, devolvidas):
                                       f'{", ".join(sem_email)}. Corrija no admin (Usuários).')
         if not com_email:
             continue
+        # "Validado" entrou na devolução em 24/10/2026 — não tem prazo de complementação (nada
+        # a corrigir), então o e-mail/assunto precisam valer pros dois casos, não só "devolvida
+        # para complementação".
         metas = [{'codigo': r.meta_padrao_monitoramento.codigo, 'regiao': r.regiao.codigo,
-                  'periodo': r.periodo_avaliatorio, 'prazo': r.complementacao_prazo} for r in regs]
+                  'periodo': r.periodo_avaliatorio, 'prazo': r.complementacao_prazo,
+                  'validada': r.status == 'validado'} for r in regs]
         mes = regs[0].periodo_avaliatorio
         link = request.build_absolute_uri(f"{reverse('portal:relatorio')}?mes={mes}")
         enviados = emails.enviar(
-            f'CAMF devolveu o relatório mensal ({inst.nome}) para complementação',
+            f'CAMF avaliou o relatório mensal ({inst.nome})',
             com_email, 'portal/email/devolucao.txt',
             {'instituicao': inst, 'metas': metas, 'link': link})
         if enviados < len(com_email):
@@ -429,14 +505,29 @@ def notas_vigentes(reg):
 
 
 def _oculta_status_da_ati(reg):
-    """Fase 5, item C (achado 19/10/2026): "Incompleto"/"Rejeitado" são só um RASCUNHO de
-    veredito enquanto `enviado_em` não for zerado pela devolução de fato (mesma régua de
-    `portal.relatorio.estado_de`/`_relatorio_estado_pill.html`, que já mascara os dois como
-    "Enviado em dd/mm" no panorama principal) — a ATI não pode ver esse rascunho antes da CAMF
-    de fato devolver. "Validado" não precisa de devolução (não há nada pra ATI corrigir), então
-    aparece na hora. Usado pela visão "Ver nota do trimestre" (item H) e pelos comentários por
-    item — enquanto True, mostra "Pendente" e esconde nota/comentário ainda não oficiais."""
+    """Fase 5, item C (achado 19/10/2026) + achado do João 24/10/2026 ("Validado" vazava pro
+    panorama da ATI antes de qualquer devolutiva, e a pílula de Monitoramento Metas não avisava
+    que era rascunho — a decisão de 19/10 abaixo tratava "Validado" como caso especial sem
+    devolução; deixou de ser assim):
+
+    "Incompleto"/"Rejeitado" são só um RASCUNHO de veredito enquanto `enviado_em` não for zerado
+    pela devolução de fato (mesma régua de `portal.relatorio.estado_de`/
+    `_relatorio_estado_pill.html`). "Validado" não reabre edição (não há o que a ATI corrigir),
+    então não usa `enviado_em` — fica rascunho até existir um evento 'revisado' no histórico pra
+    ele (criado pelo MESMO botão "Devolver" da aba Revisão, ver `_validado_devolvido`). Usado pela
+    visão "Ver nota do trimestre" (item H) e pelos comentários por item — enquanto True, mostra
+    "Pendente" e esconde nota/comentário ainda não oficiais."""
+    if reg.status == 'validado':
+        return not _validado_devolvido(reg)
     return reg.status in ('incompleto', 'rejeitado') and reg.enviado_em is not None
+
+
+def _validado_devolvido(reg):
+    """Sem campo novo (schema-free, decisão do João 24/10/2026): um "Validado" só deixa de ser
+    rascunho interno quando existe um evento 'revisado' gravado pro MESMO status no histórico —
+    `enviado_em`/`complementacao_prazo` não servem aqui porque Validado nunca os toca."""
+    return registro_entrega_historico.objects.filter(
+        registro_entrega=reg, tipo_evento='revisado', status_novo='validado').exists()
 
 
 @login_required(login_url='portal:login')
@@ -594,8 +685,8 @@ def revisao_detalhe_view(request, pk):
             registro_entrega_historico.objects.create(
                 registro_entrega=reg, tipo_evento='revisao_rascunho', usuario=request.user,
                 status_anterior=status_anterior, status_novo=novo_status, comentario=comentario)
-        messages.success(request, 'Rascunho da revisão salvo. A devolução pra ATI (se for o caso) '
-                                   'acontece na aba "Revisão".')
+        messages.success(request, 'Rascunho da revisão salvo. A devolução pra ATI — que faz este '
+                                   'resultado valer pra ela — acontece na aba "Revisão".')
         return redirect('portal:revisao_detalhe', pk=pk)
 
     inst = _instituicao_do_registro(reg)
@@ -640,6 +731,9 @@ def revisao_detalhe_view(request, pk):
         'espacos_trimestre': espacos_trimestre, 'espacos_total': espacos_total,
         'espacos_trimestre_label': espacos_trimestre_label,
         'dt_atualizacao_token': reg.dt_atualizacao.isoformat(),
+        # Achado do João, 24/10/2026: "Status atual" não avisava que Validado/Incompleto/
+        # Rejeitado ainda são só rascunho enquanto não passam pela devolução da aba Revisão.
+        'ja_devolvido': not _oculta_status_da_ati(reg),
     })
 
 

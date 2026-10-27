@@ -547,8 +547,18 @@ class DevolucaoNaAbaRevisao(MonitoramentoBase):
         reg = self._registro(status='incompleto', nota_item=5)
         self.assertEqual(self._pks_aguardando(), {reg.pk})
 
-    def test_validado_nao_aparece_em_aguardando(self):
-        self._registro(status='validado', nota_item=8)
+    def test_validado_tambem_aguarda_devolucao(self):
+        """Achado do João, 24/10/2026: "Validado" vazava pra ATI antes de qualquer devolutiva —
+        passou a exigir devolução explícita igual Incompleto/Rejeitado (sem reabrir edição)."""
+        reg = self._registro(status='validado', nota_item=8)
+        self.assertEqual(self._pks_aguardando(), {reg.pk})
+
+    def test_validado_ja_devolvido_nao_aparece_mais_em_aguardando(self):
+        from camf.models import registro_entrega_historico
+        reg = self._registro(status='validado', nota_item=8)
+        registro_entrega_historico.objects.create(
+            registro_entrega=reg, tipo_evento='revisado', usuario=self.user_camf,
+            status_anterior='validado', status_novo='validado')
         self.assertEqual(self._pks_aguardando(), set())
 
     def test_ja_devolvida_nao_aparece_mais_em_aguardando(self):
@@ -568,6 +578,19 @@ class DevolucaoNaAbaRevisao(MonitoramentoBase):
         hoje = timezone_localdate()
         limite = cat.prazo_limite_ati(date(2026, 9, 1), 'padrao')
         self.assertEqual(reg.complementacao_prazo, min(hoje + timedelta(days=10), limite))
+
+    def test_devolver_validado_nao_toca_enviado_em_nem_complementacao_prazo(self):
+        """"Validado" não tem o que a ATI corrigir — devolver aqui só libera a visão da ATI
+        (histórico), nunca reabre edição nem grava prazo de complementação."""
+        reg = self._registro(status='validado', nota_item=8)
+        c = self.entrar(self.user_camf)
+        r = c.post(reverse('portal:revisao_devolver'), {
+            'periodo': '2026-09', 'devolver': [str(reg.pk)]})
+        self.assertRedirects(r, f"{reverse('portal:revisao')}?aba=pendentes&periodo=2026-09")
+        reg.refresh_from_db()
+        self.assertIsNotNone(reg.enviado_em)
+        self.assertIsNone(reg.complementacao_prazo)
+        self.assertEqual(self._pks_aguardando(), set())
 
     def test_devolver_todas_respeita_filtro_aplicado(self):
         """"Devolver todas" só pega as linhas dentro do filtro (período) já aplicado em cima —

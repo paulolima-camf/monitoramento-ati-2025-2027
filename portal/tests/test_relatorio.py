@@ -921,6 +921,31 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertContains(r, 'Pendente')
         self.assertNotContains(r, 'pill-warn">Incompleto')
 
+    def test_ver_nota_do_trimestre_mascara_validado_antes_de_devolver(self):
+        """Achado do João, 24/10/2026: "Validado" vazava pro panorama da ATI assim que a CAMF
+        salvava o rascunho do veredito — tinha que ficar "Pendente" igual Incompleto/Rejeitado
+        até a devolução de fato (ver `_oculta_status_da_ati`/`_validado_devolvido`)."""
+        from datetime import datetime
+        self._com_entrega_datada()
+        reg = registro_entrega.objects.create(
+            id_externo='tri4', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            dt_entrega='2026-09-10', nota_item=Decimal('9.00'), nota_item_sem_pesquisa=Decimal('9.00'),
+            enviado_em=datetime(2026, 10, 1), status='validado')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        linha = r.context['blocos_trimestre_view'][0]['linhas'][0]
+        self.assertTrue(linha['oculta_status'])
+        self.assertContains(r, 'Pendente')
+        self.assertNotContains(r, 'pill-good">Validado')
+
+        from camf.models import registro_entrega_historico
+        registro_entrega_historico.objects.create(
+            registro_entrega=reg, tipo_evento='revisado', usuario=self.user_camf,
+            status_anterior='validado', status_novo='validado')
+        r2 = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        linha2 = r2.context['blocos_trimestre_view'][0]['linhas'][0]
+        self.assertFalse(linha2['oculta_status'])
+
     def test_ver_nota_do_trimestre_usa_snapshot_pre_rejeicao_antes_de_devolver(self):
         """Achado 19/10/2026: "Rejeitado" não devolvido ainda zera nota_item de verdade no banco,
         mas a ATI não pode ver esse 0 (nem na linha, nem na soma do trimestre) antes da CAMF

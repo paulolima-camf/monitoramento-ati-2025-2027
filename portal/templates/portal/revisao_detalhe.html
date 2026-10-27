@@ -182,7 +182,9 @@
   <div class="panel-head"><div><h3>Avaliação da CAMF</h3></div></div>
   <div class="panel-body pad">
     {% if registro.status != 'pendente' %}
-    <p class="field-hint">Status atual: <strong>{{ registro.get_status_display }}</strong>{% if registro.comentario %} — último comentário: "{{ registro.comentario }}"{% endif %}</p>
+    <p class="field-hint">Status atual: <strong>{{ registro.get_status_display }}</strong>
+      {% if ja_devolvido %} — devolvido/visível pra ATI{% else %} — <strong>rascunho, ainda não devolvido</strong>{% endif %}
+      {% if registro.comentario %} — último comentário: "{{ registro.comentario }}"{% endif %}</p>
     {% endif %}
     <form method="post" id="form-veredito">
       {% csrf_token %}
@@ -205,8 +207,10 @@
         calculadas da evidência real.
       </div>
       <div class="field-hint" style="background:#FFF8F1;border:1px solid #FDBA74;border-radius:8px;padding:10px 12px;">
-        Se a avaliação for Incompleto/Rejeitado, a ATI só é avisada e a edição só reabre quando a
-        CAMF de fato devolver na aba <a href="{% url 'portal:revisao' %}?aba=pendentes">Revisão</a> — salvar aqui não devolve nada.
+        Salvar aqui NUNCA devolve nada pra ATI — fica rascunho interno, qualquer que seja a avaliação
+        (Validado/Incompleto/Rejeitado). A ATI só vê o resultado (e, se for Incompleto/Rejeitado, só
+        reabre a edição) quando a CAMF de fato devolver na aba
+        <a href="{% url 'portal:revisao' %}?aba=pendentes">Revisão</a>.
       </div>
       <div class="form-actions">
         <a class="btn btn-ghost" href="{% url 'portal:revisao' %}">Voltar à lista</a>

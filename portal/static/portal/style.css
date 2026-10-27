@@ -377,13 +377,20 @@ table.data tbody tr.linha-indisponivel:hover { background: none; }
   overflow: hidden; clip-path: inset(50%); border: 0;
 }
 
+/* Até 23/10/2026 este botão tinha a cor do CONTEÚDO (`--surface`) e ficava com um vão de 28px
+   (o padding do `.topbar`) até a borda da sidebar — soltinho na área branca, lido como botão de
+   "voltar" em vez de controle da navegação lateral (achado do João, 17/10/2026). A correção: o
+   botão vira uma ABA da própria sidebar — mesma cor (`--sidebar-b`/`--sidebar-ink-soft`, já
+   testada em `ContrasteWcag`), colada na borda dela (as margens negativas cancelam o padding do
+   `.topbar` nos três lados que tocam a sidebar/o topo), em vez de flutuar separada. */
 .menu-btn {
-  display: inline-grid; place-items: center; width: 34px; height: 34px; flex: none;
-  margin-right: 14px; border-radius: var(--radius-sm); cursor: pointer;
-  border: 1px solid var(--line); background: var(--surface); color: var(--ink-soft);
+  display: inline-grid; place-items: center; width: 50px; flex: none; align-self: stretch;
+  margin: -14px 14px -14px -28px; border-radius: 0; cursor: pointer;
+  border: none; border-right: 1px solid var(--sidebar-line);
+  background: var(--sidebar-b); color: var(--sidebar-ink-soft);
   transition: background .12s ease, color .12s ease;
 }
-.menu-btn:hover { background: var(--surface-2); color: var(--ink); }
+.menu-btn:hover { background: var(--sidebar-hover); color: var(--sidebar-ink); }
 .menu-toggle:focus-visible ~ .app-shell .menu-btn { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Os quatro ícones vivem no mesmo botão; o CSS escolhe qual aparece. Sem isto seria preciso JS
