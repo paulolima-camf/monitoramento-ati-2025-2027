@@ -593,6 +593,15 @@ class registro_entrega(models.Model):
     dt_atualizacao_monitoramento = models.DateTimeField(blank=True, null=True, verbose_name='Data de atualização (monitoramento)')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
+    # --- Indicador de presença "Em preenchimento" (item 3b, desenho confirmado 27/10/2026): marcado
+    # ao abrir a ficha (GET), atualizado por heartbeat JS a cada 2-3 min enquanto a aba fica aberta,
+    # tratado como expirado (ninguém editando) depois de ~10 min sem heartbeat — não depende de
+    # clicar em "Salvar". Vale pros dois lados (ATI em portal/relatorio.py, CAMF em
+    # portal/revisao.py), mesma tabela.
+    editando_por = models.ForeignKey(User, models.PROTECT, blank=True, null=True,
+        related_name='registros_em_preenchimento', verbose_name='Em preenchimento por')
+    editando_desde = models.DateTimeField(blank=True, null=True, verbose_name='Em preenchimento desde',
+        db_comment='Último heartbeat — expira sozinho depois de ~10 min sem atualização; a aplicação decide quando tratar como expirado, não há limpeza automática no banco.')
     def __str__(self):
         return f'{self.origem} - {self.meta_padrao_monitoramento} - {self.periodo_avaliatorio} ({self.status})'
     class Meta:
@@ -751,6 +760,41 @@ class registro_entrega_historico(models.Model):
     class Meta:
         managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Histórico da entrega', 'Monitoramento - Histórico das entregas'
         ordering = ['registro_entrega', 'dt_evento']
+
+
+ORIGEM_EDICAO_CHOICES = [
+    ('ati', 'ATI'),
+    ('camf', 'CAMF'),
+]
+
+
+class registro_entrega_edicao(models.Model):
+    """Trilha de auditoria por campo ("quem preencheu o quê" — item 3, desenho confirmado
+    27/10/2026). Diferente de `registro_entrega_historico` (só marcos de status), esta tabela
+    grava UMA LINHA POR CAMPO que mudou, a cada salvamento normal do formulário — sem botão por
+    campo, sem autosave. Serve os dois lados (ATI e CAMF) na mesma tabela; `origem` é o que
+    diferencia quem editou, não uma tabela separada por lado — mesma linha de raciocínio dos
+    campos `editando_por`/`editando_desde` em `registro_entrega` (item 3b).
+
+    Regra de visibilidade (aplicação, não banco): a ATI não pode ver linhas `origem='camf'`
+    enquanto a revisão daquele ciclo ainda for rascunho (mesma régua de `_oculta_status_da_ati`/
+    `_devolvida`) — a CAMF não tem equivalente, já vê a ficha da ATI inteira assim que enviada.
+
+    `valor_anterior`/`valor_novo` guardam a representação em texto do valor (serve pra campo de
+    texto, data, decimal ou escolha, sem precisar de uma coluna tipada por tipo de campo)."""
+    id = models.AutoField(primary_key=True)
+    registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
+    usuario = models.ForeignKey(User, models.PROTECT, verbose_name='Usuário')
+    campo = models.CharField(max_length=50, verbose_name='Campo alterado')
+    valor_anterior = models.TextField(blank=True, null=True, verbose_name='Valor anterior')
+    valor_novo = models.TextField(blank=True, null=True, verbose_name='Valor novo')
+    origem = models.CharField(max_length=4, choices=ORIGEM_EDICAO_CHOICES, verbose_name='Origem')
+    dt_edicao = models.DateTimeField(auto_now_add=True, verbose_name='Quando')
+    def __str__(self):
+        return f'{self.registro_entrega_id} - {self.campo} ({self.origem}) - {self.dt_edicao}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Edição de campo', 'Monitoramento - Edições de campo'
+        ordering = ['registro_entrega', 'dt_edicao']
 
 
 class registro_entrega_criterio_revisao(models.Model):

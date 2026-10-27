@@ -32,13 +32,79 @@ from camf import monitoramento_regras as regras
 from camf.models import (criterio_qualidade_meta, meta_padrao_monitoramento,
                          meta_padrao_monitoramento_criterio, meta_prazo, meta_regra_quantidade,
                          registro_entrega, registro_entrega_atividade, registro_entrega_comentario_item,
-                         registro_entrega_espaco, registro_entrega_evidencia, registro_entrega_historico)
+                         registro_entrega_edicao, registro_entrega_espaco, registro_entrega_evidencia,
+                         registro_entrega_historico)
 
 from .views import escopo_do_usuario, instituicoes_do_usuario
 
 # Campos de texto do relatório (nome do input = nome do campo no model).
 CAMPOS_TEXTO = ['justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos',
                 'acomp_camf_descricao', 'comentario_entrega_ati']
+
+# Trilha de auditoria por campo (item 3, 27/10/2026): campos do lado ATI que entram em
+# `registro_entrega_edicao` quando mudam no salvamento normal — mesma lista que já é tratada como
+# "preenchimento da ATI" em `_limpar_conteudo_preenchido`/`_CAMPOS_ESPELHO`, menos o que é derivado
+# (notas, vínculos) ou nunca editado direto pela ATI.
+CAMPOS_AUDITADOS_ATI = CAMPOS_TEXTO + ['situacao_execucao', 'situacao_prazo', 'dt_entrega',
+                                       'qtd_metas_aplicadas', 'necessita_acomp_camf',
+                                       'sem_demanda_no_mes']
+
+
+def _serializar_valor_edicao(valor):
+    """Representação em texto pra `registro_entrega_edicao.valor_anterior`/`valor_novo` — serve
+    qualquer tipo de campo (texto, data, decimal, booleano) sem coluna tipada por tipo."""
+    if valor is None or valor == '':
+        return None
+    return str(valor)
+
+
+def _registrar_edicoes(registro, valores_antigos, usuario, origem, campos=None):
+    """Compara `valores_antigos` (snapshot de antes de aplicar o POST) com o valor ATUAL do
+    `registro` (já salvo) e grava uma linha em `registro_entrega_edicao` por campo que mudou —
+    trilha "quem preencheu o quê" (item 3, 27/10/2026). Chamar DEPOIS de `registro.save()`."""
+    campos = campos or list(valores_antigos.keys())
+    novas = []
+    for campo in campos:
+        antigo = valores_antigos.get(campo)
+        novo = getattr(registro, campo)
+        if antigo != novo:
+            novas.append(registro_entrega_edicao(
+                registro_entrega=registro, usuario=usuario, campo=campo, origem=origem,
+                valor_anterior=_serializar_valor_edicao(antigo), valor_novo=_serializar_valor_edicao(novo)))
+    if novas:
+        registro_entrega_edicao.objects.bulk_create(novas)
+
+
+def _nome_usuario_edicao(usuario):
+    return usuario.get_full_name() or usuario.username
+
+
+def _legendas_edicao(registro, campos):
+    """`{'campo': 'Preenchido por Fulano em dd/mm HH:MM'}` — última edição de cada campo em
+    `campos`, pra legenda abaixo do campo na tela (item 3). Os campos auditados de cada lado
+    (`CAMPOS_AUDITADOS_ATI` aqui, o equivalente no `revisao.py`) não se repetem entre ATI e CAMF,
+    então não precisa filtrar por `origem` aqui — só a seção de histórico completo precisa."""
+    qs = (registro_entrega_edicao.objects.filter(registro_entrega=registro, campo__in=campos)
+          .select_related('usuario').order_by('campo', '-dt_edicao'))
+    legendas, vistos = {}, set()
+    for e in qs:
+        if e.campo in vistos:
+            continue
+        vistos.add(e.campo)
+        legendas[e.campo] = f'Preenchido por {_nome_usuario_edicao(e.usuario)} em {e.dt_edicao:%d/%m %H:%M}'
+    return legendas
+
+
+def _historico_edicoes(registro, ocultar_camf=False):
+    """Linha do tempo completa de `registro_entrega_edicao` pra seção recolhível no fim da ficha
+    (item 3). `ocultar_camf=True` (lado ATI, enquanto a revisão daquele ciclo for rascunho — mesma
+    régua de `_oculta_status_da_ati`) tira as edições `origem='camf'` da lista: sem isso, a ATI
+    veria em tempo real o que a CAMF está mexendo antes da devolução oficial. O lado CAMF nunca usa
+    esse filtro — já vê a ficha da ATI inteira assim que enviada, sem ocultação."""
+    qs = registro_entrega_edicao.objects.filter(registro_entrega=registro).select_related('usuario')
+    if ocultar_camf:
+        qs = qs.exclude(origem='camf')
+    return list(qs.order_by('-dt_edicao'))
 
 # Estados de rascunho a partir dos quais dá pra clicar "Enviar" no panorama (Fase 1c, item I,
 # 15/10/2026): enviar incompleto passou a ser permitido, com alerta — deixou de exigir
@@ -946,6 +1012,11 @@ def relatorio_editar_view(request, pk):
             limpou = False
             ficou_em_branco = False
             apagou_resolucao_tardia = False
+            # Snapshot pra trilha de auditoria por campo (item 3, 27/10/2026) — precisa ser ANTES
+            # de `_aplicar_campos` mutar o registro; o diff só acontece depois de salvar, pra
+            # cobrir também o que `_limpar_conteudo_preenchido`/a limpeza de "sair de Concluída"
+            # mudarem no caminho, sem duplicar lógica.
+            valores_antigos_ati = {c: getattr(registro, c) for c in CAMPOS_AUDITADOS_ATI}
             with transaction.atomic():
                 _aplicar_campos(registro, request.POST)
                 registro.periodo_avaliatorio = (request.POST.get('periodo_avaliatorio')
@@ -997,6 +1068,8 @@ def relatorio_editar_view(request, pk):
                 _aplicar_situacao_prazo_automatica(registro)
                 _regravar_notas(registro, salvar=False)
                 registro.save()
+                _registrar_edicoes(registro, valores_antigos_ati, request.user, 'ati',
+                                   CAMPOS_AUDITADOS_ATI)
                 if ficou_em_branco:
                     # Não chama `_sincronizar_vinculos`: ele recria a atividade principal sozinho
                     # (derivada do orçamento, não do POST) — com a ficha em branco, não deveria
@@ -1260,6 +1333,11 @@ def relatorio_editar_view(request, pk):
         # marcar o campo certo na tela e rolar até o primeiro, em vez de só listar em texto.
         'campos_faltando_chaves': [f['chave'] for f in _campos_faltando(registro)],
         'modelo_declaracao_sem_demanda': registro.meta_padrao_monitoramento.modelo_declaracao_sem_demanda,
+        # Trilha de auditoria por campo (item 3, 27/10/2026): legenda por campo (sempre da ATI, não
+        # precisa filtrar) + histórico completo (filtra `origem='camf'` enquanto a revisão daquele
+        # ciclo for rascunho — mesma régua de `_oculta_status_da_ati`).
+        'legendas_edicao': _legendas_edicao(registro, CAMPOS_AUDITADOS_ATI),
+        'historico_edicoes': _historico_edicoes(registro, ocultar_camf=_oculta_status_da_ati(registro)),
     }))
 
 

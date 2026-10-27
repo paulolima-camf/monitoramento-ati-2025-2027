@@ -196,6 +196,23 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         self.assertEqual(
             registro_entrega_historico.objects.filter(registro_entrega=reg).count(), 1)
 
+    def test_salvar_veredito_grava_trilha_de_auditoria_por_campo(self):
+        """Item 3 (27/10/2026): status/comentário mudados no veredito viram linhas em
+        `registro_entrega_edicao`, com `origem='camf'`."""
+        from camf.models import registro_entrega_edicao
+        reg = self._registro_com_evidencia()
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]),
+               {'status': 'incompleto', 'comentario': 'Falta o comprovante'})
+        edicao_status = registro_entrega_edicao.objects.get(registro_entrega=reg, campo='status')
+        self.assertEqual(edicao_status.origem, 'camf')
+        self.assertEqual(edicao_status.usuario, self.user_camf)
+        self.assertEqual(edicao_status.valor_anterior, 'pendente')
+        self.assertEqual(edicao_status.valor_novo, 'incompleto')
+        edicao_comentario = registro_entrega_edicao.objects.get(registro_entrega=reg, campo='comentario')
+        self.assertIsNone(edicao_comentario.valor_anterior)
+        self.assertEqual(edicao_comentario.valor_novo, 'Falta o comprovante')
+
     def test_status_automatico_validado_sem_ajuste_incompleto_com_ajuste(self):
         """Fase 5, item C (regra já estava no plano, nunca tinha sido codificada — achado
         19/10/2026): salvar "revisar_dados" sem nenhum ajuste sugere Validado automaticamente;

@@ -192,6 +192,7 @@
           <div class="field-hint" id="exec-sugerido-hint"{% if not exec_sugerido %} hidden{% endif %}>Sugerido automaticamente pela data prevista — confira e altere se precisar antes de salvar.</div>
           <div class="aviso-correlacao" id="aviso-carryover-exec" hidden>⚠ Esta meta vence neste mês. Se não for concluída e enviada agora, ela some do mês e volta a aparecer como atrasada (carry-over) nos meses seguintes, até ser entregue.</div>
           <div class="aviso-correlacao" id="aviso-limpeza-exec" hidden>⚠ Deixar a Execução em "— escolha —" vai apagar TUDO que foi preenchido nesta ficha ao salvar (textos, data de entrega, quantidade, evidências e vínculos) — não tem como desfazer depois.</div>
+          {% if legendas_edicao.situacao_execucao %}<div class="field-hint">{{ legendas_edicao.situacao_execucao }}</div>{% endif %}
         </div>
         <div class="field" id="bloco-situacao-prazo">
           <label for="situacao_prazo">Situação em relação ao prazo</label>
@@ -206,6 +207,7 @@
           <label for="justificativa">Justificativa</label>
           <textarea id="justificativa" name="justificativa">{{ dados.justificativa }}</textarea>
           <div class="field-hint">Por que a atividade não foi iniciada.</div>
+          {% if legendas_edicao.justificativa %}<div class="field-hint">{{ legendas_edicao.justificativa }}</div>{% endif %}
         </div>
 
         <div class="field field-wide" data-bloco="espaco">
@@ -228,18 +230,22 @@
           <label for="metodologia">Metodologia</label>
           <textarea id="metodologia" name="metodologia">{{ dados.metodologia }}</textarea>
           <div class="field-hint">Como as atividades (agendas e internas) contribuem para concluir a meta.</div>
+          {% if legendas_edicao.metodologia %}<div class="field-hint">{{ legendas_edicao.metodologia }}</div>{% endif %}
         </div>
         <div class="field field-wide" data-bloco="desafios">
           <label for="desafios">Desafios e dificuldades</label>
           <textarea id="desafios" name="desafios">{{ dados.desafios }}</textarea>
+          {% if legendas_edicao.desafios %}<div class="field-hint">{{ legendas_edicao.desafios }}</div>{% endif %}
         </div>
         <div class="field field-wide" data-bloco="estrategias">
           <label for="estrategias">Estratégias adotadas</label>
           <textarea id="estrategias" name="estrategias">{{ dados.estrategias }}</textarea>
+          {% if legendas_edicao.estrategias %}<div class="field-hint">{{ legendas_edicao.estrategias }}</div>{% endif %}
         </div>
         <div class="field field-wide" data-bloco="proximos_passos">
           <label for="proximos_passos">Próximos passos</label>
           <textarea id="proximos_passos" name="proximos_passos">{{ dados.proximos_passos }}</textarea>
+          {% if legendas_edicao.proximos_passos %}<div class="field-hint">{{ legendas_edicao.proximos_passos }}</div>{% endif %}
         </div>
 
         <div class="field field-wide" data-bloco="acomp_camf">
@@ -316,6 +322,7 @@
       <label for="dt_entrega">Data de entrega (real)</label>
       <input type="date" id="dt_entrega" name="dt_entrega" form="form-relatorio" value="{{ dados.dt_entrega }}" {% if devolucao_restrita %}disabled{% endif %}>
       <div class="field-hint">A data real da entrega — é contra a data prevista que a nota de prazo é calculada.</div>
+      {% if legendas_edicao.dt_entrega %}<div class="field-hint">{{ legendas_edicao.dt_entrega }}</div>{% endif %}
     </div>
     {% if comentario_prazo_camf %}
     <div class="aviso-correlacao"><strong>Comentário da CAMF — prazo:</strong> {{ comentario_prazo_camf }}</div>
@@ -466,6 +473,7 @@
       <label for="qtd_metas_aplicadas">Quantidade aplicada</label>
       <input type="text" inputmode="decimal" id="qtd_metas_aplicadas" name="qtd_metas_aplicadas" form="form-relatorio" value="{{ dados.qtd_metas_aplicadas }}" {% if devolucao_restrita %}disabled{% endif %}>
       <div class="field-hint">Só para metas quantitativas — define a nota de quantidade pela faixa da região. Use ponto ou vírgula para decimal.{% if permite_sem_demanda %} Dispensada se "Não houve demanda/ocorrência este mês" estiver marcado e aceito pela CAMF.{% endif %}</div>
+      {% if legendas_edicao.qtd_metas_aplicadas %}<div class="field-hint">{{ legendas_edicao.qtd_metas_aplicadas }}</div>{% endif %}
     </div>
     {% if comentario_quantidade_camf %}
     <div class="aviso-correlacao"><strong>Comentário da CAMF — quantidade:</strong> {{ comentario_quantidade_camf }}</div>
@@ -498,6 +506,7 @@
       <label for="comentario_entrega_ati">Comentário (opcional)</label>
       <textarea id="comentario_entrega_ati" name="comentario_entrega_ati" form="form-relatorio" {% if not pode_editar %}disabled{% endif %}>{{ dados.comentario_entrega_ati }}</textarea>
       <div class="field-hint">Observações sobre o que foi entregue neste mês{% if registro.dt_entrega_revisada or registro.qtd_metas_aplicadas_revisada %}, ou contraponto à data/quantidade revisada pela CAMF abaixo — o valor revisado continua valendo, mas a CAMF vê seu comentário na próxima revisão{% endif %}.</div>
+      {% if legendas_edicao.comentario_entrega_ati %}<div class="field-hint">{{ legendas_edicao.comentario_entrega_ati }}</div>{% endif %}
     </div>
 
   </div>
@@ -632,6 +641,25 @@
     </div>
   </div>
 </div>
+
+<details class="panel">
+  <summary class="panel-head" style="cursor:pointer;"><div><h3>Edições de campo</h3><div class="nome-sql">quem preencheu o quê, campo a campo</div></div></summary>
+  <div class="panel-body pad">
+    <table class="data">
+      <thead><tr><th>Quando</th><th>Campo</th><th>Quem</th><th>De → Para</th></tr></thead>
+      <tbody>
+        {% for e in historico_edicoes %}
+        <tr>
+          <td>{{ e.dt_edicao|date:"d/m/Y H:i" }}</td>
+          <td>{{ e.campo }}</td>
+          <td>{{ e.usuario.get_username }}</td>
+          <td>{{ e.valor_anterior|default:"—"|truncatechars:60 }} → {{ e.valor_novo|default:"—"|truncatechars:60 }}</td>
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="4">Sem edições registradas.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</details>
 
 {% if registro.enviado_em %}
 <div class="aviso-provisorio">

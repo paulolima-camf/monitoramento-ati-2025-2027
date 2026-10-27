@@ -155,6 +155,26 @@
   </div>
 </details>
 
+<details class="panel">
+  <summary class="panel-head" style="cursor:pointer;"><div><h3>Edições de campo</h3><div class="nome-sql">quem preencheu o quê, campo a campo — ATI e CAMF</div></div></summary>
+  <div class="panel-body pad">
+    <table class="data">
+      <thead><tr><th>Quando</th><th>Campo</th><th>Quem</th><th>Origem</th><th>De → Para</th></tr></thead>
+      <tbody>
+        {% for e in historico_edicoes %}
+        <tr>
+          <td>{{ e.dt_edicao|date:"d/m/Y H:i" }}</td>
+          <td>{{ e.campo }}</td>
+          <td>{{ e.usuario.get_username }}</td>
+          <td>{{ e.get_origem_display }}</td>
+          <td>{{ e.valor_anterior|default:"—"|truncatechars:60 }} → {{ e.valor_novo|default:"—"|truncatechars:60 }}</td>
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="5">Sem edições registradas.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</details>
+
 </div>
 <div class="revisao-col-lateral">
 

@@ -196,6 +196,42 @@ class TelasRelatorio(MonitoramentoBase):
         r = c.get(reverse('portal:relatorio_editar', args=[reg.pk]))
         self.assertContains(r, 'Anexei a ata da reunião como evidência.')
 
+    def test_editar_grava_trilha_de_auditoria_por_campo(self):
+        """Item 3 (27/10/2026): cada campo que mudou no POST vira uma linha em
+        `registro_entrega_edicao`, com `origem='ati'` — campo que não mudou não gera linha."""
+        from camf.models import registro_entrega_edicao
+        reg = registro_entrega.objects.create(
+            id_externo='y-aud', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', justificativa='original')
+        c = self.entrar(self.user_nacab)
+        c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'concluida',
+            'situacao_prazo': 'dentro', 'justificativa': 'original'})
+        self.assertFalse(registro_entrega_edicao.objects.filter(
+            registro_entrega=reg, campo='justificativa').exists())
+        c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'concluida',
+            'situacao_prazo': 'dentro', 'justificativa': 'mudei agora'})
+        edicao = registro_entrega_edicao.objects.get(registro_entrega=reg, campo='justificativa')
+        self.assertEqual(edicao.origem, 'ati')
+        self.assertEqual(edicao.usuario, self.user_nacab)
+        self.assertEqual(edicao.valor_anterior, 'original')
+        self.assertEqual(edicao.valor_novo, 'mudei agora')
+
+    def test_legenda_de_edicao_aparece_no_campo(self):
+        """Item 3 (27/10/2026): legenda "Preenchido por Fulano em DD/MM HH:MM" embaixo do campo,
+        a partir da última linha de `registro_entrega_edicao` daquele campo."""
+        reg = registro_entrega.objects.create(
+            id_externo='y-leg', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        c = self.entrar(self.user_nacab)
+        c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'concluida',
+            'situacao_prazo': 'dentro', 'metodologia': 'assim'})
+        r = c.get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertIn('metodologia', r.context['legendas_edicao'])
+        self.assertContains(r, f'Preenchido por {self.user_nacab.username}')
+
     def test_editar_aceita_quantidade_com_virgula(self):
         """Bug relatado em 07/10/2026: campo era `type="number"`, que descarta silenciosamente
         valor com vírgula decimal (comum no Brasil) sem mostrar erro nenhum. Virou campo de

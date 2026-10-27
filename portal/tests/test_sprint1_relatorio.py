@@ -73,6 +73,22 @@ class NotaDaCamfVoltaParaAti(CenarioDevolucao):
         self.assertEqual(reg.nota_qualidade, Decimal('0'))
         self.assertEqual(reg.nota_item, Decimal('7.00'))   # 10×35% + 10×35% + 0×15%
 
+    def test_historico_de_edicoes_oculta_camf_antes_de_devolver_e_mostra_depois(self):
+        """Item 3 (27/10/2026): regra de visibilidade assimétrica — a ATI não pode ver edições
+        `origem='camf'` enquanto a revisão daquele ciclo ainda for rascunho (mesma régua de
+        `_oculta_status_da_ati`); depois da devolução, aparecem."""
+        reg = self._enviado()
+        self.entrar(self.user_camf).post(reverse('portal:revisao_detalhe', args=[reg.pk]), {
+            'status': 'incompleto', f'recusar_criterio_{self.criterio.id}': '1'})
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertEqual(list(r.context['historico_edicoes']), [])
+
+        self.entrar(self.user_camf).post(reverse('portal:revisao_devolver'), {
+            'periodo': '2026-09', 'devolver': [str(reg.pk)], 'prazo_dias': '10'})
+        r2 = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        campos = [e.campo for e in r2.context['historico_edicoes']]
+        self.assertIn('status', campos)
+
     def test_ati_ve_a_nota_previa_da_camf_e_o_motivo(self):
         reg = self._recusar_criterio_e_devolver(self._enviado())
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))

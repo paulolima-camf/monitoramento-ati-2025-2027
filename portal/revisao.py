@@ -34,7 +34,7 @@ from ati_camf.models import instituicao, instituicao_regiao, regiao
 from camf import catalogo_datas as cat
 from camf.models import (meta_nao_entregue_desconsiderada, meta_prazo, registro_entrega,
                          registro_entrega_comentario_item, registro_entrega_criterio_revisao,
-                         registro_entrega_espaco, registro_entrega_evidencia,
+                         registro_entrega_edicao, registro_entrega_espaco, registro_entrega_evidencia,
                          registro_entrega_historico)
 
 from .preenchimento import _exigir_staff
@@ -637,6 +637,10 @@ def revisao_detalhe_view(request, pk):
             return redirect('portal:revisao_detalhe', pk=pk)
         status_anterior = reg.status
         comentario = (request.POST.get('comentario') or '').strip() or None
+        # Trilha de auditoria por campo (item 3, 27/10/2026) — snapshot antes de mudar nada;
+        # o diff roda depois de salvar, junto do veredito, num único evento por campo.
+        campos_auditados_camf = ['status', 'comentario', 'dt_entrega_revisada', 'qtd_metas_aplicadas_revisada']
+        valores_antigos_camf = {c: getattr(reg, c) for c in campos_auditados_camf}
         with transaction.atomic():
             for info in criterios_qs:
                 recusado = request.POST.get(f'recusar_criterio_{info.criterio_qualidade_id}') == '1'
@@ -714,6 +718,8 @@ def revisao_detalhe_view(request, pk):
             registro_entrega_historico.objects.create(
                 registro_entrega=reg, tipo_evento='revisao_rascunho', usuario=request.user,
                 status_anterior=status_anterior, status_novo=novo_status, comentario=comentario)
+            from portal.relatorio import _registrar_edicoes
+            _registrar_edicoes(reg, valores_antigos_camf, request.user, 'camf', campos_auditados_camf)
         messages.success(request, f'Rascunho da revisão salvo — avaliação: {reg.get_status_display()}. '
                                    'A devolução pra ATI — que faz este resultado valer pra ela — '
                                    'acontece na aba "Revisão".')
@@ -747,6 +753,8 @@ def revisao_detalhe_view(request, pk):
     historico = (registro_entrega_historico.objects.filter(registro_entrega=reg)
                 .select_related('usuario').order_by('dt_evento'))
     espacos_trimestre, espacos_total, espacos_trimestre_label = _espacos_trimestre(reg)
+    from portal.relatorio import _historico_edicoes   # item 3 (27/10/2026) — CAMF nunca filtra
+    historico_edicoes = _historico_edicoes(reg)
 
     return render(request, 'portal/revisao_detalhe.html', {
         'pagina_ativa': 'revisao',
@@ -758,6 +766,7 @@ def revisao_detalhe_view(request, pk):
         'status_choices': [(v, l) for v, l in registro_entrega._meta.get_field('status').choices
                            if v in STATUS_REVISAO_ESCOLHIVEIS],
         'historico': historico,
+        'historico_edicoes': historico_edicoes,
         'espacos_trimestre': espacos_trimestre, 'espacos_total': espacos_total,
         'espacos_trimestre_label': espacos_trimestre_label,
         'dt_atualizacao_token': reg.dt_atualizacao.isoformat(),
