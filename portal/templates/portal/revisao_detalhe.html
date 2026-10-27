@@ -13,6 +13,9 @@
   <div class="panel-body pad" style="display:flex;gap:28px;flex-wrap:wrap;">
     <div><div class="field-hint">Status do mês</div><strong>{{ registro.get_situacao_execucao_display|default:"—" }}</strong></div>
     <div><div class="field-hint">Situação em relação ao prazo</div><strong>{{ registro.get_situacao_prazo_display|default:"—" }}</strong></div>
+    {% if qtd_devolutivas %}
+    <div><div class="field-hint">Devolutivas</div><strong>Já devolvida {{ qtd_devolutivas }}×</strong></div>
+    {% endif %}
   </div>
 </div>
 

@@ -606,6 +606,42 @@ class DevolucaoNaAbaRevisao(MonitoramentoBase):
         self.assertIsNotNone(reg_set.complementacao_prazo)
         self.assertIsNone(reg_outro_mes.complementacao_prazo)
 
+    def test_contador_de_devolutivas_na_ficha(self):
+        """Achado do João, 27/10/2026: a tela de Avaliação da Meta tratava toda avaliação como se
+        fosse a primeira — sem indicar reincidência. Reaproveita `registro_entrega_historico`.
+        Um 2º ciclo real de devolução de Incompleto ainda não é possível por
+        `revisao_devolver_view` (complementacao_prazo trava a candidatura depois da 1ª vez —
+        ponto já registrado em "Pontos em aberto", workflow de reabertura genérica) — por isso a
+        1ª devolutiva aqui é semeada direto no histórico, e só a 2ª passa pela view de verdade."""
+        from django.utils import timezone
+        from camf.models import registro_entrega_historico
+        reg = self._registro(status='incompleto', nota_item=5)
+        registro_entrega_historico.objects.create(
+            registro_entrega=reg, tipo_evento='revisado', usuario=self.user_camf,
+            status_anterior='incompleto', status_novo='incompleto',
+            comentario='1ª devolutiva (semeada pelo teste)')
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_devolver'), {
+            'periodo': '2026-09', 'devolver': [str(reg.pk)], 'prazo_dias': '10'})
+        # Devolver zera enviado_em (ficha some da revisão até a ATI reenviar) — simula o reenvio
+        # pra poder ver a ficha de novo, só pra conferir o contador.
+        reg.refresh_from_db()
+        reg.enviado_em = timezone.now()
+        reg.save()
+        r = c.get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertContains(r, 'Já devolvida 2×')
+
+    def test_pilula_de_reincidencia_na_lista_pendentes(self):
+        from camf.models import registro_entrega_historico
+        reg = self._registro(status='incompleto', nota_item=5)
+        registro_entrega_historico.objects.create(
+            registro_entrega=reg, tipo_evento='revisado', usuario=self.user_camf,
+            status_anterior='incompleto', status_novo='incompleto',
+            comentario='1ª devolutiva (semeada pelo teste)')
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao'), {'aba': 'pendentes', 'periodo': '2026-09'})
+        self.assertContains(r, 'devolvida 1×')
+
     def test_prazo_nunca_passa_do_limite_legal(self):
         """30 dias a partir de hoje passaria do limite de 15 dias úteis após o fim do trimestre
         (30/09/2026) — tem que ficar cortado nesse limite, não nos 30 dias pedidos."""

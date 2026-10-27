@@ -130,6 +130,7 @@
               {% elif l.reg.status == 'incompleto' %}<span class="pill pill-warn">{% if l.reg.pk in pks_aguardando_devolucao %}Incompleto — rascunho, não devolvido{% else %}Incompleto — devolvido{% endif %}</span>
               {% elif l.reg.status == 'rejeitado' %}<span class="pill pill-bad">{% if l.reg.pk in pks_aguardando_devolucao %}Rejeitado — rascunho, não devolvido{% else %}Rejeitado — devolvido{% endif %}</span>
               {% else %}<span class="pill pill-muted">Pendente</span>{% endif %}
+              {% if l.qtd_devolutivas %}<span class="pill pill-muted" title="Já foi devolvida pra ATI {{ l.qtd_devolutivas }} vez(es) antes desta avaliação.">devolvida {{ l.qtd_devolutivas }}×</span>{% endif %}
             </td>
           </tr>
           {% empty %}<tr class="empty-row"><td colspan="7">Nenhuma meta Concluída aguardando revisão com este filtro.</td></tr>{% endfor %}

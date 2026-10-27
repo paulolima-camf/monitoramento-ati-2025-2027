@@ -24,7 +24,7 @@ from decimal import Decimal, InvalidOperation
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -221,6 +221,12 @@ def revisao_lista_view(request):
     linhas_pendentes = _filtrar_por_ati(qs_pendentes, ati_sel, trimestre_sel)
     linhas_alertas = _filtrar_por_ati(qs_alertas, ati_sel, trimestre_sel)
     relatorios_mensais = _relatorios_mensais(ati_sel, periodo_sel, plano_sel, regiao_sel, trimestre_sel)
+
+    # Indicador de "2ª devolutiva" etc. (achado do João, 27/10/2026) — uma query em lote, não
+    # por linha.
+    devolutivas = _devolutivas_por_pk([l['reg'] for l in linhas_pendentes])
+    for l in linhas_pendentes:
+        l['qtd_devolutivas'] = devolutivas.get(l['reg'].pk, 0)
 
     # Fase 5, "Atualização de implementação — 17/10/2026": a devolução pra ATI mora aqui agora
     # (não mais no Consolidado) — checkbox por linha, só nas que têm veredito Incompleto/Rejeitado
@@ -530,6 +536,24 @@ def _validado_devolvido(reg):
         registro_entrega=reg, tipo_evento='revisado', status_novo='validado').exists()
 
 
+def _qtd_devolutivas(reg):
+    """Quantas vezes esta ficha já foi devolvida de fato pra ATI — generaliza `_validado_devolvido`
+    (que só confere "pelo menos uma") pra contar todas, não só a de "Validado". Achado do João,
+    27/10/2026: a tela de revisão trata toda avaliação como se fosse a primeira, sem indicar
+    reincidência. Sem schema novo — reaproveita `registro_entrega_historico`."""
+    return registro_entrega_historico.objects.filter(
+        registro_entrega=reg, tipo_evento='revisado').count()
+
+
+def _devolutivas_por_pk(regs):
+    """Versão em lote de `_qtd_devolutivas`, uma query só — pra listas (evita N+1 por linha)."""
+    contagem = (registro_entrega_historico.objects
+                .filter(registro_entrega__in=regs, tipo_evento='revisado')
+                .values('registro_entrega_id').annotate(qtd=Count('id'))
+                .values_list('registro_entrega_id', 'qtd'))
+    return dict(contagem)
+
+
 @login_required(login_url='portal:login')
 def revisao_detalhe_view(request, pk):
     _exigir_staff(request)
@@ -734,6 +758,7 @@ def revisao_detalhe_view(request, pk):
         # Achado do João, 24/10/2026: "Status atual" não avisava que Validado/Incompleto/
         # Rejeitado ainda são só rascunho enquanto não passam pela devolução da aba Revisão.
         'ja_devolvido': not _oculta_status_da_ati(reg),
+        'qtd_devolutivas': _qtd_devolutivas(reg),
     })
 
 
