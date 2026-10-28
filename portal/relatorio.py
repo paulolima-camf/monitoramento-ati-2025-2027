@@ -17,6 +17,7 @@ from datetime import timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import FieldDoesNotExist
 from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -59,19 +60,43 @@ def _serializar_valor_edicao(valor):
     return str(valor)
 
 
+MINUTOS_AGRUPA_EDICAO = 30   # rodadas seguidas da mesma pessoa no mesmo campo viram uma linha só
+
+
 def _registrar_edicoes(registro, valores_antigos, usuario, origem, campos=None):
     """Compara `valores_antigos` (snapshot de antes de aplicar o POST) com o valor ATUAL do
     `registro` (já salvo) e grava uma linha em `registro_entrega_edicao` por campo que mudou —
-    trilha "quem preencheu o quê" (item 3, 27/10/2026). Chamar DEPOIS de `registro.save()`."""
+    trilha "quem preencheu o quê" (item 3, 27/10/2026). Chamar DEPOIS de `registro.save()`.
+
+    Agrupamento (28/10/2026): o autosave dos textos grava a cada pausa de 2 s na digitação. Sem
+    agrupar, cada pausa viraria uma linha com meia frase. Se a última linha daquele campo é da
+    MESMA pessoa e do mesmo lado, há menos de `MINUTOS_AGRUPA_EDICAO` min, ela é estendida (fica o
+    `valor_anterior` original, troca o `valor_novo`); se no fim o valor voltou ao de antes, a
+    linha some. Outra pessoa, ou passado o prazo, abre linha nova."""
     campos = campos or list(valores_antigos.keys())
+    mudaram = [c for c in campos if valores_antigos.get(c) != getattr(registro, c)]
+    if not mudaram:
+        return
+    agora = timezone.now()
+    ultimas = {}
+    for e in (registro_entrega_edicao.objects.filter(registro_entrega=registro, campo__in=mudaram)
+              .order_by('campo', '-dt_edicao', '-id')):
+        ultimas.setdefault(e.campo, e)
     novas = []
-    for campo in campos:
-        antigo = valores_antigos.get(campo)
-        novo = getattr(registro, campo)
-        if antigo != novo:
-            novas.append(registro_entrega_edicao(
-                registro_entrega=registro, usuario=usuario, campo=campo, origem=origem,
-                valor_anterior=_serializar_valor_edicao(antigo), valor_novo=_serializar_valor_edicao(novo)))
+    for campo in mudaram:
+        novo = _serializar_valor_edicao(getattr(registro, campo))
+        ultima = ultimas.get(campo)
+        if (ultima and ultima.usuario_id == usuario.pk and ultima.origem == origem
+                and agora - ultima.dt_edicao <= timedelta(minutes=MINUTOS_AGRUPA_EDICAO)):
+            if novo == ultima.valor_anterior:
+                ultima.delete()
+            else:
+                # `update` e não `save`: `dt_edicao` é auto_now_add e não seria regravado.
+                registro_entrega_edicao.objects.filter(pk=ultima.pk).update(valor_novo=novo, dt_edicao=agora)
+            continue
+        novas.append(registro_entrega_edicao(
+            registro_entrega=registro, usuario=usuario, campo=campo, origem=origem,
+            valor_anterior=_serializar_valor_edicao(valores_antigos.get(campo)), valor_novo=novo))
     if novas:
         registro_entrega_edicao.objects.bulk_create(novas)
 
@@ -128,7 +153,34 @@ def _historico_edicoes(registro, ocultar_camf=False):
     qs = registro_entrega_edicao.objects.filter(registro_entrega=registro).select_related('usuario')
     if ocultar_camf:
         qs = qs.exclude(origem='camf')
-    return list(qs.order_by('-dt_edicao'))
+    edicoes = list(qs.order_by('-dt_edicao', '-id'))
+    for e in edicoes:
+        e.campo_exibido, e.valor_anterior_exibido, e.valor_novo_exibido = _exibir_edicao(e)
+        e.quem_exibido = _nome_usuario_edicao(e.usuario)
+    return edicoes
+
+
+def _exibir_edicao(edicao):
+    """(rótulo do campo, valor anterior, valor novo) como a tela mostra — a tabela guarda o nome
+    da coluna e o valor cru (`situacao_execucao`, `concluida`, `True`, `2026-09-10`)."""
+    try:
+        f = registro_entrega._meta.get_field(edicao.campo)
+    except FieldDoesNotExist:
+        return edicao.campo, edicao.valor_anterior, edicao.valor_novo
+    opcoes = {str(k): v for k, v in f.flatchoices}
+
+    def valor(bruto):
+        if bruto is None:
+            return None
+        if opcoes:
+            return opcoes.get(bruto, bruto)
+        if f.get_internal_type() == 'BooleanField':
+            return 'Sim' if bruto == 'True' else 'Não'
+        if f.get_internal_type() == 'DateField' and len(bruto) == 10:
+            return f'{bruto[8:10]}/{bruto[5:7]}/{bruto[:4]}'
+        return bruto
+
+    return f.verbose_name, valor(edicao.valor_anterior), valor(edicao.valor_novo)
 
 # Estados de rascunho a partir dos quais dá pra clicar "Enviar" no panorama (Fase 1c, item I,
 # 15/10/2026): enviar incompleto passou a ser permitido, com alerta — deixou de exigir
@@ -1011,7 +1063,8 @@ def relatorio_editar_view(request, pk):
     criterios_editaveis = _criterios_editaveis_na_devolucao(registro)
 
     if request.method == 'POST' and request.POST.get('acao') == 'autosave':
-        return _autosave_textos(registro, request.POST, pode_editar, criterios_editaveis is not None)
+        return _autosave_textos(registro, request.POST, pode_editar, criterios_editaveis is not None,
+                                request.user)
 
     erros = []
     if request.method == 'POST' and pode_editar:
@@ -1035,8 +1088,10 @@ def relatorio_editar_view(request, pk):
             if 'comentario_entrega_ati' in request.POST:
                 novo = (request.POST.get('comentario_entrega_ati') or '').strip() or None
                 if novo != registro.comentario_entrega_ati:
+                    antigo = {'comentario_entrega_ati': registro.comentario_entrega_ati}
                     registro.comentario_entrega_ati = novo
                     registro.save(update_fields=['comentario_entrega_ati', 'dt_atualizacao'])
+                    _registrar_edicoes(registro, antigo, request.user, 'ati')
             messages.success(request, 'Rascunho salvo. Nesta devolução só os critérios recusados '
                                       'pela CAMF podem ser alterados — os anexos já ficam gravados.')
             return redirect('portal:relatorio_editar', pk=pk)
@@ -1046,7 +1101,7 @@ def relatorio_editar_view(request, pk):
                 messages.error(request, bloqueio)
                 return redirect('portal:relatorio_editar', pk=pk)
         elif acao in ('evidencia', 'remover_evidencia', 'declarar_atendido_por_produto'):
-            _autosave_pendente(registro, request.POST)
+            _autosave_pendente(registro, request.POST, request.user)
         if acao == 'evidencia':
             erros = _adicionar_evidencia(request, registro)
             if not erros:
@@ -1524,7 +1579,7 @@ def _bloqueio_na_devolucao(registro, post, criterios_editaveis):
     return recusa   # "Salvar rascunho" do formulário principal: textos/execução/datas travados
 
 
-def _autosave_textos(registro, post, pode_editar, devolucao_restrita):
+def _autosave_textos(registro, post, pode_editar, devolucao_restrita, usuario):
     """US-4.1 (20/10/2026): salvamento automático dos campos de texto, chamado pelo navegador
     alguns segundos depois de a pessoa parar de digitar. Bug relatado: digitava os textos, anexava
     uma imagem e o recarregamento da página apagava o que ainda não tinha sido salvo. Só grava os
@@ -1532,7 +1587,12 @@ def _autosave_textos(registro, post, pode_editar, devolucao_restrita):
 
     Na devolução restrita (US-5.5), os textos normais ficam travados — exceto
     `comentario_entrega_ati` (item 8, 27/10/2026), a contestação da ATI, que continua autosalvável
-    mesmo com os demais campos bloqueados."""
+    mesmo com os demais campos bloqueados.
+
+    28/10/2026: entra na trilha de auditoria (antes não entrava, e como o texto já estava gravado
+    quando a pessoa clicava "Salvar rascunho", os textos nunca apareciam lá) e devolve o `token`
+    novo — o salvamento muda `dt_atualizacao`, e sem trocar o token da página o "Salvar rascunho"
+    seguinte acusava "Outra pessoa salvou" contra a própria pessoa e descartava o que ela enviou."""
     if not pode_editar:
         return JsonResponse({'ok': False}, status=403)
     if devolucao_restrita and 'comentario_entrega_ati' not in post:
@@ -1540,14 +1600,17 @@ def _autosave_textos(registro, post, pode_editar, devolucao_restrita):
     campos = [c for c in CAMPOS_TEXTO if c in post]
     if devolucao_restrita:
         campos = [c for c in campos if c == 'comentario_entrega_ati']
+    antigos = {c: getattr(registro, c) for c in campos}
     for campo in campos:
         setattr(registro, campo, (post.get(campo) or '').strip() or None)
     if campos:
         registro.save(update_fields=campos + ['dt_atualizacao'])
-    return JsonResponse({'ok': True, 'hora': timezone.now().strftime('%H:%M')})
+        _registrar_edicoes(registro, antigos, usuario, 'ati')
+    return JsonResponse({'ok': True, 'hora': timezone.now().strftime('%H:%M'),
+                         'token': registro.dt_atualizacao.isoformat()})
 
 
-def _autosave_pendente(registro, post):
+def _autosave_pendente(registro, post, usuario):
     """Os mini-formulários da Seção 3 (anexar/remover evidência, declarar critério atendido pelo
     produto principal) são POSTs separados do formulário principal — o JS do template (ver
     `relatorio_form.html`) leva junto o que está na tela e ainda não foi salvo, e esta função
@@ -1557,7 +1620,10 @@ def _autosave_pendente(registro, post):
     20/10/2026 (US-4.1): passou a cobrir também os textos, a data de entrega e a quantidade — o
     bug relatado pelo Paulo era exatamente o texto sumindo ao anexar arquivo. E cada campo só é
     tocado se VEIO no pedido: antes, a ausência do "sem demanda" (que o JS não mandava) era lida
-    como "desmarcado", e anexar a própria declaração desmarcava a declaração."""
+    como "desmarcado", e anexar a própria declaração desmarcava a declaração.
+
+    28/10/2026: o que vem junto entra na trilha de auditoria, como no "Salvar rascunho"."""
+    antigos = {c: getattr(registro, c) for c in CAMPOS_AUDITADOS_ATI}
     mudou = False
     for campo in CAMPOS_TEXTO:
         if campo in post:
@@ -1593,6 +1659,7 @@ def _autosave_pendente(registro, post):
     if mudou:
         _aplicar_situacao_prazo_automatica(registro)
         _regravar_notas(registro)
+        _registrar_edicoes(registro, antigos, usuario, 'ati')
 
 
 def _motivos_nota_camf(registro, criterios_info):

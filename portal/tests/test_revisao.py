@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.urls import reverse
+from django.utils import timezone
 
 from ati_acomp.models import espaco_participativo
 from camf import catalogo_datas as cat
@@ -429,6 +430,11 @@ class EdicaoOtimistaRascunho(MonitoramentoBase):
         """Simula dois analistas: Maria carrega a página (token antigo), João salva primeiro
         (reg muda), Maria tenta salvar com o token antigo — não deve sobrescrever."""
         reg = self._registro_enviado()
+        # Recua o carimbo: no Windows a criação e o salvamento do João podiam cair no mesmo
+        # instante do relógio, o token não mudava e o teste falhava de vez em quando (28/10/2026).
+        registro_entrega.objects.filter(pk=reg.pk).update(
+            dt_atualizacao=timezone.now() - timedelta(hours=1))
+        reg.refresh_from_db()
         token_da_maria = reg.dt_atualizacao.isoformat()
         c = self.entrar(self.user_camf)
         # João salva primeiro — reg.dt_atualizacao avança.
