@@ -17,6 +17,7 @@ from datetime import timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import FieldDoesNotExist
 from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -59,7 +60,7 @@ def _serializar_valor_edicao(valor):
     return str(valor)
 
 
-MINUTOS_AGRUPA_EDICAO = 10
+MINUTOS_AGRUPA_EDICAO = 30   # rodadas seguidas da mesma pessoa no mesmo campo viram uma linha só
 
 
 def _registrar_edicoes(registro, valores_antigos, usuario, origem, campos=None):
@@ -184,7 +185,37 @@ def _historico_edicoes(registro, ocultar_camf=False):
     qs = registro_entrega_edicao.objects.filter(registro_entrega=registro).select_related('usuario')
     if ocultar_camf:
         qs = qs.exclude(origem='camf')
-    return list(qs.order_by('-dt_edicao'))
+    edicoes = list(qs.order_by('-dt_edicao', '-id'))
+    for e in edicoes:
+        e.campo_exibido, e.valor_anterior_exibido, e.valor_novo_exibido = _exibir_edicao(e)
+        e.quem_exibido = _nome_usuario_edicao(e.usuario)
+    return edicoes
+
+
+def _exibir_edicao(edicao):
+    """(rótulo do campo, valor anterior, valor novo) como a tela mostra — a tabela guarda o nome
+    da coluna e o valor cru (`situacao_execucao`, `concluida`, `True`, `2026-09-10`). Anexos
+    (`campo='evidencia:<id>'`, ver `_registrar_evidencia`) já guardam o texto pronto."""
+    if edicao.campo.startswith('evidencia:'):
+        return 'Evidência', edicao.valor_anterior, edicao.valor_novo
+    try:
+        f = registro_entrega._meta.get_field(edicao.campo)
+    except FieldDoesNotExist:
+        return edicao.campo, edicao.valor_anterior, edicao.valor_novo
+    opcoes = {str(k): v for k, v in f.flatchoices}
+
+    def valor(bruto):
+        if bruto is None:
+            return None
+        if opcoes:
+            return opcoes.get(bruto, bruto)
+        if f.get_internal_type() == 'BooleanField':
+            return 'Sim' if bruto == 'True' else 'Não'
+        if f.get_internal_type() == 'DateField' and len(bruto) == 10:
+            return f'{bruto[8:10]}/{bruto[5:7]}/{bruto[:4]}'
+        return bruto
+
+    return f.verbose_name, valor(edicao.valor_anterior), valor(edicao.valor_novo)
 
 # Estados de rascunho a partir dos quais dá pra clicar "Enviar" no panorama (Fase 1c, item I,
 # 15/10/2026): enviar incompleto passou a ser permitido, com alerta — deixou de exigir
@@ -1097,8 +1128,10 @@ def relatorio_editar_view(request, pk):
             if 'comentario_entrega_ati' in request.POST:
                 novo = (request.POST.get('comentario_entrega_ati') or '').strip() or None
                 if novo != registro.comentario_entrega_ati:
+                    antigo = {'comentario_entrega_ati': registro.comentario_entrega_ati}
                     registro.comentario_entrega_ati = novo
                     registro.save(update_fields=['comentario_entrega_ati', 'dt_atualizacao'])
+                    _registrar_edicoes(registro, antigo, request.user, 'ati')
             messages.success(request, 'Rascunho salvo. Nesta devolução só os critérios recusados '
                                       'pela CAMF podem ser alterados — os anexos já ficam gravados.')
             return redirect('portal:relatorio_editar', pk=pk)
@@ -1603,7 +1636,12 @@ def _autosave_textos(registro, post, pode_editar, devolucao_restrita, usuario):
 
     Na devolução restrita (US-5.5), os textos normais ficam travados — exceto
     `comentario_entrega_ati` (item 8, 27/10/2026), a contestação da ATI, que continua autosalvável
-    mesmo com os demais campos bloqueados."""
+    mesmo com os demais campos bloqueados.
+
+    28/10/2026: entra na trilha de auditoria (antes não entrava, e como o texto já estava gravado
+    quando a pessoa clicava "Salvar rascunho", os textos nunca apareciam lá) e devolve o `token`
+    novo — o salvamento muda `dt_atualizacao`, e sem trocar o token da página o "Salvar rascunho"
+    seguinte acusava "Outra pessoa salvou" contra a própria pessoa e descartava o que ela enviou."""
     if not pode_editar:
         return JsonResponse({'ok': False}, status=403)
     if devolucao_restrita and 'comentario_entrega_ati' not in post:
@@ -1634,7 +1672,9 @@ def _autosave_pendente(registro, post, usuario):
     20/10/2026 (US-4.1): passou a cobrir também os textos, a data de entrega e a quantidade — o
     bug relatado pelo Paulo era exatamente o texto sumindo ao anexar arquivo. E cada campo só é
     tocado se VEIO no pedido: antes, a ausência do "sem demanda" (que o JS não mandava) era lida
-    como "desmarcado", e anexar a própria declaração desmarcava a declaração."""
+    como "desmarcado", e anexar a própria declaração desmarcava a declaração.
+
+    28/10/2026: o que vem junto entra na trilha de auditoria, como no "Salvar rascunho"."""
     antigos = {c: getattr(registro, c) for c in CAMPOS_AUDITADOS_ATI}
     mudou = False
     for campo in CAMPOS_TEXTO:

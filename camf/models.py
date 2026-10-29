@@ -768,27 +768,6 @@ ORIGEM_EDICAO_CHOICES = [
 ]
 
 
-ROTULOS_CAMPO_EDICAO = {
-    'justificativa': 'Justificativa', 'metodologia': 'Metodologia',
-    'desafios': 'Desafios e dificuldades', 'estrategias': 'Estratégias adotadas',
-    'proximos_passos': 'Próximos passos', 'acomp_camf_descricao': 'Acompanhamento CAMF (descrição)',
-    'comentario_entrega_ati': 'Comentário sobre entregas e evidências',
-    'situacao_execucao': 'Execução', 'situacao_prazo': 'Situação em relação ao prazo',
-    'dt_entrega': 'Data de entrega', 'qtd_metas_aplicadas': 'Quantidade aplicada',
-    'necessita_acomp_camf': 'Necessita acompanhamento da CAMF',
-    'sem_demanda_no_mes': 'Sem demanda/ocorrência no mês',
-    'status': 'Status da revisão', 'comentario': 'Comentário geral da CAMF',
-    'dt_entrega_revisada': 'Data de entrega (revisada pela CAMF)',
-    'qtd_metas_aplicadas_revisada': 'Quantidade (revisada pela CAMF)',
-}
-ESCOLHAS_CAMPO_EDICAO = {
-    'situacao_execucao': SITUACAO_EXECUCAO_CHOICES,
-    'situacao_prazo': SITUACAO_PRAZO_CHOICES,
-    'status': [('pendente', 'Pendente'), ('validado', 'Validado'), ('incompleto', 'Incompleto'),
-               ('rejeitado', 'Rejeitado')],
-}
-
-
 class registro_entrega_edicao(models.Model):
     """Trilha de auditoria por campo ("quem preencheu o quê" — item 3, desenho confirmado
     27/10/2026). Diferente de `registro_entrega_historico` (só marcos de status), esta tabela
@@ -813,30 +792,6 @@ class registro_entrega_edicao(models.Model):
     dt_edicao = models.DateTimeField(auto_now_add=True, verbose_name='Quando')
     def __str__(self):
         return f'{self.registro_entrega_id} - {self.campo} ({self.origem}) - {self.dt_edicao}'
-
-    @property
-    def rotulo_campo(self):
-        if self.campo.startswith('evidencia:'):
-            return 'Evidência'
-        return ROTULOS_CAMPO_EDICAO.get(self.campo, self.campo)
-
-    def _exibir(self, valor):
-        if valor is None:
-            return None
-        escolhas = ESCOLHAS_CAMPO_EDICAO.get(self.campo)
-        if escolhas:
-            return dict(escolhas).get(valor, valor)
-        if valor in ('True', 'False'):
-            return 'Sim' if valor == 'True' else 'Não'
-        return valor
-
-    @property
-    def valor_anterior_exibicao(self):
-        return self._exibir(self.valor_anterior)
-
-    @property
-    def valor_novo_exibicao(self):
-        return self._exibir(self.valor_novo)
     class Meta:
         managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Edição de campo', 'Monitoramento - Edições de campo'
         ordering = ['registro_entrega', 'dt_edicao']

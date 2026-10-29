@@ -662,9 +662,9 @@
         {% for e in historico_edicoes %}
         <tr>
           <td>{{ e.dt_edicao|date:"d/m/Y H:i" }}</td>
-          <td>{{ e.rotulo_campo }}</td>
-          <td>{{ e.usuario.get_username }}</td>
-          <td>{% if e.campo|slice:":10" == "evidencia:" %}{% if e.valor_novo %}Anexou {{ e.valor_novo }}{% else %}Removeu {{ e.valor_anterior }}{% endif %}{% else %}{{ e.valor_anterior_exibicao|default:"—"|truncatechars:60 }} → {{ e.valor_novo_exibicao|default:"—"|truncatechars:60 }}{% endif %}</td>
+          <td>{{ e.campo_exibido }}</td>
+          <td>{{ e.quem_exibido }}</td>
+          <td>{% if e.campo|slice:":10" == "evidencia:" %}{% if e.valor_novo %}Anexou {{ e.valor_novo }}{% else %}Removeu {{ e.valor_anterior }}{% endif %}{% else %}{{ e.valor_anterior_exibido|default:"—"|truncatechars:60 }} → {{ e.valor_novo_exibido|default:"—"|truncatechars:60 }}{% endif %}</td>
         </tr>
         {% empty %}<tr class="empty-row"><td colspan="4">Sem edições registradas.</td></tr>{% endfor %}
       </tbody>
@@ -1005,7 +1005,6 @@
     var status = document.getElementById('autosave-status');
     var nomes = ['justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos', 'acomp_camf_descricao',
                  'comentario_entrega_ati'];
-    var token = form.querySelector('[name=dt_atualizacao_esperada]');
     var timer = null;
     function salvar() {
       var dados = new FormData();
@@ -1016,9 +1015,10 @@
       fetch(window.location.pathname, {method: 'POST', body: dados, credentials: 'same-origin'})
         .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
         .then(function (j) {
-          // O autosave muda a versão do registro — sem isto, o "Salvar" seguinte desta mesma
-          // pessoa seria recusado pelo aviso de sobrescrita (item 3b).
-          if (token && j.token) { token.value = j.token; }
+          // O autosave muda `dt_atualizacao`: sem trocar o token, o "Salvar rascunho" seguinte
+          // daria o aviso de sobrescrita contra a própria pessoa (28/10/2026).
+          var tok = form.querySelector('[name=dt_atualizacao_esperada]');
+          if (tok && j.token) { tok.value = j.token; }
           if (status) { status.textContent = 'Rascunho salvo automaticamente às ' + j.hora; }
         })
         .catch(function () { if (status) { status.textContent = 'Não foi possível salvar automaticamente — clique em "Salvar rascunho".'; } });

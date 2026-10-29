@@ -433,6 +433,11 @@ class TelasRelatorio(MonitoramentoBase):
             id_externo='y-tok', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
             regiao=self.r3, periodo_avaliatorio='2026-09', justificativa='original')
         c = self.entrar(self.user_nacab)
+        # Recua o carimbo uma hora: no Windows o `create` e o `save` abaixo podiam cair no mesmo
+        # instante do relógio, o token não mudava e o teste falhava de vez em quando (28/10/2026).
+        registro_entrega.objects.filter(pk=reg.pk).update(
+            dt_atualizacao=timezone.now() - timedelta(hours=1))
+        reg.refresh_from_db()
         token_velho = reg.dt_atualizacao.isoformat()
         reg.justificativa = 'mudou por fora'
         reg.save()   # simula outra pessoa salvando entre o GET e o POST desta
@@ -443,6 +448,104 @@ class TelasRelatorio(MonitoramentoBase):
         self.assertContains(r, 'Outra pessoa salvou este relatório')
         reg.refresh_from_db()
         self.assertEqual(reg.justificativa, 'mudou por fora')
+
+    def _abrir_com_carimbo_antigo(self, id_externo):
+        """Registro com `dt_atualizacao` de uma hora atrás, aberto pela NACAB: devolve
+        (cliente, registro, token que a página entregou). O recuo garante que o próximo
+        salvamento mude o carimbo, mesmo com o relógio grosso do Windows."""
+        reg = registro_entrega.objects.create(
+            id_externo=id_externo, origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        registro_entrega.objects.filter(pk=reg.pk).update(
+            dt_atualizacao=timezone.now() - timedelta(hours=1))
+        c = self.entrar(self.user_nacab)
+        r = c.get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        return c, reg, r.context['dt_atualizacao_token']
+
+    def test_autosave_nao_dispara_aviso_de_sobrescrita_contra_a_propria_pessoa(self):
+        """Achado de 28/10/2026: o salvamento automático dos textos muda `dt_atualizacao`, e a
+        página continuava com o token de quando abriu — quem digitava um texto e depois clicava
+        "Salvar rascunho" recebia "Outra pessoa salvou" e PERDIA o salvamento. A resposta do
+        autosave agora devolve o token novo, e o navegador troca o do formulário."""
+        c, reg, token = self._abrir_com_carimbo_antigo('y-auto-tok')
+        r = c.post(reverse('portal:relatorio_editar', args=[reg.pk]),
+                   {'acao': 'autosave', 'justificativa': 'digitado'})
+        token_novo = r.json()['token']
+        self.assertNotEqual(token_novo, token)
+        r = c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'concluida',
+            'situacao_prazo': 'dentro', 'justificativa': 'digitado',
+            'dt_atualizacao_esperada': token_novo}, follow=True)
+        self.assertNotContains(r, 'Outra pessoa salvou este relatório')
+        reg.refresh_from_db()
+        self.assertEqual(reg.situacao_execucao, 'concluida')
+
+    def test_autosave_entra_na_trilha_de_auditoria(self):
+        """Achado de 28/10/2026: os textos são gravados pelo autosave 2 s depois de a pessoa parar
+        de digitar, ANTES do "Salvar rascunho" — que então não via diferença nenhuma e não
+        registrava nada. Resultado: justificativa, metodologia etc. nunca apareciam em "Edições de
+        campo". Várias rodadas seguidas da mesma pessoa viram UMA linha, não uma por pausa."""
+        from camf.models import registro_entrega_edicao
+        c, reg, _ = self._abrir_com_carimbo_antigo('y-auto-aud')
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        for texto in ('dig', 'digitan', 'digitando tudo'):
+            c.post(url, {'acao': 'autosave', 'justificativa': texto})
+        edicoes = registro_entrega_edicao.objects.filter(registro_entrega=reg, campo='justificativa')
+        self.assertEqual(edicoes.count(), 1)
+        self.assertIsNone(edicoes[0].valor_anterior)
+        self.assertEqual(edicoes[0].valor_novo, 'digitando tudo')
+        self.assertEqual(edicoes[0].usuario, self.user_nacab)
+
+    def test_edicao_desfeita_nao_deixa_linha(self):
+        """Digitou e apagou de volta na mesma rodada: a linha agrupada some, porque no fim nada
+        mudou."""
+        from camf.models import registro_entrega_edicao
+        c, reg, _ = self._abrir_com_carimbo_antigo('y-auto-volta')
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        c.post(url, {'acao': 'autosave', 'metodologia': 'rascunho'})
+        c.post(url, {'acao': 'autosave', 'metodologia': ''})
+        self.assertFalse(registro_entrega_edicao.objects.filter(
+            registro_entrega=reg, campo='metodologia').exists())
+
+    def test_outra_pessoa_abre_linha_propria_na_trilha(self):
+        """O agrupamento é só da mesma pessoa: quando outra pessoa mexe no campo, a trilha mostra
+        as duas."""
+        from camf.models import registro_entrega_edicao
+        outro = self._segundo_usuario_nacab()
+        c, reg, _ = self._abrir_com_carimbo_antigo('y-auto-dois')
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        c.post(url, {'acao': 'autosave', 'desafios': 'primeiro'})
+        self.entrar(outro).post(url, {'acao': 'autosave', 'desafios': 'segundo'})
+        quem = list(registro_entrega_edicao.objects.filter(registro_entrega=reg, campo='desafios')
+                    .order_by('id').values_list('usuario__username', 'valor_anterior', 'valor_novo'))
+        self.assertEqual(quem, [(self.user_nacab.username, None, 'primeiro'),
+                                ('outro.nacab', 'primeiro', 'segundo')])
+
+    def test_anexar_evidencia_registra_o_que_veio_junto(self):
+        """O mini-formulário de anexo leva junto o que estava na tela (`_autosave_pendente`) — e
+        isso também é edição de campo."""
+        from camf.models import registro_entrega_edicao
+        c, reg, _ = self._abrir_com_carimbo_antigo('y-mini-aud')
+        c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'acao': 'remover_evidencia', 'evidencia': '0', 'situacao_execucao': 'em_andamento',
+            'estrategias': 'levada pelo anexo'})
+        campos = set(registro_entrega_edicao.objects.filter(registro_entrega=reg)
+                     .values_list('campo', flat=True))
+        self.assertIn('estrategias', campos)
+        self.assertIn('situacao_execucao', campos)
+
+    def test_historico_mostra_rotulo_e_nao_o_nome_da_coluna(self):
+        """"Edições de campo" mostrava `situacao_execucao` e `concluida` — o nome da coluna e o
+        código gravado. A ATI lê o rótulo da tela e o valor por extenso."""
+        c, reg, _ = self._abrir_com_carimbo_antigo('y-rotulo')
+        c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'concluida',
+            'situacao_prazo': 'dentro'})
+        r = c.get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        e = next(e for e in r.context['historico_edicoes'] if e.campo == 'situacao_execucao')
+        self.assertEqual(e.valor_novo_exibido, reg.__class__(situacao_execucao='concluida')
+                         .get_situacao_execucao_display())
+        self.assertNotEqual(e.campo_exibido, 'situacao_execucao')
 
     def test_editar_aceita_quantidade_com_virgula(self):
         """Bug relatado em 07/10/2026: campo era `type="number"`, que descarta silenciosamente

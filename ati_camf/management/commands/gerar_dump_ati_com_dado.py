@@ -235,7 +235,12 @@ class Command(BaseCommand):
                 raise CommandError(f"mysqldump ({tabela}) falhou: "
                                    f"{r.stderr.decode('utf-8','replace')[:400]}")
             saida = r.stdout.decode("utf-8", "replace")
-            n = saida.count("INSERT")
+            # Conta LINHAS, não comandos: o mysqldump junta milhares de linhas num INSERT só, e
+            # contar "INSERT" imprimia "1" no cabeçalho de toda tabela (dump da NACAB, 06/10/2026).
+            # Mesmo WHERE do mysqldump, então o número é o do arquivo.
+            with connection.cursor() as c:
+                c.execute(f"SELECT COUNT(*) FROM `{tabela}` WHERE {where}")
+                n = c.fetchone()[0] if "INSERT" in saida else 0
             if n:
                 partes_ati.append(saida)
                 linhas_por_tabela.append((tabela, n))
@@ -269,7 +274,7 @@ class Command(BaseCommand):
 -- Monitoramento ATI — ciclo 2025-2027
 -- Dump para: {inst.nome} (instituicao_id = {inst.id})
 --
--- Gerado em {date.today():%d/%m/%Y} a partir do banco de PRODUÇÃO.
+-- Gerado em {date.today():%d/%m/%Y}.
 --
 -- O QUE ESTE ARQUIVO CONTÉM
 --   * Estrutura (CREATE TABLE) de todas as tabelas do sistema.
@@ -311,6 +316,11 @@ SET FOREIGN_KEY_CHECKS = 0;
             + rodape,
             encoding="utf-8",
         )
+        # Fim de linha sempre LF, igual ao dump gerado na VM. No Windows o mysqldump já devolve
+        # CRLF e o write_text converteria cada \n de novo — saía "\r\r\n" (achado em 28/10/2026).
+        # Quebra de linha DENTRO de um valor o mysqldump escreve escapada (`\n` literal), então
+        # todo CR cru aqui é fim de linha.
+        arquivo.write_bytes(arquivo.read_bytes().replace(b"\r\n", b"\n").replace(b"\r\n", b"\n"))
 
         tam = arquivo.stat().st_size / 1024
         self.stdout.write(self.style.SUCCESS(f"Dump gerado: {arquivo}  ({tam:,.0f} KB)"))
