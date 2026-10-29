@@ -158,6 +158,36 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         return c.post(reverse('portal:revisao_detalhe', args=[reg.pk]),
                       {'status': status, **campos})
 
+    def test_historico_de_revisao_unico_so_com_o_que_a_camf_revisou(self):
+        """Pedido do João, 29/10/2026: "Histórico de revisão" e "Edições de campo" viram uma
+        tabela só na Avaliação da Meta, com os marcos e as revisões da CAMF — inclusive critérios
+        recusados e comentários por item, que não tinham histórico. O preenchimento da ATI sai
+        dali e fica no "Registro da ATI"."""
+        from camf.models import registro_entrega_edicao
+        reg = self._registro_com_evidencia()
+        registro_entrega_edicao.objects.create(
+            registro_entrega=reg, usuario=self.user_nacab, campo='dt_entrega', origem='ati',
+            valor_anterior=None, valor_novo='2026-09-10')
+        c = self.entrar(self.user_camf)
+        self._revisar(c, reg, comentario='Falta o comprovante', comentario_quantidade='Conferir a lista',
+                      qtd_metas_aplicadas_revisada='250', **{f'recusar_criterio_{self.criterio.id}': '1'})
+
+        r = c.get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        linhas = [(h['evento'], h['detalhe']) for h in r.context['historico']]
+        self.assertIn(('Critério "Dados de Participação"', 'Aceito → Recusado'), linhas)
+        self.assertIn(('Comentário — quantidade', '— → Conferir a lista'), linhas)
+        self.assertTrue(any('250' in detalhe for _evento, detalhe in linhas), linhas)
+        rotulo_status = registro_entrega._meta.get_field('status').verbose_name
+        rotulo_dt_ati = registro_entrega._meta.get_field('dt_entrega').verbose_name
+        self.assertFalse(any(evento in (rotulo_status, rotulo_dt_ati) for evento, _d in linhas), linhas)
+        marco = next(h for h in r.context['historico'] if h['evento'] == 'Rascunho de revisão salvo')
+        self.assertEqual(marco['comentario'], 'Falta o comprovante')
+        self.assertNotContains(r, 'Edições de campo')
+
+        r = c.get(reverse('portal:revisao_individual', args=[reg.pk]))
+        self.assertContains(r, 'Preenchimento da ATI, campo a campo')
+        self.assertEqual([e.campo for e in r.context['edicoes_ati']], ['dt_entrega'])
+
     def test_recusar_criterio_nao_exige_veredito_e_fica_so_na_previa(self):
         """Confirmado 19/10/2026: recusar critério NÃO grava em nota_qualidade — fica só prévia
         pra CAMF (a ATI continua vendo a nota que ela mesma declarou até a meta ser devolvida).

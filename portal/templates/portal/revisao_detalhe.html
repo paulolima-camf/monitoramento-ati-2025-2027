@@ -149,44 +149,19 @@
 </details>
 
 <details class="panel">
-  <summary class="panel-head" style="cursor:pointer;"><div><h3>Histórico de revisão</h3><div class="nome-sql">quem salvou o quê, quando — rascunho colaborativo</div></div></summary>
+  <summary class="panel-head" style="cursor:pointer;"><div><h3>Histórico de revisão</h3><div class="nome-sql">marcos do relatório e tudo o que a CAMF revisou, com quem e quando — o preenchimento da ATI fica no <a href="{% url 'portal:revisao_individual' registro.pk %}">Registro da ATI</a></div></div></summary>
   <div class="panel-body pad">
     <table class="data">
       <thead><tr><th>Quando</th><th>Evento</th><th>Quem</th><th>Detalhe</th></tr></thead>
       <tbody>
         {% for h in historico %}
         <tr>
-          <td>{{ h.dt_evento|date:"d/m/Y H:i" }}</td>
-          <td>{{ h.get_tipo_evento_display }}</td>
-          <td>{{ h.usuario.get_username }}</td>
-          <td>
-            {% if h.tipo_evento == 'revisado' or h.tipo_evento == 'revisao_rascunho' %}
-              {{ h.get_status_anterior_display|default:"—" }} → {{ h.get_status_novo_display }}
-              {% if h.comentario %}<div class="sub">"{{ h.comentario }}"</div>{% endif %}
-            {% elif h.comentario %}<div class="sub">"{{ h.comentario }}"</div>{% endif %}
-          </td>
+          <td>{{ h.quando|date:"d/m/Y H:i" }}</td>
+          <td>{{ h.evento }}</td>
+          <td>{{ h.quem }}</td>
+          <td>{{ h.detalhe|truncatechars:120 }}{% if h.comentario %}<div class="sub">"{{ h.comentario }}"</div>{% endif %}</td>
         </tr>
         {% empty %}<tr class="empty-row"><td colspan="4">Sem histórico.</td></tr>{% endfor %}
-      </tbody>
-    </table>
-  </div>
-</details>
-
-<details class="panel">
-  <summary class="panel-head" style="cursor:pointer;"><div><h3>Edições de campo</h3><div class="nome-sql">quem preencheu o quê, campo a campo — ATI e CAMF</div></div></summary>
-  <div class="panel-body pad">
-    <table class="data">
-      <thead><tr><th>Quando</th><th>Campo</th><th>Quem</th><th>Origem</th><th>De → Para</th></tr></thead>
-      <tbody>
-        {% for e in historico_edicoes %}
-        <tr>
-          <td>{{ e.dt_edicao|date:"d/m/Y H:i" }}</td>
-          <td>{{ e.campo_exibido }}</td>
-          <td>{{ e.quem_exibido }}</td>
-          <td>{{ e.get_origem_display }}</td>
-          <td>{% if e.campo|slice:":10" == "evidencia:" %}{% if e.valor_novo %}Anexou {{ e.valor_novo }}{% else %}Removeu {{ e.valor_anterior }}{% endif %}{% else %}{{ e.valor_anterior_exibido|default:"—"|truncatechars:60 }} → {{ e.valor_novo_exibido|default:"—"|truncatechars:60 }}{% endif %}</td>
-        </tr>
-        {% empty %}<tr class="empty-row"><td colspan="5">Sem edições registradas.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>

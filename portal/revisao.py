@@ -513,6 +513,44 @@ def _aplicar_notas_ao_registro(reg, notas):
         setattr(reg, campo, valor)
 
 
+def _estado_revisao_por_item(reg, ids_criterios):
+    """Critérios recusados e comentários por item da CAMF como `{campo: texto ou None}`, para a
+    trilha (`_registrar_edicoes_avulsas`, 29/10/2026) — essas tabelas só guardam a versão atual."""
+    recusados = set(registro_entrega_criterio_revisao.objects
+                    .filter(registro_entrega=reg, aceito=False)
+                    .values_list('criterio_qualidade_meta_id', flat=True))
+    estado = {f'criterio:{cid}': ('Recusado' if cid in recusados else None) for cid in ids_criterios}
+    for c in registro_entrega_comentario_item.objects.filter(registro_entrega=reg):
+        item = f'criterio:{c.criterio_qualidade_meta_id}' if c.tipo == 'criterio' else c.tipo
+        estado[f'comentario_item:{item}'] = c.comentario
+    return estado
+
+
+def _historico_revisao(reg):
+    """Tabela única "Histórico de revisão" da Avaliação da Meta (pedido do João, 29/10/2026): os
+    marcos do relatório (`registro_entrega_historico`) e as revisões da CAMF campo a campo
+    (`registro_entrega_edicao`, origem 'camf'). Status e comentário geral já vêm no marco, então as
+    edições desses dois campos não se repetem. O preenchimento da ATI fica no "Registro da ATI"."""
+    from portal.relatorio import _historico_edicoes, _nome_usuario_edicao
+    linhas = []
+    for h in (registro_entrega_historico.objects.filter(registro_entrega=reg)
+              .select_related('usuario')):
+        detalhe = ''
+        if h.tipo_evento in ('revisado', 'revisao_rascunho'):
+            detalhe = f'{h.get_status_anterior_display() or "—"} → {h.get_status_novo_display()}'
+        linhas.append({'quando': h.dt_evento, 'evento': h.get_tipo_evento_display(),
+                       'quem': _nome_usuario_edicao(h.usuario), 'detalhe': detalhe,
+                       'comentario': h.comentario or '', 'ordem': (h.dt_evento, 0, h.id)})
+    for e in _historico_edicoes(reg):
+        if e.origem != 'camf' or e.campo in ('status', 'comentario'):
+            continue
+        linhas.append({'quando': e.dt_edicao, 'evento': e.campo_exibido, 'quem': e.quem_exibido,
+                       'detalhe': f'{e.valor_anterior_exibido or "—"} → {e.valor_novo_exibido or "—"}',
+                       'comentario': '', 'ordem': (e.dt_edicao, 1, e.id)})
+    linhas.sort(key=lambda l: l['ordem'])
+    return linhas
+
+
 def _salvar_comentario_item(reg, tipo, texto, usuario, criterio=None):
     """Comentário por item (Fase 5, item B) — upsert se tem texto, remove se ficou vazio. Mesmo
     padrão pros 4 tipos possíveis (produto_principal/criterio/prazo/quantidade)."""
@@ -658,6 +696,8 @@ def revisao_detalhe_view(request, pk):
         # o diff roda depois de salvar, junto do veredito, num único evento por campo.
         campos_auditados_camf = ['status', 'comentario', 'dt_entrega_revisada', 'qtd_metas_aplicadas_revisada']
         valores_antigos_camf = {c: getattr(reg, c) for c in campos_auditados_camf}
+        ids_criterios = [info.criterio_qualidade_id for info in criterios_qs]
+        itens_antes = _estado_revisao_por_item(reg, ids_criterios)
         with transaction.atomic():
             for info in criterios_qs:
                 recusado = request.POST.get(f'recusar_criterio_{info.criterio_qualidade_id}') == '1'
@@ -735,8 +775,10 @@ def revisao_detalhe_view(request, pk):
             registro_entrega_historico.objects.create(
                 registro_entrega=reg, tipo_evento='revisao_rascunho', usuario=request.user,
                 status_anterior=status_anterior, status_novo=novo_status, comentario=comentario)
-            from portal.relatorio import _registrar_edicoes
+            from portal.relatorio import _registrar_edicoes, _registrar_edicoes_avulsas
             _registrar_edicoes(reg, valores_antigos_camf, request.user, 'camf', campos_auditados_camf)
+            _registrar_edicoes_avulsas(reg, itens_antes, _estado_revisao_por_item(reg, ids_criterios),
+                                       request.user, 'camf')
         messages.success(request, f'Rascunho da revisão salvo — avaliação: {reg.get_status_display()}. '
                                    'A devolução pra ATI — que faz este resultado valer pra ela — '
                                    'acontece na aba "Revisão".')
@@ -770,11 +812,8 @@ def revisao_detalhe_view(request, pk):
         info.recusado = info.criterio_qualidade_id in recusados_ids
         info.comentario_item = comentarios_criterio.get(info.criterio_qualidade_id, '')
 
-    historico = (registro_entrega_historico.objects.filter(registro_entrega=reg)
-                .select_related('usuario').order_by('dt_evento'))
+    historico = _historico_revisao(reg)
     espacos_trimestre, espacos_total, espacos_trimestre_label = _espacos_trimestre(reg)
-    from portal.relatorio import _historico_edicoes   # item 3 (27/10/2026) — CAMF nunca filtra
-    historico_edicoes = _historico_edicoes(reg)
     # Indicador de presença "Em preenchimento" (item 3b, 27/10/2026) — vale pros dois lados, mesma
     # tabela: quem já tinha a ficha marcada entra no banner ANTES de marcar esta visita por cima.
     from portal.relatorio import _marcar_em_preenchimento, _quem_esta_editando
@@ -803,7 +842,6 @@ def revisao_detalhe_view(request, pk):
         'status_choices': [(v, l) for v, l in registro_entrega._meta.get_field('status').choices
                            if v in STATUS_REVISAO_ESCOLHIVEIS],
         'historico': historico,
-        'historico_edicoes': historico_edicoes,
         'espacos_trimestre': espacos_trimestre, 'espacos_total': espacos_total,
         'espacos_trimestre_label': espacos_trimestre_label,
         'dt_atualizacao_token': reg.dt_atualizacao.isoformat(),
@@ -833,10 +871,16 @@ def revisao_individual_view(request, pk):
                          .exclude(pk=reg.pk).filter(periodo_avaliatorio__lt=reg.periodo_avaliatorio)
                          .order_by('-periodo_avaliatorio').first())
 
+    # Preenchimento da ATI campo a campo (29/10/2026): saiu da Avaliação da Meta e fica aqui, só
+    # para consulta da CAMF — quem anexou o quê, quem mudou a data de entrega, etc.
+    from portal.relatorio import _historico_edicoes
+    edicoes_ati = [e for e in _historico_edicoes(reg) if e.origem == 'ati']
+
     return render(request, 'portal/revisao_individual.html', {
         'pagina_ativa': 'revisao',
         'registro': reg, 'instituicao': inst,
         'registro_anterior': registro_anterior,
+        'edicoes_ati': edicoes_ati,
     })
 
 

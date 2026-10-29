@@ -78,11 +78,28 @@ def _registrar_edicoes(registro, valores_antigos, usuario, origem, campos=None):
       a linha anterior em vez de abrir outra (e some com ela se voltou ao valor original)."""
     campos = campos or list(valores_antigos.keys())
     registro.refresh_from_db(fields=campos)
+    _gravar_mudancas(registro, {
+        campo: (_serializar_valor_edicao(valores_antigos.get(campo)),
+                _serializar_valor_edicao(getattr(registro, campo)))
+        for campo in campos}, usuario, origem)
+
+
+def _registrar_edicoes_avulsas(registro, antes, depois, usuario, origem):
+    """Mesma trilha para o que não é coluna de `registro_entrega` (pedido do João, 29/10/2026:
+    critérios recusados e comentários por item da CAMF não tinham histórico). `antes`/`depois` =
+    `{campo: texto ou None}`; campo ausente de um lado conta como None. Nomes de campo:
+    'criterio:<id>' ('Recusado' ou None) e 'comentario_item:<tipo>' /
+    'comentario_item:criterio:<id>' — rótulos em `_exibir_edicao`."""
+    _gravar_mudancas(registro, {campo: (antes.get(campo), depois.get(campo))
+                                for campo in set(antes) | set(depois)}, usuario, origem)
+
+
+def _gravar_mudancas(registro, mudancas, usuario, origem):
+    """`mudancas` = `{campo: (antigo, novo)}` já serializados. Grava uma linha por campo que
+    mudou, agrupando com a linha anterior da mesma pessoa (ver `_registrar_edicoes`)."""
     limite = timezone.now() - timedelta(minutes=MINUTOS_AGRUPA_EDICAO)
     novas = []
-    for campo in campos:
-        antigo = _serializar_valor_edicao(valores_antigos.get(campo))
-        novo = _serializar_valor_edicao(getattr(registro, campo))
+    for campo, (antigo, novo) in mudancas.items():
         if antigo == novo:
             continue
         ultima = (registro_entrega_edicao.objects
@@ -192,12 +209,34 @@ def _historico_edicoes(registro, ocultar_camf=False):
     return edicoes
 
 
+_ROTULOS_COMENTARIO_ITEM = {'produto_principal': 'produto principal', 'prazo': 'prazo',
+                            'quantidade': 'quantidade'}
+
+
+def _nome_criterio_edicao(campo):
+    """'criterio:<id>' -> '"Dados de Participação"' (ou o próprio campo, se o critério sumiu)."""
+    cid = campo.split(':', 1)[1]
+    nome = (criterio_qualidade_meta.objects.filter(pk=cid).values_list('nome', flat=True).first()
+            if cid.isdigit() else None)
+    return f'"{nome}"' if nome else campo
+
+
 def _exibir_edicao(edicao):
     """(rótulo do campo, valor anterior, valor novo) como a tela mostra — a tabela guarda o nome
     da coluna e o valor cru (`situacao_execucao`, `concluida`, `True`, `2026-09-10`). Anexos
     (`campo='evidencia:<id>'`, ver `_registrar_evidencia`) já guardam o texto pronto."""
     if edicao.campo.startswith('evidencia:'):
         return 'Evidência', edicao.valor_anterior, edicao.valor_novo
+    if edicao.campo.startswith('criterio:'):
+        def situacao(valor):
+            return valor or 'Aceito'
+        return (f'Critério {_nome_criterio_edicao(edicao.campo)}', situacao(edicao.valor_anterior),
+                situacao(edicao.valor_novo))
+    if edicao.campo.startswith('comentario_item:'):
+        item = edicao.campo.split(':', 1)[1]
+        rotulo = (f'critério {_nome_criterio_edicao(item)}' if item.startswith('criterio:')
+                  else _ROTULOS_COMENTARIO_ITEM.get(item, item))
+        return f'Comentário — {rotulo}', edicao.valor_anterior, edicao.valor_novo
     try:
         f = registro_entrega._meta.get_field(edicao.campo)
     except FieldDoesNotExist:

@@ -29,4 +29,23 @@
     {% endif %}
   </div>
 </div>
+
+<details class="panel">
+  <summary class="panel-head" style="cursor:pointer;"><div><h3>Preenchimento da ATI, campo a campo</h3><div class="nome-sql">quem da ATI preencheu o quê, e quando — só para consulta</div></div></summary>
+  <div class="panel-body pad">
+    <table class="data">
+      <thead><tr><th>Quando</th><th>Campo</th><th>Quem</th><th>De → Para</th></tr></thead>
+      <tbody>
+        {% for e in edicoes_ati %}
+        <tr>
+          <td>{{ e.dt_edicao|date:"d/m/Y H:i" }}</td>
+          <td>{{ e.campo_exibido }}</td>
+          <td>{{ e.quem_exibido }}</td>
+          <td>{% if e.campo|slice:":10" == "evidencia:" %}{% if e.valor_novo %}Anexou {{ e.valor_novo }}{% else %}Removeu {{ e.valor_anterior }}{% endif %}{% else %}{{ e.valor_anterior_exibido|default:"—"|truncatechars:60 }} → {{ e.valor_novo_exibido|default:"—"|truncatechars:60 }}{% endif %}</td>
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="4">Sem edições registradas.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</details>
 {% endblock %}
