@@ -172,6 +172,16 @@ GAP_CICLO_LONGO = 3   # meses — a partir daqui a janela abre logo após a entr
 ENTREGAS_CUMPRIDAS_NO_LEGADO = {('padrao', '14', 1)}
 
 
+# Entregas que abrem ANTES do que a regra da janela daria (decisão do João, 29/10/2026): (grupo,
+# código da meta, n_entrega) -> (ano, mês) de abertura. R1/R2: metas 1 e 2 (entrega de 30/12/2026)
+# e 16 (30/11/2026) abriam só em novembro, início do trimestre deles; ficam abertas desde outubro.
+ABERTURA_ANTECIPADA = {
+    ('r1r2', '1', 2): (2026, 10),
+    ('r1r2', '2', 2): (2026, 10),
+    ('r1r2', '16', 1): (2026, 10),
+}
+
+
 def cumprida_no_legado(prazo):
     """True se este `meta_prazo` está em `ENTREGAS_CUMPRIDAS_NO_LEGADO`."""
     meta = prazo.meta_padrao_monitoramento
@@ -223,6 +233,10 @@ def _janelas_todas_entregas(grupo):
         prev_idx = entrega_idx
         if cumprida_no_legado(p):
             continue
+        meta = p.meta_padrao_monitoramento
+        abertura = ABERTURA_ANTECIPADA.get((meta.grupo_plano_trabalho, meta.codigo, p.n_entrega))
+        if abertura:
+            inicio_janela = min(inicio_janela, _idx(*abertura))
         resultado.append((p, inicio_janela, entrega_idx))
     return resultado
 

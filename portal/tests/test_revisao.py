@@ -1368,6 +1368,21 @@ class EntregaCumpridaNoLegado(MonitoramentoBase):
         self.assertIn(self.meta16_r1r2,
                       [p.meta_padrao_monitoramento for p in cat.prazos_do_mes(2026, 11, 'r1r2')])
 
+    def test_metas_1_2_e_16_da_r1r2_abrem_em_outubro(self):
+        """Decisão do João, 29/10/2026 (`cat.ABERTURA_ANTECIPADA`): pela regra, abririam só em
+        novembro, início do trimestre da R1/R2."""
+        from camf.models import meta_padrao_monitoramento
+        meta1, _ = meta_padrao_monitoramento.objects.get_or_create(
+            grupo_plano_trabalho='r1r2', codigo='1',
+            defaults={'descricao': 'Formação', 'produto_principal': 'Lista', 'peso': 2})
+        meta_prazo.objects.filter(meta_padrao_monitoramento=meta1).delete()
+        meta_prazo.objects.create(meta_padrao_monitoramento=meta1, n_entrega=1, data_prevista='2026-08-31')
+        meta_prazo.objects.create(meta_padrao_monitoramento=meta1, n_entrega=2, data_prevista='2026-12-30')
+        abertas_outubro = {p.meta_padrao_monitoramento for p in cat.prazos_do_mes(2026, 10, 'r1r2')}
+        self.assertIn(self.meta16_r1r2, abertas_outubro)
+        self.assertIn(meta1, abertas_outubro)
+        self.assertNotIn(meta1, {p.meta_padrao_monitoramento for p in cat.prazos_do_mes(2026, 9, 'r1r2')})
+
 
 def timezone_localdate():
     from django.utils import timezone
