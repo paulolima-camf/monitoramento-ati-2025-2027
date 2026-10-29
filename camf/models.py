@@ -604,6 +604,14 @@ class registro_entrega(models.Model):
         db_comment='Último heartbeat — expira sozinho depois de ~10 min sem atualização; a aplicação decide quando tratar como expirado, não há limpeza automática no banco.')
     def __str__(self):
         return f'{self.origem} - {self.meta_padrao_monitoramento} - {self.periodo_avaliatorio} ({self.status})'
+
+    @property
+    def entrega_antecipada(self):
+        """Concluída num mês ANTERIOR ao do vencimento da entrega (achado do João, 29/10/2026):
+        a janela permite, mas a ATI é avisada e a CAMF vê a marca na revisão. A nota conta no
+        trimestre do vencimento (`portal.revisao.filtro_do_trimestre`)."""
+        return bool(self.situacao_execucao == 'concluida' and self.dt_prevista and self.periodo_avaliatorio
+                    and str(self.dt_prevista)[:7] > self.periodo_avaliatorio)
     class Meta:
         managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Registro de entrega', 'Monitoramento - Registros de entrega'
         unique_together = (('id_externo', 'origem'),)

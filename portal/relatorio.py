@@ -1051,6 +1051,9 @@ def relatorio_novo_view(request):
         'hoje_iso': timezone.now().date().isoformat(),
         'referente_mes_original': referente_mes_original,
         'regioes': regioes,
+        # As regiões de uma ATI são sempre do mesmo grupo — o aviso de entrega antecipada usa o
+        # calendário de trimestres dele (29/10/2026).
+        'grupo_conta': regioes[0].grupo_plano_trabalho if regioes else '',
         'tipos_plano': tipos_plano,
         'meses': meses,
         'catalogo_mes': catalogo_mes,

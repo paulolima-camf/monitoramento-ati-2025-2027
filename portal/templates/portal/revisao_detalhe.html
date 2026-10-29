@@ -14,6 +14,15 @@
 </div>
 {% endif %}
 
+{% if antecipada %}
+<div class="aviso-provisorio">
+  <strong>Entrega antecipada:</strong> o relatório é de {{ registro.periodo_avaliatorio }}, mas a entrega
+  vence em {{ antecipada.vencimento|date:"d/m/Y" }}{% if antecipada.outro_trimestre %} ({{ antecipada.tri_vencimento }}).
+  Esta ficha não entra na nota do {{ antecipada.tri_relatorio }}: conta no trimestre do vencimento{% else %}.
+  A nota conta no {{ antecipada.tri_vencimento }}, como uma entrega no prazo{% endif %}.
+</div>
+{% endif %}
+
 <div class="revisao-grid">
 <div class="revisao-col-principal">
 

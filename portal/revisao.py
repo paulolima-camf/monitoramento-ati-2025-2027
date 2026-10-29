@@ -781,8 +781,20 @@ def revisao_detalhe_view(request, pk):
     quem_esta_editando = _quem_esta_editando(reg, excluir_usuario_id=request.user.id)
     _marcar_em_preenchimento(reg, request.user)
 
+    # Entrega concluída antes do mês do vencimento (achado do João, 29/10/2026): a CAMF avalia
+    # já, mas a nota só conta no trimestre do vencimento (`filtro_do_trimestre`).
+    antecipada = None
+    if reg.entrega_antecipada:
+        grupo = reg.regiao.grupo_plano_trabalho
+        ano, mes = cat.parse_mes(reg.periodo_avaliatorio)
+        tri_relatorio = cat._rotulo_do_periodo(date(ano, mes, 1), grupo)
+        tri_vencimento = cat._rotulo_do_periodo(reg.dt_prevista, grupo)
+        antecipada = {'vencimento': reg.dt_prevista, 'tri_vencimento': tri_vencimento,
+                      'tri_relatorio': tri_relatorio, 'outro_trimestre': tri_vencimento != tri_relatorio}
+
     return render(request, 'portal/revisao_detalhe.html', {
         'pagina_ativa': 'revisao',
+        'antecipada': antecipada,
         'registro': reg, 'instituicao': inst, 'notas': notas,
         'criterios_info': criterios_info, 'comentario_produto_principal': comentario_pp or '',
         'comentario_prazo': comentario_prazo or '', 'comentario_quantidade': comentario_quantidade or '',

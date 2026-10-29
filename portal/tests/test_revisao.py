@@ -1135,6 +1135,31 @@ class EntregaConcluidaAntesDoVencimento(MonitoramentoBase):
             _blocos, resultados, _ = _notas_do_trimestre(self.r3, '4º Trimestre de 2026', 'padrao', self.PERIODOS_Q4)
         self.assertEqual(resultados['anexo_i1'], Decimal('8.00'))
 
+    def test_marca_de_antecipada_so_quando_concluida_antes_do_mes_do_vencimento(self):
+        self.assertTrue(self._concluida('2026-10', '2026-10-20').entrega_antecipada)
+        reg = registro_entrega.objects.get(periodo_avaliatorio='2026-10')
+        reg.situacao_execucao = 'em_andamento'
+        self.assertFalse(reg.entrega_antecipada)
+        self.assertFalse(self._concluida('2026-12', '2026-12-15').entrega_antecipada)
+
+    def test_revisao_da_camf_mostra_que_a_entrega_e_antecipada(self):
+        reg = self._concluida('2026-09', '2026-09-20', enviado_em=timezone.now())
+        c = self.entrar(self.user_camf)
+        r = c.get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertContains(r, 'Entrega antecipada')
+        self.assertContains(r, 'Esta ficha não entra na nota do 3º Trimestre de 2026')
+        r = c.get(reverse('portal:revisao'), {'aba': 'pendentes'})
+        self.assertContains(r, 'Antecipada · vence em 31/12/2026')
+
+    def test_ficha_da_ati_leva_os_dados_do_aviso_de_antecipada(self):
+        reg = self._concluida('2026-10', '2026-10-20')
+        c = self.entrar(self.user_nacab)
+        r = c.get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'id="aviso-antecipada-exec"')
+        self.assertContains(r, 'data-vencimento="2026-12-31"')
+        self.assertContains(r, 'data-mes-relatorio="2026-10"')
+        self.assertContains(r, 'data-grupo="padrao"')
+
     def test_sem_conclusao_continua_nao_entregue_definitivo(self):
         registro_entrega.objects.create(
             id_externo='ant-and', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,

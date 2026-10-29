@@ -197,7 +197,7 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
           <td>{% include 'portal/_relatorio_estado_pill.html' with estado=l.estado l=l %}</td>
           <td class="acoes">
             {% if l.pode_enviar %}
-            <form method="post" action="{% url 'portal:relatorio_enviar' l.registro.pk %}" class="inline-form form-enviar" data-faltando="{{ l.faltando|join:', ' }}" data-gera-atraso="{% if l.gera_atraso %}1{% endif %}">
+            <form method="post" action="{% url 'portal:relatorio_enviar' l.registro.pk %}" class="inline-form form-enviar" data-faltando="{{ l.faltando|join:', ' }}" data-gera-atraso="{% if l.gera_atraso %}1{% endif %}" data-antecipada="{% if l.registro.entrega_antecipada %}{{ l.registro.dt_prevista|date:'d/m/Y' }}{% endif %}">
               {% csrf_token %}<button type="submit" class="btn btn-primary btn-sm">Enviar</button>
             </form>
             {% endif %}
@@ -280,11 +280,19 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
     form.addEventListener('submit', function (ev) {
       var faltando = form.dataset.faltando;
       var geraAtraso = form.dataset.geraAtraso === '1';
+      var antecipada = form.dataset.antecipada;
       var msg = '';
       if (faltando) { msg += 'Este relatório está incompleto: faltam ' + faltando + '. '; }
       if (geraAtraso) {
         msg += 'Esta meta não está marcada como Concluída — ao enviar, ela vai aparecer como ' +
           'atrasada no painel a partir do mês seguinte, até ser concluída. ';
+      }
+      // 29/10/2026: entrega concluída antes do mês do vencimento — conta no trimestre do
+      // vencimento, e a CAMF pode não aceitar a antecipação.
+      if (antecipada) {
+        msg += 'Esta entrega vence em ' + antecipada + ' e está sendo enviada como Concluída antes do ' +
+          'prazo — ela conta na nota do trimestre do vencimento, e a CAMF pode pedir que seja refeita ' +
+          'no período certo. ';
       }
       if (msg && !window.confirm(msg + 'Enviar assim mesmo?')) {
         ev.preventDefault();

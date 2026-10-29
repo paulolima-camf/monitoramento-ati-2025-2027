@@ -192,7 +192,10 @@
           <label for="situacao_execucao">Execução</label>
           <select id="situacao_execucao" name="situacao_execucao"
                   {% if editando %}data-original="{{ registro.situacao_execucao|default:'' }}"{% endif %}
-                  data-vence-neste-mes="{% if vence_neste_mes %}1{% endif %}">
+                  data-vence-neste-mes="{% if vence_neste_mes %}1{% endif %}"
+                  data-grupo="{% if editando %}{{ registro.regiao.grupo_plano_trabalho }}{% else %}{{ grupo_conta }}{% endif %}"
+                  data-vencimento="{% if editando %}{{ registro.dt_prevista|date:'Y-m-d' }}{% endif %}"
+                  data-mes-relatorio="{% if editando %}{{ registro.periodo_avaliatorio|default:'' }}{% endif %}">
             <option value="">— escolha —</option>
             {% for val, label in situacao_execucao_choices %}
             <option value="{{ val }}" {% if dados.situacao_execucao == val %}selected{% endif %}>{{ label }}</option>
@@ -200,6 +203,7 @@
           </select>
           <div class="field-hint" id="exec-sugerido-hint"{% if not exec_sugerido %} hidden{% endif %}>Sugerido automaticamente pela data prevista — confira e altere se precisar antes de salvar.</div>
           <div class="aviso-correlacao" id="aviso-carryover-exec" hidden>⚠ Esta meta vence neste mês. Se não for concluída e enviada agora, ela some do mês e volta a aparecer como atrasada (carry-over) nos meses seguintes, até ser entregue.</div>
+          <div class="aviso-correlacao" id="aviso-antecipada-exec" hidden></div>
           <div class="aviso-correlacao" id="aviso-limpeza-exec" hidden>⚠ Deixar a Execução em "— escolha —" vai apagar TUDO que foi preenchido nesta ficha ao salvar (textos, data de entrega, quantidade, evidências e vínculos) — não tem como desfazer depois.</div>
           {% if legendas_edicao.situacao_execucao %}<div class="field-hint">{{ legendas_edicao.situacao_execucao }}</div>{% endif %}
         </div>
@@ -887,6 +891,7 @@
         botaoSalvarNovo.textContent = exec.value === 'concluida' ? 'Continuar' : 'Salvar';
       }
       atualizarAvisoCarryover();
+      atualizarAvisoAntecipada();
       atualizarAvisoLimpeza();
     }
     // Pedido do João, 22/10/2026: aviso de carry-over sempre que a meta vence NESTE mês do
@@ -900,6 +905,41 @@
       avisoCarryover.hidden = !(vence && exec.value !== 'concluida');
     }
     window.__atualizarAvisoCarryover = atualizarAvisoCarryover;
+    // Achado do João, 29/10/2026: "Concluída" num mês ANTES do vencimento da entrega. Mesmo
+    // trimestre: só avisa que está entregando antes do prazo. Trimestre anterior: avisa que não
+    // conta no trimestre do relatório e que a CAMF pode não aceitar. Não bloqueia. O trimestre
+    // segue `camf/catalogo_datas.py`: padrão = calendário; r1r2 = deslocado 1 mês (nov–jan = 4º).
+    var avisoAntecipada = document.getElementById('aviso-antecipada-exec');
+    function rotuloTrimestre(ano, mes) {
+      if (exec.dataset.grupo === 'r1r2') {
+        mes -= 1;
+        if (mes === 0) { mes = 12; ano -= 1; }
+      }
+      return (Math.floor((mes - 1) / 3) + 1) + 'º Trimestre de ' + ano;
+    }
+    function atualizarAvisoAntecipada() {
+      if (!avisoAntecipada) { return; }
+      var venc = exec.dataset.vencimento || '';
+      var mesRel = exec.dataset.mesRelatorio || '';
+      if (exec.value !== 'concluida' || !venc || !mesRel || venc.slice(0, 7) <= mesRel) {
+        avisoAntecipada.hidden = true;
+        return;
+      }
+      var p = venc.split('-');
+      var r = mesRel.split('-');
+      var dataBr = p[2] + '/' + p[1] + '/' + p[0];
+      var triVenc = rotuloTrimestre(parseInt(p[0], 10), parseInt(p[1], 10));
+      var triRel = rotuloTrimestre(parseInt(r[0], 10), parseInt(r[1], 10));
+      avisoAntecipada.textContent = triVenc === triRel
+        ? '⚠ Esta entrega vence em ' + dataBr + '. Ao marcar Concluída agora, a ATI declara a entrega ' +
+          'pronta antes do prazo: ela será avaliada pela CAMF com o que estiver anexado e conta na nota do ' +
+          triVenc + '.'
+        : '⚠ Esta entrega vence em ' + dataBr + ', no ' + triVenc + '. Concluída agora, ela não conta na ' +
+          'nota do ' + triRel + ': será avaliada no trimestre do vencimento. A CAMF pode não aceitar a ' +
+          'entrega antecipada e pedir que ela seja refeita no período certo.';
+      avisoAntecipada.hidden = false;
+    }
+    window.__atualizarAvisoAntecipada = atualizarAvisoAntecipada;
     // Pedido do João, 22/10/2026: voltar a Execução pra "— escolha —" quando já havia algo
     // REALMENTE salvo (`data-original`, não a sugestão em tela) apaga a ficha inteira ao salvar —
     // só faz sentido avisar aqui no "editar" (no "novo" não existe `data-original`, logo nunca
@@ -1251,6 +1291,8 @@
       if (selExec) {
         var mesPrevista = prevista ? prevista.slice(0, 7) : null;
         selExec.dataset.venceNesteMes = (mesPrevista && mes() && mesPrevista === mes()) ? '1' : '';
+        selExec.dataset.vencimento = prevista || '';
+        selExec.dataset.mesRelatorio = mes() || '';
         if (!selExec.dataset.tocado) {
           var sugestaoExec = '';
           if (mesPrevista && mes()) {
@@ -1265,6 +1307,7 @@
           if (hintSugeridoNovo) { hintSugeridoNovo.hidden = !sugestaoExec; }
         }
         if (window.__atualizarAvisoCarryover) { window.__atualizarAvisoCarryover(); }
+        if (window.__atualizarAvisoAntecipada) { window.__atualizarAvisoAntecipada(); }
       }
       if (extra) {
         extra.innerHTML = '';
