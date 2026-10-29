@@ -48,6 +48,20 @@ BLOCO_GUAICUY = BLOCOS['GUAICUY']
 class CenarioPortal(TestCase):
     """Base das classes de teste. Monta o cenário uma vez por classe (`setUpTestData`)."""
 
+    # Os cenários usam meses de 2026 anteriores ao lançamento (setembro, agosto…) para testar
+    # outras regras. O corte do primeiro mês aberto no sistema (`cat.PRIMEIRO_MES_SISTEMA`,
+    # 29/10/2026) fica desligado por padrão; quem testa o corte liga com `CORTE_DE_MESES = True`.
+    CORTE_DE_MESES = False
+
+    def setUp(self):
+        super().setUp()
+        if not self.CORTE_DE_MESES:
+            from unittest import mock
+            from camf import catalogo_datas as cat
+            patcher = mock.patch.dict(cat.PRIMEIRO_MES_SISTEMA, clear=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     @classmethod
     def setUpTestData(cls):
         # ---------------------------------------------------------------- catálogo

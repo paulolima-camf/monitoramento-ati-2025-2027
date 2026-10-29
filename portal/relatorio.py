@@ -853,6 +853,9 @@ def relatorio_novo_view(request):
         mes = cat.parse_mes(dados.get('periodo_avaliatorio'))
         if mes is None:
             erros.append('Escolha o mês do relatório.')
+        elif reg is not None and cat.mes_antes_do_sistema(mes[0], mes[1], reg.grupo_plano_trabalho):
+            # 29/10/2026: meses do sistema legado não abrem aqui — nem pelo link "Atrasada".
+            erros.append('Este mês foi avaliado pelo sistema legado e não pode ser registrado aqui.')
         elif meta is not None and reg is not None and meta in cat.metas_sem_data(reg):
             if not cat.metas_sem_data_liberada_no_mes(meta, mes[0], mes[1], reg.grupo_plano_trabalho):
                 erros.append('Esta meta só pode ser registrada no último mês do trimestre.')

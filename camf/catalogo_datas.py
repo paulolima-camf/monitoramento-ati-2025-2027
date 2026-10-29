@@ -368,6 +368,19 @@ def proxima_liberacao_sem_data(meta, ano, mes, grupo):
 
 MESES_JANELA_PREENCHIMENTO = 3   # quantos meses (incluindo o corrente) ficam disponíveis pra escolha
 
+# Primeiro mês do relatório mensal no sistema novo, por grupo (decisão do João, 29/10/2026): o que
+# vem antes foi avaliado pelo sistema legado e não pode ser aberto aqui — sem isso, a janela móvel
+# de 3 meses deixava setembro aberto em novembro. Padrão: outubro/2026 é o 1º mês do 4º trimestre.
+# R1/R2: o 3º trimestre deles (ago–out) é do legado; outubro/2026 fica aberto SÓ COMO TESTE — no
+# fim do teste, trocar para (2026, 11).
+PRIMEIRO_MES_SISTEMA = {'padrao': (2026, 10), 'r1r2': (2026, 10)}
+
+
+def mes_antes_do_sistema(ano, mes, grupo):
+    """True se (ano, mes) é anterior ao primeiro mês aberto no sistema novo para o grupo."""
+    primeiro = PRIMEIRO_MES_SISTEMA.get(grupo)
+    return bool(primeiro) and (ano, mes) < primeiro
+
 
 def meses_disponiveis(grupo):
     """Lista de meses (do mais recente ao mais antigo) que o catálogo cobre, ATÉ o mês corrente —
@@ -386,6 +399,8 @@ def meses_disponiveis(grupo):
     hoje = _date.today()
     fim = min(_idx_data(max(datas)), _idx(hoje.year, hoje.month))  # não passa do mês corrente
     ini = max(_idx_data(min(datas)), fim - (MESES_JANELA_PREENCHIMENTO - 1))
+    if grupo in PRIMEIRO_MES_SISTEMA:
+        ini = max(ini, _idx(*PRIMEIRO_MES_SISTEMA[grupo]))
     itens = []
     for idx in range(fim, ini - 1, -1):
         ano, mes = idx // 12, idx % 12 + 1

@@ -11,6 +11,7 @@ import io
 import tempfile
 import zipfile
 from datetime import timedelta
+from unittest import mock
 from decimal import Decimal
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -1558,6 +1559,43 @@ class IndicadorPanorama(MonitoramentoBase):
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
         self.assertNotContains(r, 'Vence este mês')
         self.assertContains(r, 'Vence em 31/12')
+
+
+class PrimeiroMesAbertoNoSistema(MonitoramentoBase):
+    """Decisão do João, 29/10/2026: o que vem antes do lançamento foi avaliado pelo sistema
+    legado. A janela móvel de 3 meses deixava setembro aberto em novembro; agora cada grupo tem um
+    primeiro mês fixo (`cat.PRIMEIRO_MES_SISTEMA`: outubro/2026 nos dois — na R1/R2, só como teste)."""
+
+    CORTE_DE_MESES = True
+
+    def test_seletor_nao_mostra_mes_do_legado(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-08-31')
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2027-03-31')
+        valores = [m['valor'] for m in cat.meses_disponiveis('padrao')]
+        self.assertTrue(valores)
+        self.assertTrue(all(v >= '2026-10' for v in valores), valores)
+        with mock.patch.dict(cat.PRIMEIRO_MES_SISTEMA, clear=True):
+            sem_corte = [m['valor'] for m in cat.meses_disponiveis('padrao')]
+        self.assertGreaterEqual(len(sem_corte), len(valores))
+
+    def test_novo_recusa_mes_do_legado_mesmo_pelo_link_de_atrasada(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_novo'), {
+            'regiao': self.r3.id, 'meta_padrao_monitoramento': self.meta_pad.id,
+            'periodo_avaliatorio': '2026-09', 'atrasada': '1', 'situacao_execucao': 'nao_iniciada'})
+        self.assertContains(r, 'avaliado pelo sistema legado')
+        self.assertEqual(registro_entrega.objects.count(), 0)
+
+    def test_novo_aceita_o_primeiro_mes_aberto(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-10-30')
+        self.entrar(self.user_nacab).post(reverse('portal:relatorio_novo'), {
+            'regiao': self.r3.id, 'meta_padrao_monitoramento': self.meta_pad.id,
+            'periodo_avaliatorio': '2026-10'})
+        self.assertEqual(registro_entrega.objects.get().periodo_avaliatorio, '2026-10')
 
 
 class ValidacaoPeriodoMetaComData(MonitoramentoBase):
