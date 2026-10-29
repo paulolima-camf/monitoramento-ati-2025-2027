@@ -274,6 +274,37 @@ class TelasRelatorio(MonitoramentoBase):
         self.assertIsNone(edicoes.first().valor_anterior)
         self.assertEqual(edicoes.first().valor_novo, 'Assim mesmo')
 
+    def test_sequencia_real_do_navegador_registra_todos_os_textos(self):
+        """Teste do João, 29/10/2026: metodologia/desafios/estratégias (salvos pelo automático,
+        que manda TODOS os textos da tela a cada vez) sumiam da trilha; próximos passos (digitado
+        por último, salvo pelo botão) e o acompanhamento (checkbox) apareciam."""
+        from camf.models import registro_entrega_edicao
+        reg = registro_entrega.objects.create(
+            id_externo='y-nav', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            situacao_prazo='atraso')
+        c = self.entrar(self.user_nacab)
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        token = c.get(url).context['dt_atualizacao_token']
+        textos = dict.fromkeys(['justificativa', 'metodologia', 'desafios', 'estrategias',
+                                'proximos_passos', 'acomp_camf_descricao', 'comentario_entrega_ati'], '')
+        for campo, valor in [('metodologia', 'M'), ('desafios', 'D'), ('estrategias', 'E')]:
+            textos[campo] = valor
+            token = c.post(url, {'acao': 'autosave', **textos}).json()['token']
+        textos['proximos_passos'] = 'P'
+        c.post(url, {'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'concluida',
+                     'situacao_prazo': 'atraso', 'necessita_acomp_camf': 'on', **textos,
+                     'dt_atualizacao_esperada': token})
+        reg.refresh_from_db()
+        self.assertEqual((reg.metodologia, reg.desafios, reg.estrategias, reg.proximos_passos),
+                         ('M', 'D', 'E', 'P'))
+        campos = set(registro_entrega_edicao.objects.filter(registro_entrega=reg).values_list('campo', flat=True))
+        self.assertTrue({'metodologia', 'desafios', 'estrategias', 'proximos_passos',
+                         'necessita_acomp_camf'} <= campos, campos)
+        r = c.get(url)
+        for rotulo in ['Metodologia', 'Desafios e dificuldades', 'Estratégias adotadas']:
+            self.assertContains(r, f'<td>{rotulo}</td>')
+
     def test_autosave_devolve_token_e_salvar_depois_nao_e_recusado(self):
         """O autosave muda `dt_atualizacao` (token do aviso de sobrescrita, item 3b) — o JS usa o
         token devolvido; com ele, o "Salvar" da mesma pessoa passa normalmente."""
@@ -2331,3 +2362,17 @@ class EspacosParticipativosFiltroEQuadro(MonitoramentoBase):
         self.assertContains(r, 'Espaços Participativos (acumulado)')
         self.assertEqual(r.context['espacos_trimestre_total'], 40)
         self.assertContains(r, 'Total de participantes somado: <strong>40</strong>')
+
+    def test_quadro_acumulado_fica_na_secao_4_depois_das_evidencias(self):
+        """Item 16 do Plano (decidido 27/10/2026, apontado pelo João em 29/10): o quadro sai da
+        Seção 3 e vai pra "4. Resumo do preenchimento", logo depois de "Evidências anexadas"."""
+        reg = registro_entrega.objects.create(
+            id_externo='esp5', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            dt_entrega='2026-09-15')
+        html = self.entrar(self.user_nacab).get(
+            reverse('portal:relatorio_editar', args=[reg.pk])).content.decode()
+        posicoes = [html.index(t) for t in ('4. Resumo do preenchimento', 'Evidências anexadas',
+                                             'Espaços Participativos (acumulado)')]
+        self.assertEqual(posicoes, sorted(posicoes))
+        self.assertLess(html.index('3. Entrega e evidências'), html.index('4. Resumo do preenchimento'))
