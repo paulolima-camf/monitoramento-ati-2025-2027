@@ -1589,6 +1589,21 @@ class PrimeiroMesAbertoNoSistema(MonitoramentoBase):
         self.assertContains(r, 'avaliado pelo sistema legado')
         self.assertEqual(registro_entrega.objects.count(), 0)
 
+    def test_atrasada_so_conta_a_partir_do_trimestre_que_vale_no_sistema(self):
+        """Corte das atrasadas (`cat.INICIO_CARRYOVER`): padrão a partir de 01/10/2026, R1/R2 a
+        partir de 01/11/2026 — o teste de outubro da R1/R2 nunca vira pendência em novembro."""
+        meta_r1r2 = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='r1r2', codigo='4', descricao='Transporte', produto_principal='Lista',
+            peso=1)
+        for meta, data in ((self.meta_pad, '2026-09-30'), (self.meta_pad, '2026-10-30'),
+                           (meta_r1r2, '2026-10-31'), (meta_r1r2, '2026-11-30')):
+            meta_prazo.objects.create(meta_padrao_monitoramento=meta, n_entrega=meta_prazo.objects.filter(
+                meta_padrao_monitoramento=meta).count() + 1, data_prevista=data)
+        padrao = [str(p.data_prevista) for p in cat.prazos_vencidos(2026, 12, 'padrao')]
+        self.assertEqual(padrao, ['2026-10-30'])
+        r1r2 = [str(p.data_prevista) for p in cat.prazos_vencidos(2026, 12, 'r1r2')]
+        self.assertEqual(r1r2, ['2026-11-30'])
+
     def test_novo_aceita_o_primeiro_mes_aberto(self):
         meta_prazo.objects.create(
             meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-10-30')

@@ -49,18 +49,22 @@ class CenarioPortal(TestCase):
     """Base das classes de teste. Monta o cenário uma vez por classe (`setUpTestData`)."""
 
     # Os cenários usam meses de 2026 anteriores ao lançamento (setembro, agosto…) para testar
-    # outras regras. O corte do primeiro mês aberto no sistema (`cat.PRIMEIRO_MES_SISTEMA`,
-    # 29/10/2026) fica desligado por padrão; quem testa o corte liga com `CORTE_DE_MESES = True`.
+    # outras regras. Os cortes do lançamento (29/10/2026) ficam desligados por padrão: sem primeiro
+    # mês aberto (`cat.PRIMEIRO_MES_SISTEMA`) e com o corte de atrasadas de antes
+    # (`cat.INICIO_CARRYOVER`). Quem testa os cortes liga com `CORTE_DE_MESES = True`.
     CORTE_DE_MESES = False
 
     def setUp(self):
         super().setUp()
         if not self.CORTE_DE_MESES:
+            from datetime import date
             from unittest import mock
             from camf import catalogo_datas as cat
-            patcher = mock.patch.dict(cat.PRIMEIRO_MES_SISTEMA, clear=True)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+            for patcher in (mock.patch.dict(cat.PRIMEIRO_MES_SISTEMA, clear=True),
+                            mock.patch.dict(cat.INICIO_CARRYOVER,
+                                            {'padrao': date(2026, 9, 1), 'r1r2': date(2026, 8, 1)})):
+                patcher.start()
+                self.addCleanup(patcher.stop)
 
     @classmethod
     def setUpTestData(cls):

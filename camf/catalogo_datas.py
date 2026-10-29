@@ -257,7 +257,12 @@ def metas_do_mes_com_preview(ano, mes, regiao):
 # agosto já é o INÍCIO do ciclo que o corte deveria cobrir, não algo "antes" dele. Virou dict por
 # grupo, cada um com seu corte 1 mês antes do início do respectivo "3º Trimestre" — mesma lógica
 # relativa, só respeitando o calendário de cada grupo. Ajustável por grupo se precisar de novo.
-INICIO_CARRYOVER = {'padrao': date(2026, 9, 1), 'r1r2': date(2026, 8, 1)}
+#
+# 29/10/2026, decisão do João: o 3º trimestre INTEIRO de cada grupo é avaliado pelo legado (padrão:
+# jul–set; R1/R2: ago–out, com outubro só como teste no sistema novo). O corte passou para o
+# primeiro mês do trimestre que vale aqui — assim uma ficha de teste de outubro da R1/R2, enviada
+# sem concluir, nunca vira "Atrasada desde outubro" no painel de novembro.
+INICIO_CARRYOVER = {'padrao': date(2026, 10, 1), 'r1r2': date(2026, 11, 1)}
 
 
 def prazos_vencidos(ano, mes, grupo):
@@ -271,7 +276,7 @@ def prazos_vencidos(ano, mes, grupo):
     grupo): uma pendência continua aparecendo até ser resolvida ("o sumiço é o bug" — ver Fase 4 do
     plano) — mas nunca antes do corte do próprio grupo, que é presumido coberto pelo legado."""
     alvo = _idx(ano, mes)
-    corte = INICIO_CARRYOVER.get(grupo, date(2026, 9, 1))
+    corte = INICIO_CARRYOVER.get(grupo, date(2026, 10, 1))
     return [p for p, _ini, fim in _janelas_todas_entregas(grupo)
             if fim < alvo and p.data_prevista >= corte]
 
