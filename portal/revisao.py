@@ -981,6 +981,11 @@ def _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos):
     resultado = []
     for p_valor in periodos:
         ano, mes = cat.parse_mes(p_valor)
+        # 29/10/2026, decisão do João: mês do sistema legado (antes de `cat.PRIMEIRO_MES_SISTEMA`,
+        # ex. ago/set no trimestre de teste da R1/R2) não gera linha nenhuma — a ATI não tem como
+        # registrar esses meses aqui, e depois do prazo virariam "Não entregue" com nota 0.
+        if cat.mes_antes_do_sistema(ano, mes, grupo):
+            continue
         # 23/10/2026, correção do João: "disponível" é por MÊS (mesma régua de
         # `cat.meses_disponiveis` — o mês libera inteiro assim que começa, não dia a dia), não pelo
         # dia exato do prazo. Meta com vencimento 31/10 já é preenchível desde 1/10 — o panorama já

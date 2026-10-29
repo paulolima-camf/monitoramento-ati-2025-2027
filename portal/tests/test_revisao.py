@@ -1180,6 +1180,21 @@ class PeriodoDeTesteR1R2(MonitoramentoBase):
         self.assertFalse(cat.trimestre_de_teste('r1r2', '4º Trimestre de 2026'))
         self.assertFalse(cat.trimestre_de_teste('padrao', '3º Trimestre de 2026'))
 
+    def test_meses_do_legado_nao_entram_no_quadro_do_trimestre(self):
+        """Agosto e setembro do trimestre de teste da R1/R2 não têm como ser registrados no
+        sistema novo: não aparecem nem como "Em branco", nem como "Não entregue" depois do prazo."""
+        from camf.models import meta_padrao_monitoramento
+        from ati_camf.models import regiao
+        r2 = regiao.objects.create(codigo='R2', nome='Região 2', grupo_plano_trabalho='r1r2')
+        meta4 = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='r1r2', codigo='4', descricao='Transporte', produto_principal='Lista', peso=1)
+        for n, data in enumerate(('2026-08-31', '2026-09-30', '2026-10-31'), start=1):
+            meta_prazo.objects.create(meta_padrao_monitoramento=meta4, n_entrega=n, data_prevista=data)
+        periodos = ['2026-08', '2026-09', '2026-10']
+        with mock.patch.dict(cat.PRIMEIRO_MES_SISTEMA, {'r1r2': (2026, 10)}),                 mock.patch('django.utils.timezone.now', return_value=datetime(2026, 12, 10, 12, 0)):
+            linhas = _metas_nao_entregues(r2, '3º Trimestre de 2026', 'r1r2', periodos)
+        self.assertEqual([l['periodo'] for l in linhas], ['2026-10'])
+
     def test_consolidado_avisa_so_no_trimestre_de_teste_da_r1r2(self):
         from ati_camf.models import instituicao, instituicao_regiao, regiao
         r2 = regiao.objects.create(codigo='R2', nome='Região 2', grupo_plano_trabalho='r1r2')
