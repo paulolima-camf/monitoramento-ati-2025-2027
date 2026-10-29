@@ -125,19 +125,43 @@
     {% if b.resultado_com_pesquisa is None %}
     <p class="field-hint" style="margin-top:4px;">{% if b.resultado is None %}Sem meta avaliada neste trimestre ainda.{% else %}Falta a nota da Pesquisa de Satisfação (abaixo) pra completar — por ora o "sem pesquisa" acima já é o resultado possível.{% endif %}</p>
     {% endif %}
-    <form method="post" class="inline-form" style="margin-top:10px;align-items:flex-end;">
+    <form method="post" class="pesquisa-form">
       {% csrf_token %}
       <input type="hidden" name="regiao" value="{{ regiao_sel.id }}">
       <input type="hidden" name="periodo" value="{{ periodo_sel }}">
       <input type="hidden" name="tipo_plano" value="{{ b.chave }}">
-      <div class="field" style="margin:0;">
-        <label for="pesquisa-{{ b.chave }}">Nota da Pesquisa de Satisfação (0 a 10, manual)</label>
-        <input type="text" inputmode="decimal" id="pesquisa-{{ b.chave }}" name="nota" style="width:100px;"
-               value="{{ b.pesquisa_nota|default_if_none:'' }}">
+      <div class="pesquisa-titulo">Pesquisa de Satisfação — {{ b.rotulo }} (entrada manual, por mês)</div>
+      <div class="pesquisa-meses">
+        {% for m in b.pesquisa_meses %}
+        <fieldset class="pesquisa-mes">
+          <legend>{{ m.display }}</legend>
+          <label for="nota-{{ b.chave }}-{{ m.mes }}">Nota (0 a 10)</label>
+          <input type="text" inputmode="decimal" id="nota-{{ b.chave }}-{{ m.mes }}" name="nota_{{ m.mes }}" value="{{ m.nota|default_if_none:'' }}">
+          <label for="resp-{{ b.chave }}-{{ m.mes }}">Respostas válidas</label>
+          <input type="text" inputmode="numeric" id="resp-{{ b.chave }}-{{ m.mes }}" name="respostas_{{ m.mes }}" value="{{ m.respostas|default_if_none:'' }}">
+        </fieldset>
+        {% endfor %}
       </div>
-      <button type="submit" class="btn btn-secondary btn-sm">Salvar nota da pesquisa</button>
+      <div class="pesquisa-resumo">Média do trimestre: <strong>{{ b.pesquisa_nota|floatformat:3|default:"—" }}</strong> × 0,15 =
+        <strong>{{ b.pesquisa_contribuicao|floatformat:2|default:"—" }}</strong> na Nota Final com Pesquisa</div>
+      <button type="submit" class="btn btn-secondary btn-sm">Salvar notas da pesquisa</button>
     </form>
-    <p class="field-hint" style="margin-top:6px;">Entrada manual — a pesquisa em si não tem mecanismo estruturado no sistema. Contribui com peso 0,15 na Nota Final com Pesquisa de Satisfação deste Plano de Trabalho/trimestre.</p>
+    <p class="field-hint" style="margin-top:6px;">A pesquisa é apurada fora do sistema. Mês sem respostas: deixe a nota em branco — ele fica fora da média.
+      A média dos meses com nota, × 0,15, soma até 1,5 ponto na Nota Final com Pesquisa de Satisfação.</p>
+    <details class="dropdown-memoria">
+      <summary>Memória de cálculo — Pesquisa de Satisfação</summary>
+      <table class="data">
+        <thead><tr><th>Mês</th><th>Respostas válidas</th><th>Nota</th><th>Observação</th></tr></thead>
+        <tbody>
+          {% for m in b.pesquisa_meses %}
+          <tr><td>{{ m.display }}</td><td>{{ m.respostas|default_if_none:"—" }}</td><td>{{ m.nota|default_if_none:"—" }}</td>
+            <td>{% if m.nota is None %}sem nota — fora da média{% endif %}</td></tr>
+          {% endfor %}
+          <tr><td colspan="2"><strong>Média (só meses com nota)</strong></td><td colspan="2"><strong>{{ b.pesquisa_nota|floatformat:3|default:"—" }}</strong></td></tr>
+          <tr><td colspan="2">× 0,15 → valor na Nota Final</td><td colspan="2"><strong>{{ b.pesquisa_contribuicao|floatformat:2|default:"—" }}</strong></td></tr>
+        </tbody>
+      </table>
+    </details>
   </div>
 </div>
 {% endfor %}

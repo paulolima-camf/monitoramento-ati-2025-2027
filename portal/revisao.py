@@ -1277,11 +1277,39 @@ def revisao_desconsiderar_view(request):
     return redirect(volta)
 
 
+def _pesquisa_por_mes(regiao_obj, trimestre_label):
+    """`{tipo_plano: [{'mes', 'display', 'nota', 'respostas'}, ...]}` — um item por mês do
+    trimestre (calendário do grupo da região), com o que a CAMF já digitou (29/10/2026)."""
+    grupo = regiao_obj.grupo_plano_trabalho
+    meses = _periodos_do_label(trimestre_label, grupo)
+    salvos = {(n.tipo_plano, n.mes): n for n in nota_pesquisa_satisfacao.objects.filter(
+        regiao=regiao_obj, mes__in=meses)}
+    resultado = {}
+    for tipo in ('anexo_i1', 'participacao_informada'):
+        resultado[tipo] = []
+        for mes in meses:
+            n = salvos.get((tipo, mes))
+            resultado[tipo].append({'mes': mes, 'display': cat.mes_display(*cat.parse_mes(mes)),
+                                    'nota': n.nota if n else None,
+                                    'respostas': n.respostas_validas if n else None})
+    return resultado
+
+
 def _nota_pesquisa_do_trimestre(regiao_obj, trimestre_label):
-    """`{tipo_plano: Decimal}` — nota manual da Pesquisa de Satisfação (item 11, 27/10/2026) já
-    cadastrada pra esta região/trimestre, por Plano de Trabalho. Ausente = ainda não preenchida."""
-    return {n.tipo_plano: n.nota for n in nota_pesquisa_satisfacao.objects.filter(
-        regiao=regiao_obj, trimestre_label=trimestre_label)}
+    """`{tipo_plano: Decimal}` — MÉDIA dos meses do trimestre que têm nota da Pesquisa de
+    Satisfação (item 11; por mês desde 29/10/2026 — mês sem respostas fica fora da média). Tipo
+    ausente = nenhum mês preenchido ainda."""
+    medias = {}
+    for tipo, meses in _pesquisa_por_mes(regiao_obj, trimestre_label).items():
+        notas = [m['nota'] for m in meses if m['nota'] is not None]
+        if notas:
+            medias[tipo] = sum(notas) / len(notas)
+    return medias
+
+
+def _contribuicao_pesquisa(media):
+    """Média da pesquisa × 0,15 — o que ela soma na Nota Final com Pesquisa (até 1,5 ponto)."""
+    return None if media is None else media * Decimal('0.15')
 
 
 @login_required(login_url='portal:login')
@@ -1295,24 +1323,39 @@ def revisao_consolidado_view(request):
         tipo_plano_post = request.POST.get('tipo_plano')
         reg_post = regiao.objects.filter(id=regiao_id_post).first()
         erro = None
+        valores = {}
         if not reg_post or not periodo_post or tipo_plano_post not in ('anexo_i1', 'participacao_informada'):
             erro = 'Dados inválidos — recarregue a página e tente de novo.'
         else:
-            bruto = (request.POST.get('nota') or '').strip().replace(',', '.')
-            try:
-                nota_valor = Decimal(bruto)
-            except InvalidOperation:
-                erro = 'Nota inválida — use um número de 0 a 10.'
-            else:
-                if nota_valor < 0 or nota_valor > 10:
+            # 29/10/2026: uma nota (e, opcional, o nº de respostas) por mês do trimestre. Nota vazia
+            # = mês sem respostas, fora da média; mês todo vazio = apaga o que havia.
+            for mes in _periodos_do_label(periodo_post, reg_post.grupo_plano_trabalho):
+                bruto = (request.POST.get(f'nota_{mes}') or '').strip().replace(',', '.')
+                resp = (request.POST.get(f'respostas_{mes}') or '').strip()
+                try:
+                    nota_valor = Decimal(bruto) if bruto else None
+                except InvalidOperation:
+                    erro = f'Nota inválida em {mes} — use um número de 0 a 10.'
+                    break
+                if nota_valor is not None and not (0 <= nota_valor <= 10):
                     erro = 'A nota da Pesquisa de Satisfação deve estar entre 0 e 10.'
+                    break
+                if resp and not resp.isdigit():
+                    erro = f'Respostas válidas em {mes}: use um número inteiro.'
+                    break
+                valores[mes] = (nota_valor, int(resp) if resp else None)
         if erro:
             messages.error(request, erro)
         else:
-            nota_pesquisa_satisfacao.objects.update_or_create(
-                regiao=reg_post, tipo_plano=tipo_plano_post, trimestre_label=periodo_post,
-                defaults={'nota': nota_valor, 'usuario': request.user})
-            messages.success(request, 'Nota da Pesquisa de Satisfação salva.')
+            for mes, (nota_valor, respostas) in valores.items():
+                if nota_valor is None and respostas is None:
+                    nota_pesquisa_satisfacao.objects.filter(
+                        regiao=reg_post, tipo_plano=tipo_plano_post, mes=mes).delete()
+                else:
+                    nota_pesquisa_satisfacao.objects.update_or_create(
+                        regiao=reg_post, tipo_plano=tipo_plano_post, mes=mes,
+                        defaults={'nota': nota_valor, 'respostas_validas': respostas, 'usuario': request.user})
+            messages.success(request, 'Notas da Pesquisa de Satisfação salvas.')
         return redirect(f"{reverse('portal:revisao_consolidado')}?regiao={regiao_id_post}&periodo={periodo_post}")
 
     regioes = regiao.objects.filter(instituicao_regiao__dt_fim__isnull=True).distinct().order_by('codigo')
@@ -1327,9 +1370,10 @@ def revisao_consolidado_view(request):
         blocos, resultados, resultados_sem_pesquisa = _notas_do_trimestre(reg_obj, periodo_sel, grupo, periodos)
         atrasadas = _entregas_atrasadas_fora_do_trimestre(reg_obj, grupo, periodos)
         pesquisa = _nota_pesquisa_do_trimestre(reg_obj, periodo_sel)
+        pesquisa_meses = _pesquisa_por_mes(reg_obj, periodo_sel)
     else:
         blocos, resultados, resultados_sem_pesquisa = {}, {}, {}
-        atrasadas, pesquisa = {}, {}
+        atrasadas, pesquisa, pesquisa_meses = {}, {}, {}
 
     def _resultado_com_pesquisa(chave):
         # Item 11: a nota do item "com pesquisa" (nota_item, teto 8,5) já reserva peso 0,15 pra
@@ -1345,13 +1389,17 @@ def revisao_consolidado_view(request):
         {'rotulo': 'Anexo I.1', 'chave': 'anexo_i1', 'linhas': blocos.get('anexo_i1', []),
          'resultado': resultados.get('anexo_i1'), 'resultado_sem_pesquisa': resultados_sem_pesquisa.get('anexo_i1'),
          'resultado_com_pesquisa': _resultado_com_pesquisa('anexo_i1'),
-         'pesquisa_nota': pesquisa.get('anexo_i1'), 'atrasadas': atrasadas.get('anexo_i1', [])},
+         'pesquisa_nota': pesquisa.get('anexo_i1'), 'pesquisa_meses': pesquisa_meses.get('anexo_i1', []),
+         'pesquisa_contribuicao': _contribuicao_pesquisa(pesquisa.get('anexo_i1')),
+         'atrasadas': atrasadas.get('anexo_i1', [])},
         {'rotulo': 'Participação Informada', 'chave': 'participacao_informada',
          'linhas': blocos.get('participacao_informada', []),
          'resultado': resultados.get('participacao_informada'),
          'resultado_sem_pesquisa': resultados_sem_pesquisa.get('participacao_informada'),
          'resultado_com_pesquisa': _resultado_com_pesquisa('participacao_informada'),
          'pesquisa_nota': pesquisa.get('participacao_informada'),
+         'pesquisa_meses': pesquisa_meses.get('participacao_informada', []),
+         'pesquisa_contribuicao': _contribuicao_pesquisa(pesquisa.get('participacao_informada')),
          'atrasadas': atrasadas.get('participacao_informada', [])},
     ]
     trimestre_fim = cat.intervalo_do_periodo(periodo_sel, grupo)[1] if periodo_sel else None

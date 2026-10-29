@@ -879,32 +879,38 @@ class meta_nao_entregue_desconsiderada(models.Model):
 
 
 class nota_pesquisa_satisfacao(models.Model):
-    """Nota da Pesquisa de Satisfação (item 11, 27/10/2026) — implementação manual por Plano de
-    Trabalho × trimestre: a pesquisa em si não tem mecanismo estruturado no sistema, só uma nota
-    (0 a 10) que a CAMF digita depois de apurá-la por fora. Contribui com peso 0,15 na "Nota Final
-    com Pesquisa de Satisfação" do Consolidado Trimestral — `camf.monitoramento_regras.pesos()` já
-    reserva esses 0,15 em `nota_item` (teto 8,5, nunca preenchido antes disso existir); a nota
-    final completa = nota_item (ou o `resultado` ponderado do trimestre) + nota_pesquisa × 0,15.
+    """Nota da Pesquisa de Satisfação (item 11, 27/10/2026) — implementação manual: a pesquisa em
+    si não tem mecanismo estruturado no sistema, só a nota (0 a 10) que a CAMF digita depois de
+    apurá-la por fora. Contribui com peso 0,15 na "Nota Final com Pesquisa de Satisfação" do
+    Consolidado Trimestral — `camf.monitoramento_regras.pesos()` já reserva esses 0,15 em
+    `nota_item` (teto 8,5); a nota final completa = `resultado` ponderado do trimestre + média da
+    pesquisa × 0,15.
 
-    Chave é `(regiao, tipo_plano, trimestre_label)`, não uma FK a `plano`: é exatamente a mesma
-    granularidade que o Consolidado Trimestral já usa pra agrupar (uma região escolhida × os dois
-    blocos Anexo I.1/Participação Informada × o trimestre selecionado), e evita amarrar a um
-    registro de `plano` específico quando o que importa é região+tipo."""
+    29/10/2026 (pedido do João, como no mockup do Consolidado): uma nota POR MÊS do trimestre (o
+    mês da aba da planilha da pesquisa), não uma nota do trimestre. A média do trimestre é calculada
+    só com os meses que têm nota — `nota` vazia = mês sem respostas, fora da média
+    (`portal.revisao._nota_pesquisa_do_trimestre`). `respostas_validas` é só informativo, para a
+    memória de cálculo. Chave: região × Plano de Trabalho (`tipo_plano`) × mês — a mesma
+    granularidade que o Consolidado usa pra agrupar."""
     id = models.AutoField(primary_key=True)
     regiao = models.ForeignKey(regiao, models.PROTECT, verbose_name='Região')
     tipo_plano = models.CharField(max_length=25, choices=TIPO_PLANO_CHOICES, verbose_name='Plano de Trabalho')
-    trimestre_label = models.CharField(max_length=40, verbose_name='Trimestre',
-        db_comment='Ex.: "3º Trimestre de 2026" — mesmo rótulo usado no Consolidado Trimestral (portal.revisao._trimestres_disponiveis).')
-    nota = models.DecimalField(max_digits=4, decimal_places=2, verbose_name='Nota da Pesquisa de Satisfação (0 a 10)')
+    mes = models.CharField(max_length=7, verbose_name='Mês',
+        db_comment='"AAAA-MM", um mês do trimestre — o mês da aba da planilha da pesquisa. O trimestre sai do calendário do grupo da região.')
+    nota = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True,
+                               verbose_name='Nota da Pesquisa de Satisfação (0 a 10)',
+                               db_comment='Vazia = mês sem respostas: fica fora da média do trimestre.')
+    respostas_validas = models.PositiveIntegerField(blank=True, null=True, verbose_name='Respostas válidas',
+        db_comment='Só informativo, para a memória de cálculo do Consolidado.')
     usuario = models.ForeignKey(User, models.PROTECT, verbose_name='Preenchido por')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):
-        return f'{self.regiao} - {self.get_tipo_plano_display()} - {self.trimestre_label}: {self.nota}'
+        return f'{self.regiao} - {self.get_tipo_plano_display()} - {self.mes}: {self.nota}'
     class Meta:
         managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Nota da Pesquisa de Satisfação', 'Monitoramento - Notas da Pesquisa de Satisfação'
-        unique_together = (('regiao', 'tipo_plano', 'trimestre_label'),)
-        ordering = ['regiao', 'trimestre_label', 'tipo_plano']
+        unique_together = (('regiao', 'tipo_plano', 'mes'),)
+        ordering = ['regiao', 'mes', 'tipo_plano']
 
 
 ORIGEM_AVISO_CHOICES = [

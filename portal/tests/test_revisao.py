@@ -928,28 +928,32 @@ class ConsolidadoTrimestral(MonitoramentoBase):
         — "Nota Final com Pesquisa de Satisfação" = resultado (nota_item, teto 8,5) + nota×0,15."""
         self._registro(status='validado', nota_item='8.00')
         c = self.entrar(self.user_camf)
+        # 29/10/2026: uma nota por mês do trimestre (como no mockup); agosto sem respostas fica
+        # fora da média — média = (7,36 + 8,33) / 2 = 7,845.
         r = c.post(reverse('portal:revisao_consolidado'), {
             'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026', 'tipo_plano': 'anexo_i1',
-            'nota': '8,0'}, follow=True)
-        self.assertContains(r, 'Nota da Pesquisa de Satisfação salva')
+            'nota_2026-07': '7,36', 'respostas_2026-07': '14', 'nota_2026-08': '', 'respostas_2026-08': '0',
+            'nota_2026-09': '8,33', 'respostas_2026-09': '9'}, follow=True)
+        self.assertContains(r, 'Notas da Pesquisa de Satisfação salvas')
         blocos = {b['rotulo']: b for b in r.context['blocos_view']}
-        self.assertEqual(blocos['Anexo I.1']['pesquisa_nota'], Decimal('8.00'))
-        # 8,00 (resultado) + 8,0 × 0,15 = 9,20
-        self.assertEqual(blocos['Anexo I.1']['resultado_com_pesquisa'], Decimal('9.200'))
+        self.assertEqual(blocos['Anexo I.1']['pesquisa_nota'], Decimal('7.845'))
+        self.assertEqual([m['respostas'] for m in blocos['Anexo I.1']['pesquisa_meses']], [14, 0, 9])
+        # 8,00 (resultado) + 7,845 × 0,15 = 9,17675
+        self.assertEqual(blocos['Anexo I.1']['resultado_com_pesquisa'], Decimal('9.17675'))
 
         from camf.models import nota_pesquisa_satisfacao
-        self.assertEqual(nota_pesquisa_satisfacao.objects.count(), 1)
-        # Salvar de novo a mesma chave atualiza, não duplica.
+        self.assertEqual(nota_pesquisa_satisfacao.objects.count(), 3)   # agosto guarda só as respostas
+        # Salvar de novo atualiza, não duplica; mês todo vazio apaga.
         c.post(reverse('portal:revisao_consolidado'), {
             'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026', 'tipo_plano': 'anexo_i1',
-            'nota': '10'})
+            'nota_2026-07': '10', 'nota_2026-08': '', 'nota_2026-09': ''})
         self.assertEqual(nota_pesquisa_satisfacao.objects.count(), 1)
-        self.assertEqual(nota_pesquisa_satisfacao.objects.first().nota, Decimal('10'))
+        self.assertEqual(nota_pesquisa_satisfacao.objects.get().nota, Decimal('10'))
 
     def test_nota_de_pesquisa_fora_da_faixa_e_recusada(self):
         r = self.entrar(self.user_camf).post(reverse('portal:revisao_consolidado'), {
             'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026', 'tipo_plano': 'anexo_i1',
-            'nota': '10.5'}, follow=True)
+            'nota_2026-07': '10.5'}, follow=True)
         self.assertContains(r, 'deve estar entre 0 e 10')
         from camf.models import nota_pesquisa_satisfacao
         self.assertEqual(nota_pesquisa_satisfacao.objects.count(), 0)

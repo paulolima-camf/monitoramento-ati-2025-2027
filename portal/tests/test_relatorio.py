@@ -1381,7 +1381,7 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertIsNone(com_pesquisa['anexo_i1'])
 
         nota_pesquisa_satisfacao.objects.create(
-            regiao=self.r3, tipo_plano='anexo_i1', trimestre_label='3º Trimestre de 2026',
+            regiao=self.r3, tipo_plano='anexo_i1', mes='2026-08',
             nota=Decimal('6.00'), usuario=self.user_camf)
         _blocos, resultados, _sem, _atrasadas, com_pesquisa = _nota_trimestre_ati(
             [self.r3], '3º Trimestre de 2026', 'padrao', ['2026-07', '2026-08', '2026-09'])
