@@ -261,6 +261,11 @@ table.data tbody tr:last-child td { border-bottom: none; }
 table.data tbody tr:hover { background: var(--surface-2); }
 table.data tbody tr.linha-clicavel { cursor: pointer; }
 table.data tbody tr.linha-clicavel:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: -2px; }
+/* Pedido do João, 23/10/2026: linha sem ação nenhuma (meta de mês que ainda nem começou, "Disponível
+   a partir de <mês>") precisa parecer desabilitada de propósito, não só "esqueceram o link" — sem
+   isso ela é visualmente idêntica a uma linha normal, mas não reage a clique nem teclado. */
+table.data tbody tr.linha-indisponivel { color: var(--muted); }
+table.data tbody tr.linha-indisponivel:hover { background: none; }
 .cell-primary { font-weight: 600; }
 .cell-muted { color: var(--muted); font-size: 12.5px; }
 .table-wrap { overflow-x: auto; }
@@ -272,6 +277,20 @@ table.data tbody tr.linha-clicavel:focus-visible { outline: 2px solid var(--acce
 .pill-accent { background: var(--accent-soft); color: var(--accent-strong); }
 .pill-bad { background: var(--bad-soft); color: var(--bad); }
 .pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+/* Painel "Notas (calculadas)" da Avaliação da Meta — refino visual (item 6, 27/10/2026). */
+.ao-vivo-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--good); }
+.ao-vivo-badge .ponto { width: 6px; height: 6px; border-radius: 50%; background: var(--good); animation: ao-vivo-pulsar 1.8s ease-in-out infinite; }
+@keyframes ao-vivo-pulsar { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+.stats-notas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+.stat-nota { background: var(--surface-2); border-radius: var(--radius-sm); padding: 10px 8px; text-align: center; }
+.stat-nota .rotulo { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.stat-nota .valor { font-size: 19px; font-weight: 700; margin-top: 3px; }
+.notas-item-par { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.nota-item-card { background: var(--accent-strong); color: var(--on-accent); border-radius: var(--radius-sm); padding: 12px 14px; }
+.nota-item-card .rotulo { font-size: 10.5px; opacity: .85; text-transform: uppercase; letter-spacing: .03em; }
+.nota-item-card .valor { font-size: 24px; font-weight: 800; margin-top: 3px; }
+.nota-item-card .teto { font-size: 10.5px; opacity: .85; margin-top: 5px; min-height: 1.3em; }
 
 .empty-row td { padding: 30px 20px; text-align: center; color: var(--muted); font-size: 13px; }
 
@@ -305,8 +324,18 @@ table.data tbody tr.linha-clicavel:focus-visible { outline: 2px solid var(--acce
 .multi-dd-botao { width: 100%; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); font-family: inherit; font-size: 14.5px; cursor: pointer; }
 .multi-dd-botao::after { content: '▾'; float: right; color: var(--muted); }
 .multi-dd-painel { position: absolute; z-index: 5; left: 0; right: 0; margin-top: 4px; max-height: 220px; overflow: auto; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 10px; box-shadow: 0 6px 18px rgba(0, 0, 0, .12); }
+/* Bug achado pelo João, 27/10/2026: o painel acima é `position: absolute`, mas o `.panel` que o
+   contém tem `overflow: hidden` (só pra cortar os próprios cantos/sombra) — isso clipava a última
+   linha do dropdown mesmo sem nada estourar a página. `.panel-com-dropdown` destrava o overflow só
+   onde um dropdown deste tipo vive (hoje, só "1. Identificação" do relatório mensal); não precisa
+   de `overflow: hidden` porque esse painel não tem nenhum elemento colado na borda. */
+.panel-com-dropdown { overflow: visible; }
 .multi-dd-painel .chk { display: block; margin-bottom: 6px; font-size: 13.5px; }
 .multi-dd-painel .vazio { color: var(--muted); font-size: 13px; }
+/* Separação visual da "secundária de plano distinto" (27/10/2026) — segunda seção do dropdown,
+   com as atividades do OUTRO plano da mesma região. */
+.dd-grupo-titulo { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); border-top: 1px solid var(--line-soft); margin: 8px 0 6px; padding-top: 8px; }
+.multi-dd-painel .chk:first-child, .multi-dd-painel .dd-grupo-titulo:first-child { margin-top: 0; border-top: none; padding-top: 0; }
 .form-actions { display: flex; gap: 10px; margin-top: 22px; }
 .form-actions { align-items: center; flex-wrap: wrap; }
 .form-actions .form-inline { display: inline; margin: 0; }
@@ -372,13 +401,20 @@ table.data tbody tr.linha-clicavel:focus-visible { outline: 2px solid var(--acce
   overflow: hidden; clip-path: inset(50%); border: 0;
 }
 
+/* Até 23/10/2026 este botão tinha a cor do CONTEÚDO (`--surface`) e ficava com um vão de 28px
+   (o padding do `.topbar`) até a borda da sidebar — soltinho na área branca, lido como botão de
+   "voltar" em vez de controle da navegação lateral (achado do João, 17/10/2026). A correção: o
+   botão vira uma ABA da própria sidebar — mesma cor (`--sidebar-b`/`--sidebar-ink-soft`, já
+   testada em `ContrasteWcag`), colada na borda dela (as margens negativas cancelam o padding do
+   `.topbar` nos três lados que tocam a sidebar/o topo), em vez de flutuar separada. */
 .menu-btn {
-  display: inline-grid; place-items: center; width: 34px; height: 34px; flex: none;
-  margin-right: 14px; border-radius: var(--radius-sm); cursor: pointer;
-  border: 1px solid var(--line); background: var(--surface); color: var(--ink-soft);
+  display: inline-grid; place-items: center; width: 50px; flex: none; align-self: stretch;
+  margin: -14px 14px -14px -28px; border-radius: 0; cursor: pointer;
+  border: none; border-right: 1px solid var(--sidebar-line);
+  background: var(--sidebar-b); color: var(--sidebar-ink-soft);
   transition: background .12s ease, color .12s ease;
 }
-.menu-btn:hover { background: var(--surface-2); color: var(--ink); }
+.menu-btn:hover { background: var(--sidebar-hover); color: var(--sidebar-ink); }
 .menu-toggle:focus-visible ~ .app-shell .menu-btn { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Os quatro ícones vivem no mesmo botão; o CSS escolhe qual aparece. Sem isto seria preciso JS

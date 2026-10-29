@@ -76,6 +76,56 @@ def sugerir_situacao_prazo(dt_prevista, hoje):
     return 'dentro' if hoje <= dt_prevista else 'atraso'
 
 
+def situacao_prazo_de_entrega(dt_entrega, dt_prevista):
+    """Pedido do João, 22/10/2026: fonte ÚNICA de verdade pra "Situação em relação ao prazo"
+    quando já existe uma data de entrega REAL — diferente de `sugerir_situacao_prazo` (acima), que
+    só é um palpite inicial por "hoje" enquanto não há data de entrega nenhuma. Aqui é dado real:
+    entrega posterior à data prevista é "atraso", senão "dentro". Aceita string ISO ou `date` nos
+    dois parâmetros, igual `nota_prazo` (abaixo) — quem chama (`portal/relatorio.py`) usa isso no
+    SERVIDOR, no momento de salvar, pra não depender só do preview em JS do formulário (que roda a
+    mesma conta, mas só pra feedback instantâneo — JS desligado, autosave ou qualquer requisição
+    fora do navegador passariam por baixo dele). Sem as duas datas, devolve None — quem chama
+    mantém o que já estava (ex. a sugestão por "hoje", acima, só vale enquanto não há entrega)."""
+    from datetime import date as _date
+    from django.utils.dateparse import parse_date
+
+    def _as_date(v):
+        if v is None or isinstance(v, _date):
+            return v
+        return parse_date(v)
+
+    dt_entrega = _as_date(dt_entrega)
+    dt_prevista = _as_date(dt_prevista)
+    if dt_entrega is None or dt_prevista is None:
+        return None
+    return 'atraso' if dt_entrega > dt_prevista else 'dentro'
+
+
+def sugerir_situacao_execucao(dt_prevista, periodo_avaliatorio):
+    """Pedido do João, 22/10/2026: a Execução também abre sugerida (nunca travada), a partir do MÊS
+    de vencimento da entrega comparado ao mês do relatório sendo preenchido (`periodo_avaliatorio`,
+    tupla (ano, mes) — não o dia de hoje, diferente de `sugerir_situacao_prazo`):
+
+    - vencimento DENTRO do mês do relatório → "Concluída" (é o que já era esperado para aquele mês).
+    - vencimento em mês FUTURO (a ATI abriu a ficha adiantada, prévia) → "Em andamento".
+    - vencimento em mês PASSADO (já vencida sem registro) → sem sugestão (None) — isso é terreno
+      do carry-over (Fase 4), tratado à parte, não por esta sugestão.
+    - sem data prevista (sob demanda) → sem sugestão (None): não há "mês de vencimento" a comparar.
+
+    É só sugestão, pré-selecionada no campo — a ATI pode trocar livremente, e só passa a valer de
+    verdade quando ela salva o rascunho."""
+    if dt_prevista is None or periodo_avaliatorio is None:
+        return None
+    ano_p, mes_p = periodo_avaliatorio
+    mes_prevista = (dt_prevista.year, dt_prevista.month)
+    mes_periodo = (ano_p, mes_p)
+    if mes_prevista == mes_periodo:
+        return 'concluida'
+    if mes_prevista > mes_periodo:
+        return 'em_andamento'
+    return None
+
+
 # --------------------------------------------------------------------------- nota
 
 def _q(valor):

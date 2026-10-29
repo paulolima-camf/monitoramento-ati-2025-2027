@@ -249,10 +249,15 @@ def metas_do_mes_com_preview(ano, mes, regiao):
 # corte já foi de fato entregue por lá (confirmado inspecionando a planilha: toda linha até o 3º
 # Trimestre de 2026 já tem Data_de_Entrega preenchida, qualquer que seja o status), mas o carry-over
 # não tem como saber disso sem um `registro_entrega` aqui — sem o corte, aparecia "Atrasada desde"
-# pra entregas de 2025 que a ATI já cumpriu há muito tempo. Constante única e global por ora
-# (decisão do João: não travar o resto do plano nos casos meta a meta) — fácil de ajustar depois,
-# inclusive virar por grupo se precisar.
-INICIO_CARRYOVER = date(2026, 9, 1)
+# pra entregas de 2025 que a ATI já cumpriu há muito tempo.
+#
+# 23/10/2026, achado real do João testando o IBGP (r1r2): um corte único global, calibrado pelo
+# calendário do grupo PADRÃO (3º Trimestre = jul-set), excluía indevidamente a entrega de agosto da
+# meta 4 (r1r2) — para esse grupo, o trimestre é deslocado em 1 mês (3º Trimestre = ago-out), então
+# agosto já é o INÍCIO do ciclo que o corte deveria cobrir, não algo "antes" dele. Virou dict por
+# grupo, cada um com seu corte 1 mês antes do início do respectivo "3º Trimestre" — mesma lógica
+# relativa, só respeitando o calendário de cada grupo. Ajustável por grupo se precisar de novo.
+INICIO_CARRYOVER = {'padrao': date(2026, 9, 1), 'r1r2': date(2026, 8, 1)}
 
 
 def prazos_vencidos(ano, mes, grupo):
@@ -262,12 +267,13 @@ def prazos_vencidos(ano, mes, grupo):
     cumprida só em novembro). Só a parte de DATA: quem chama (`relatorio_lista_view`) decide se cada
     uma é atrasada DE FATO, checando se já existe `registro_entrega` concluído pra aquele período
     específico — esta função não acessa `registro_entrega`, só o catálogo de datas, mesmo padrão de
-    `prazos_do_mes`. Sem limite de quantos meses atrás a partir do corte (`INICIO_CARRYOVER`): uma
-    pendência continua aparecendo até ser resolvida ("o sumiço é o bug" — ver Fase 4 do plano) —
-    mas nunca antes do corte, que é presumido coberto pelo legado."""
+    `prazos_do_mes`. Sem limite de quantos meses atrás a partir do corte (`INICIO_CARRYOVER`, por
+    grupo): uma pendência continua aparecendo até ser resolvida ("o sumiço é o bug" — ver Fase 4 do
+    plano) — mas nunca antes do corte do próprio grupo, que é presumido coberto pelo legado."""
     alvo = _idx(ano, mes)
+    corte = INICIO_CARRYOVER.get(grupo, date(2026, 9, 1))
     return [p for p, _ini, fim in _janelas_todas_entregas(grupo)
-            if fim < alvo and p.data_prevista >= INICIO_CARRYOVER]
+            if fim < alvo and p.data_prevista >= corte]
 
 
 def metas_do_mes(ano, mes, regiao):

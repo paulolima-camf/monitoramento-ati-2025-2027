@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.urls import reverse
+from django.utils import timezone
 
 from ati_acomp.models import espaco_participativo
 from camf import catalogo_datas as cat
@@ -118,11 +119,13 @@ class AcessoRevisao(MonitoramentoBase):
 
 
 class PerCriterioEVereditoRejeitado(MonitoramentoBase):
-    """Fase 5, item B (19/10/2026, achado real no teste local): a recusa de critério e a revisão
-    de data/quantidade viraram um FORMULÁRIO PRÓPRIO (`acao=revisar_dados`), sem exigir veredito —
-    antes viviam dentro do mesmo form que o `status` (obrigatório no HTML), então uma recusa nunca
-    chegava a salvar se o analista não escolhesse um veredito primeiro. Agora grava de verdade em
-    nota_qualidade/nota_prazo/nota_quantidade (não é mais só prévia), exceto enquanto Rejeitado."""
+    """Fase 5, item B (19/10/2026): a recusa de critério e a revisão de data/quantidade NUNCA
+    gravam de verdade em nota_qualidade/nota_prazo/nota_quantidade — ficam só prévia pra CAMF, até
+    a meta ser devolvida (exceto Rejeitado, que zera de verdade na hora). Item 7 (27/10/2026,
+    botão único): não existe mais ação separada — critérios/data/quantidade e o veredito (status)
+    salvam sempre juntos; o analista não precisa ESCOLHER o status manualmente (a sugestão
+    automática do JS cobre isso), mas o POST sempre carrega um valor de status, pré-marcado ou
+    não — `_revisar()` abaixo simula essa sugestão."""
 
     def _registro_com_evidencia(self):
         # Mimetiza o que `portal/relatorio.py` já teria calculado e gravado ao a ATI salvar como
@@ -141,9 +144,18 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         reg.save()
         return reg
 
-    def _revisar(self, c, reg, **campos):
+    def _revisar(self, c, reg, status=None, **campos):
+        # Item 7 (27/10/2026): não existe mais ação separada sem status — o status é sempre
+        # obrigatório no POST (vem pré-marcado pela sugestão automática via JS, no form real).
+        # Aqui infere a mesma sugestão (sem ajuste -> validado, com ajuste -> incompleto), pra não
+        # precisar passar `status=` em toda chamada — só quando o teste quer um valor diferente
+        # do que a sugestão daria (ex. manter "rejeitado" mesmo com um ajuste novo).
+        if status is None:
+            tem_ajuste = (any(k.startswith('recusar_criterio_') for k in campos)
+                         or campos.get('dt_entrega_revisada') or campos.get('qtd_metas_aplicadas_revisada'))
+            status = 'incompleto' if tem_ajuste else 'validado'
         return c.post(reverse('portal:revisao_detalhe', args=[reg.pk]),
-                      {'acao': 'revisar_dados', **campos})
+                      {'status': status, **campos})
 
     def test_recusar_criterio_nao_exige_veredito_e_fica_so_na_previa(self):
         """Confirmado 19/10/2026: recusar critério NÃO grava em nota_qualidade — fica só prévia
@@ -166,6 +178,42 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         self.assertTrue(r2.context['criterios_info'][0].recusado)
         self.assertEqual(r2.context['notas']['nota_qualidade'], 0)  # prévia reflete a recusa
 
+    def test_botao_unico_salva_criterios_e_veredito_juntos(self):
+        """Item 7 (27/10/2026): não existe mais "Salvar revisão de critérios e dados" separado de
+        "Salvar rascunho da revisão" — um clique só salva critério recusado + comentário geral +
+        status, e grava só UM evento no histórico (antes, salvar os dois botões em sequência
+        gerava dois)."""
+        reg = self._registro_com_evidencia()
+        c = self.entrar(self.user_camf)
+        r = c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {
+            'status': 'incompleto', 'comentario': 'Falta o comprovante',
+            f'recusar_criterio_{self.criterio.id}': '1'})
+        self.assertRedirects(r, reverse('portal:revisao_detalhe', args=[reg.pk]))
+        reg.refresh_from_db()
+        self.assertEqual(reg.status, 'incompleto')
+        self.assertEqual(reg.comentario, 'Falta o comprovante')
+        self.assertTrue(registro_entrega_criterio_revisao.objects.filter(
+            registro_entrega=reg, criterio_qualidade_meta=self.criterio, aceito=False).exists())
+        self.assertEqual(
+            registro_entrega_historico.objects.filter(registro_entrega=reg).count(), 1)
+
+    def test_salvar_veredito_grava_trilha_de_auditoria_por_campo(self):
+        """Item 3 (27/10/2026): status/comentário mudados no veredito viram linhas em
+        `registro_entrega_edicao`, com `origem='camf'`."""
+        from camf.models import registro_entrega_edicao
+        reg = self._registro_com_evidencia()
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]),
+               {'status': 'incompleto', 'comentario': 'Falta o comprovante'})
+        edicao_status = registro_entrega_edicao.objects.get(registro_entrega=reg, campo='status')
+        self.assertEqual(edicao_status.origem, 'camf')
+        self.assertEqual(edicao_status.usuario, self.user_camf)
+        self.assertEqual(edicao_status.valor_anterior, 'pendente')
+        self.assertEqual(edicao_status.valor_novo, 'incompleto')
+        edicao_comentario = registro_entrega_edicao.objects.get(registro_entrega=reg, campo='comentario')
+        self.assertIsNone(edicao_comentario.valor_anterior)
+        self.assertEqual(edicao_comentario.valor_novo, 'Falta o comprovante')
+
     def test_status_automatico_validado_sem_ajuste_incompleto_com_ajuste(self):
         """Fase 5, item C (regra já estava no plano, nunca tinha sido codificada — achado
         19/10/2026): salvar "revisar_dados" sem nenhum ajuste sugere Validado automaticamente;
@@ -185,10 +233,13 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         self.assertEqual(reg.status, 'validado')
 
     def test_status_automatico_nunca_mexe_em_rejeitado(self):
+        """Hoje a sugestão é só do lado do JS (nunca sobrescreve o <select> depois que o analista
+        mexe nele manualmente — `__statusTocadoManualmente`) — aqui simula esse "já mexi" mantendo
+        status='rejeitado' explícito no POST, mesmo ajustando um critério."""
         reg = self._registro_com_evidencia()
         c = self.entrar(self.user_camf)
-        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'acao': 'veredito', 'status': 'rejeitado'})
-        self._revisar(c, reg, **{f'recusar_criterio_{self.criterio.id}': '1'})
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'status': 'rejeitado'})
+        self._revisar(c, reg, status='rejeitado', **{f'recusar_criterio_{self.criterio.id}': '1'})
         reg.refresh_from_db()
         self.assertEqual(reg.status, 'rejeitado')  # continua Rejeitado, não virou Incompleto
 
@@ -219,6 +270,37 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
 
         r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
         self.assertLess(r.context['notas']['nota_prazo'], Decimal('10.00'))  # prévia reflete a revisão
+
+    def test_previa_ao_vivo_recusa_criterio_sem_gravar_nada(self):
+        """Item 6 (27/10/2026) — endpoint AJAX pra recalcular sem reload nem salvar. Mesma régua
+        do `revisar_dados` (não grava em `nota_qualidade` do registro), só que sem precisar de
+        POST no form inteiro nem redirect."""
+        reg = self._registro_com_evidencia()
+        nota_qualidade_original = reg.nota_qualidade
+        c = self.entrar(self.user_camf)
+        r = c.post(reverse('portal:revisao_previa_notas', args=[reg.pk]),
+                  {f'recusar_criterio_{self.criterio.id}': '1'})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()['nota_qualidade'], '0')
+        reg.refresh_from_db()
+        self.assertEqual(reg.nota_qualidade, nota_qualidade_original)  # intocado no banco
+
+    def test_previa_ao_vivo_revisa_data_sem_gravar_nada(self):
+        reg = self._registro_com_evidencia()
+        c = self.entrar(self.user_camf)
+        r = c.post(reverse('portal:revisao_previa_notas', args=[reg.pk]),
+                  {'dt_entrega_revisada': '2026-11-01'})
+        self.assertEqual(r.status_code, 200)
+        self.assertLess(Decimal(r.json()['nota_prazo']), Decimal('10.00'))
+        reg.refresh_from_db()
+        self.assertIsNone(reg.dt_entrega_revisada)  # intocado no banco
+        self.assertEqual(reg.nota_prazo, Decimal('10.00'))
+
+    def test_previa_ao_vivo_exige_staff(self):
+        reg = self._registro_com_evidencia()
+        r = self.entrar(self.user_nacab).post(
+            reverse('portal:revisao_previa_notas', args=[reg.pk]), {})
+        self.assertEqual(r.status_code, 404)
 
     def test_comentario_prazo_e_quantidade_salvos_e_recuperados(self):
         """Achado 19/10/2026: o artefato original já previa comentário por item também pra prazo e
@@ -288,8 +370,8 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
     def test_revisar_dados_nao_sobrescreve_zero_enquanto_rejeitado(self):
         reg = self._registro_com_evidencia()
         c = self.entrar(self.user_camf)
-        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'acao': 'veredito', 'status': 'rejeitado'})
-        self._revisar(c, reg, **{f'recusar_criterio_{self.criterio.id}': '1'})
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'status': 'rejeitado'})
+        self._revisar(c, reg, status='rejeitado', **{f'recusar_criterio_{self.criterio.id}': '1'})
         reg.refresh_from_db()
         self.assertEqual(reg.status, 'rejeitado')
         self.assertEqual(reg.nota_qualidade, 0)  # continua travado em 0, não recalculou
@@ -348,6 +430,11 @@ class EdicaoOtimistaRascunho(MonitoramentoBase):
         """Simula dois analistas: Maria carrega a página (token antigo), João salva primeiro
         (reg muda), Maria tenta salvar com o token antigo — não deve sobrescrever."""
         reg = self._registro_enviado()
+        # Recua o carimbo: no Windows a criação e o salvamento do João podiam cair no mesmo
+        # instante do relógio, o token não mudava e o teste falhava de vez em quando (28/10/2026).
+        registro_entrega.objects.filter(pk=reg.pk).update(
+            dt_atualizacao=timezone.now() - timedelta(hours=1))
+        reg.refresh_from_db()
         token_da_maria = reg.dt_atualizacao.isoformat()
         c = self.entrar(self.user_camf)
         # João salva primeiro — reg.dt_atualizacao avança.
@@ -370,6 +457,45 @@ class EdicaoOtimistaRascunho(MonitoramentoBase):
             registro_entrega=reg, tipo_evento='revisao_rascunho').count()
         self.assertEqual(hist_count, 1)  # só o save do João gerou histórico
 
+
+class IndicadorDePresenca(MonitoramentoBase):
+    """Item 3b (27/10/2026) — "Em preenchimento", mesma mecânica dos dois lados (ATI em
+    `relatorio.py`, aqui o lado CAMF)."""
+
+    def _registro_enviado(self, **extra):
+        from django.utils import timezone
+        return registro_entrega.objects.create(
+            id_externo='pres1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', enviado_em=timezone.now(),
+            situacao_execucao='concluida', **extra)
+
+    def _segundo_analista_camf(self):
+        from django.contrib.auth.models import User
+        return User.objects.create_user('outro.camf', password='apenas-para-teste-nao-e-credencial',
+                                        is_staff=True)
+
+    def test_banner_em_preenchimento_aparece_so_pra_outra_pessoa(self):
+        outro = self._segundo_analista_camf()
+        reg = self._registro_enviado()
+        self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        reg.refresh_from_db()
+        self.assertEqual(reg.editando_por, self.user_camf)
+
+        r_mesma_pessoa = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertIsNone(r_mesma_pessoa.context['quem_esta_editando'])
+
+        r_outra_pessoa = self.entrar(outro).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertIsNotNone(r_outra_pessoa.context['quem_esta_editando'])
+        self.assertContains(r_outra_pessoa, 'já está com esta avaliação aberta')
+
+    def test_heartbeat_renova_editando_desde(self):
+        reg = self._registro_enviado()
+        r = self.entrar(self.user_camf).post(reverse('portal:revisao_heartbeat', args=[reg.pk]))
+        self.assertEqual(r.status_code, 200)
+        reg.refresh_from_db()
+        self.assertEqual(reg.editando_por, self.user_camf)
+        self.assertIsNotNone(reg.editando_desde)
+
     def test_sem_token_no_post_nao_bloqueia(self):
         """Compatibilidade: um POST sem o campo (ex. chamada direta) não é tratado como conflito —
         só bloqueia quando o token enviado DIVERGE do atual."""
@@ -378,6 +504,38 @@ class EdicaoOtimistaRascunho(MonitoramentoBase):
             'status': 'validado', 'comentario': ''})
         reg.refresh_from_db()
         self.assertEqual(reg.status, 'validado')
+
+
+class FiltroPlanoDeTrabalhoRevisao(MonitoramentoBase):
+    """Achado do João, 23/10/2026, comparando com o mockup "Monitoramento Metas": faltava o
+    filtro de Plano de Trabalho (Anexo I.1 × Participação Informada), previsto desde 17/10."""
+
+    def _pendente_anexo_i1(self):
+        from django.utils import timezone
+        return registro_entrega.objects.create(
+            id_externo='pend1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', enviado_em=timezone.now(),
+            situacao_execucao='concluida', dt_entrega='2026-09-10')
+
+    def test_filtro_pi_esconde_pendente_de_anexo_i1(self):
+        self._pendente_anexo_i1()
+        c = self.entrar(self.user_camf)
+        r = c.get(reverse('portal:revisao'), {'aba': 'pendentes', 'plano': 'pi'})
+        self.assertEqual(r.context['total_pendentes'], 0)
+        self.assertEqual(r.context['plano_sel'], 'pi')
+
+    def test_filtro_anexo_i1_mostra_pendente(self):
+        self._pendente_anexo_i1()
+        c = self.entrar(self.user_camf)
+        r = c.get(reverse('portal:revisao'), {'aba': 'pendentes', 'plano': 'anexo_i1'})
+        self.assertEqual(r.context['total_pendentes'], 1)
+
+    def test_valor_invalido_de_plano_e_ignorado(self):
+        self._pendente_anexo_i1()
+        c = self.entrar(self.user_camf)
+        r = c.get(reverse('portal:revisao'), {'aba': 'pendentes', 'plano': 'lixo'})
+        self.assertEqual(r.context['total_pendentes'], 1)
+        self.assertEqual(r.context['plano_sel'], '')
 
 
 class FilaSeparadaPorSituacao(MonitoramentoBase):
@@ -515,8 +673,18 @@ class DevolucaoNaAbaRevisao(MonitoramentoBase):
         reg = self._registro(status='incompleto', nota_item=5)
         self.assertEqual(self._pks_aguardando(), {reg.pk})
 
-    def test_validado_nao_aparece_em_aguardando(self):
-        self._registro(status='validado', nota_item=8)
+    def test_validado_tambem_aguarda_devolucao(self):
+        """Achado do João, 24/10/2026: "Validado" vazava pra ATI antes de qualquer devolutiva —
+        passou a exigir devolução explícita igual Incompleto/Rejeitado (sem reabrir edição)."""
+        reg = self._registro(status='validado', nota_item=8)
+        self.assertEqual(self._pks_aguardando(), {reg.pk})
+
+    def test_validado_ja_devolvido_nao_aparece_mais_em_aguardando(self):
+        from camf.models import registro_entrega_historico
+        reg = self._registro(status='validado', nota_item=8)
+        registro_entrega_historico.objects.create(
+            registro_entrega=reg, tipo_evento='revisado', usuario=self.user_camf,
+            status_anterior='validado', status_novo='validado')
         self.assertEqual(self._pks_aguardando(), set())
 
     def test_ja_devolvida_nao_aparece_mais_em_aguardando(self):
@@ -537,6 +705,19 @@ class DevolucaoNaAbaRevisao(MonitoramentoBase):
         limite = cat.prazo_limite_ati(date(2026, 9, 1), 'padrao')
         self.assertEqual(reg.complementacao_prazo, min(hoje + timedelta(days=10), limite))
 
+    def test_devolver_validado_nao_toca_enviado_em_nem_complementacao_prazo(self):
+        """"Validado" não tem o que a ATI corrigir — devolver aqui só libera a visão da ATI
+        (histórico), nunca reabre edição nem grava prazo de complementação."""
+        reg = self._registro(status='validado', nota_item=8)
+        c = self.entrar(self.user_camf)
+        r = c.post(reverse('portal:revisao_devolver'), {
+            'periodo': '2026-09', 'devolver': [str(reg.pk)]})
+        self.assertRedirects(r, f"{reverse('portal:revisao')}?aba=pendentes&periodo=2026-09")
+        reg.refresh_from_db()
+        self.assertIsNotNone(reg.enviado_em)
+        self.assertIsNone(reg.complementacao_prazo)
+        self.assertEqual(self._pks_aguardando(), set())
+
     def test_devolver_todas_respeita_filtro_aplicado(self):
         """"Devolver todas" só pega as linhas dentro do filtro (período) já aplicado em cima —
         uma meta de outro mês/período não entra, mesmo estando igualmente aguardando devolução."""
@@ -550,6 +731,54 @@ class DevolucaoNaAbaRevisao(MonitoramentoBase):
         reg_outro_mes.refresh_from_db()
         self.assertIsNotNone(reg_set.complementacao_prazo)
         self.assertIsNone(reg_outro_mes.complementacao_prazo)
+
+    def test_contador_de_devolutivas_na_ficha(self):
+        """Achado do João, 27/10/2026: a tela de Avaliação da Meta tratava toda avaliação como se
+        fosse a primeira — sem indicar reincidência. Reaproveita `registro_entrega_historico`.
+        Um 2º ciclo real de devolução de Incompleto ainda não é possível por
+        `revisao_devolver_view` (complementacao_prazo trava a candidatura depois da 1ª vez —
+        ponto já registrado em "Pontos em aberto", workflow de reabertura genérica) — por isso a
+        1ª devolutiva aqui é semeada direto no histórico, e só a 2ª passa pela view de verdade."""
+        from django.utils import timezone
+        from camf.models import registro_entrega_historico
+        reg = self._registro(status='incompleto', nota_item=5)
+        registro_entrega_historico.objects.create(
+            registro_entrega=reg, tipo_evento='revisado', usuario=self.user_camf,
+            status_anterior='incompleto', status_novo='incompleto',
+            comentario='1ª devolutiva (semeada pelo teste)')
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_devolver'), {
+            'periodo': '2026-09', 'devolver': [str(reg.pk)], 'prazo_dias': '10'})
+        # Devolver zera enviado_em (ficha some da revisão até a ATI reenviar) — simula o reenvio
+        # pra poder ver a ficha de novo, só pra conferir o contador.
+        reg.refresh_from_db()
+        reg.enviado_em = timezone.now()
+        reg.save()
+        r = c.get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertContains(r, 'Já devolvida 2×')
+
+    def test_pilula_de_reincidencia_na_lista_pendentes(self):
+        from camf.models import registro_entrega_historico
+        reg = self._registro(status='incompleto', nota_item=5)
+        registro_entrega_historico.objects.create(
+            registro_entrega=reg, tipo_evento='revisado', usuario=self.user_camf,
+            status_anterior='incompleto', status_novo='incompleto',
+            comentario='1ª devolutiva (semeada pelo teste)')
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao'), {'aba': 'pendentes', 'periodo': '2026-09'})
+        self.assertContains(r, 'devolvida 1×')
+
+    def test_pilula_em_preenchimento_na_lista_pendentes(self):
+        """Item 3b (27/10/2026): pílula "Em preenchimento por Fulano" na lista, quando outro
+        analista CAMF está com a ficha aberta agora."""
+        from django.contrib.auth.models import User
+        outro = User.objects.create_user('outro.camf2', password='apenas-para-teste-nao-e-credencial',
+                                         is_staff=True)
+        reg = self._registro(status='pendente')
+        self.entrar(outro).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao'), {'aba': 'pendentes', 'periodo': '2026-09'})
+        self.assertContains(r, 'Em preenchimento por outro.camf2')
 
     def test_prazo_nunca_passa_do_limite_legal(self):
         """30 dias a partir de hoje passaria do limite de 15 dias úteis após o fim do trimestre
@@ -594,6 +823,75 @@ class ConsolidadoTrimestral(MonitoramentoBase):
         self.assertEqual(len(blocos['Anexo I.1']['linhas']), 1)
         self.assertEqual(blocos['Anexo I.1']['resultado'], 8)
 
+    def test_nao_entregue_provisorio_fica_cinza_sem_desconsiderar(self):
+        """Achado do João, 23/10/2026: "Não Entregue" provisório (trimestre ainda aberto) é
+        pílula CINZA, sem a ação "Desconsiderar" — essa fica exclusiva do estado definitivo.
+        Q4/2026 (out-dez) é o trimestre ainda em curso (hoje 23/10) — Q3 já fechou 22/10."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-10')
+        registro_entrega.objects.create(
+            id_externo='prov1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-10', situacao_execucao='em_andamento')
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao_consolidado'), {'regiao': self.r3.id, 'periodo': '4º Trimestre de 2026'})
+        self.assertContains(r, '<span class="pill pill-muted" title="Rascunho da ATI existe')
+        self.assertNotContains(r, 'Tirar do cálculo deste trimestre')
+
+    def test_pendente_colorido_so_apos_envio(self):
+        """Pedido do João, 22/10/2026 — mesma distinção do lado da ATI, espelhada aqui: "Pendente"
+        cinza antes de enviar, colorida depois (mesmo sem veredito ainda)."""
+        self._registro(enviado_em=None)
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao_consolidado'), {'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026'})
+        self.assertContains(r, '<span class="pill pill-muted" title="Ainda não enviado.">Pendente</span>')
+
+        self._registro(id_externo='cons2')  # enviado_em=timezone.now() (default do helper)
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao_consolidado'), {'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026'})
+        self.assertContains(
+            r, '<span class="pill pill-accent" title="Enviado — aguardando revisão da CAMF.">Pendente</span>')
+
+    def test_sem_nota_de_pesquisa_mostra_pendente(self):
+        """Item 11 (27/10/2026): sem a nota manual da Pesquisa de Satisfação cadastrada, a Nota
+        Final com Pesquisa fica "—" (pendente) — "sem pesquisa" já aparece normalmente."""
+        self._registro(status='validado', nota_item='8.00', nota_item_sem_pesquisa='8.80')
+        r = self.entrar(self.user_camf).get(
+            reverse('portal:revisao_consolidado'), {'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026'})
+        blocos = {b['rotulo']: b for b in r.context['blocos_view']}
+        self.assertIsNone(blocos['Anexo I.1']['resultado_com_pesquisa'])
+        self.assertEqual(blocos['Anexo I.1']['resultado_sem_pesquisa'], Decimal('8.80'))
+
+    def test_salvar_nota_de_pesquisa_completa_a_nota_final(self):
+        """Item 11 (27/10/2026): nota manual (0-10) por Plano de Trabalho × trimestre, peso 0,15
+        — "Nota Final com Pesquisa de Satisfação" = resultado (nota_item, teto 8,5) + nota×0,15."""
+        self._registro(status='validado', nota_item='8.00')
+        c = self.entrar(self.user_camf)
+        r = c.post(reverse('portal:revisao_consolidado'), {
+            'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026', 'tipo_plano': 'anexo_i1',
+            'nota': '8,0'}, follow=True)
+        self.assertContains(r, 'Nota da Pesquisa de Satisfação salva')
+        blocos = {b['rotulo']: b for b in r.context['blocos_view']}
+        self.assertEqual(blocos['Anexo I.1']['pesquisa_nota'], Decimal('8.00'))
+        # 8,00 (resultado) + 8,0 × 0,15 = 9,20
+        self.assertEqual(blocos['Anexo I.1']['resultado_com_pesquisa'], Decimal('9.200'))
+
+        from camf.models import nota_pesquisa_satisfacao
+        self.assertEqual(nota_pesquisa_satisfacao.objects.count(), 1)
+        # Salvar de novo a mesma chave atualiza, não duplica.
+        c.post(reverse('portal:revisao_consolidado'), {
+            'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026', 'tipo_plano': 'anexo_i1',
+            'nota': '10'})
+        self.assertEqual(nota_pesquisa_satisfacao.objects.count(), 1)
+        self.assertEqual(nota_pesquisa_satisfacao.objects.first().nota, Decimal('10'))
+
+    def test_nota_de_pesquisa_fora_da_faixa_e_recusada(self):
+        r = self.entrar(self.user_camf).post(reverse('portal:revisao_consolidado'), {
+            'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026', 'tipo_plano': 'anexo_i1',
+            'nota': '10.5'}, follow=True)
+        self.assertContains(r, 'deve estar entre 0 e 10')
+        from camf.models import nota_pesquisa_satisfacao
+        self.assertEqual(nota_pesquisa_satisfacao.objects.count(), 0)
+
 
 class MetasNaoEntreguesFase6(MonitoramentoBase):
     """Fase 6, itens C/E/F (16-17/10/2026) — linha sintética "Metas Não Entregues" (nota 0) na
@@ -604,6 +902,7 @@ class MetasNaoEntreguesFase6(MonitoramentoBase):
 
     PERIODOS_Q1 = ['2026-01', '2026-02', '2026-03']
     PERIODOS_Q3 = ['2026-07', '2026-08', '2026-09']
+    PERIODOS_Q4 = ['2026-10', '2026-11', '2026-12']
 
     def setUp(self):
         super().setUp()
@@ -639,6 +938,7 @@ class MetasNaoEntreguesFase6(MonitoramentoBase):
         blocos, resultados, _ = _notas_do_trimestre(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
         self.assertEqual(len(blocos['anexo_i1']), 1)
         self.assertEqual(blocos['anexo_i1'][0]['tipo'], 'nao_entregue')
+        self.assertTrue(blocos['anexo_i1'][0]['definitivo'])  # prazo contratual do Q1/2026 já passou
         self.assertEqual(resultados['anexo_i1'], 0)
 
     def test_entrega_depois_do_prazo_contribui_zero_mesmo_concluida(self):
@@ -670,32 +970,64 @@ class MetasNaoEntreguesFase6(MonitoramentoBase):
         self.assertEqual(resultados['anexo_i1'], Decimal('9.00'))
 
     def test_sem_registro_antes_do_prazo_fechar(self):
-        """Achado 19/10/2026: dentro do trimestre AINDA EM CURSO (Q3/2026, fecha 22/10), um mês já
-        vencido (julho) sem NENHUM registro já aparece como aviso provisório "sem_registro" (nota
-        0) — não espera o trimestre inteiro fechar pra aparecer."""
+        """Achado 19/10/2026, datas atualizadas 23/10/2026 (Q3/2026 fechou 22/10 — Q4/2026 é o
+        trimestre em curso agora): dentro de um trimestre AINDA EM CURSO, um mês já vencido sem
+        NENHUM registro já aparece como aviso provisório "sem_registro" — não espera o trimestre
+        inteiro fechar pra aparecer."""
         meta_prazo.objects.create(
-            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-07-15')
-        nao_entregues = _metas_nao_entregues(self.r3, '3º Trimestre de 2026', 'padrao', self.PERIODOS_Q3)
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-15')
+        nao_entregues = _metas_nao_entregues(self.r3, '4º Trimestre de 2026', 'padrao', self.PERIODOS_Q4)
         self.assertEqual(len(nao_entregues), 1)
         self.assertEqual(nao_entregues[0]['situacao'], 'sem_registro')
-        self.assertEqual(nao_entregues[0]['periodo'], '2026-07')
+        self.assertEqual(nao_entregues[0]['periodo'], '2026-10')
         self.assertIsNone(nao_entregues[0]['registro'])
 
-    def test_pendente_quando_existe_rascunho_nao_concluido(self):
-        """Caso a ATI abra a ficha e salve algo (mesmo sem concluir), sai de "sem_registro" e vira
-        "pendente" — sem nota ainda (não entra na média enquanto não for decidido)."""
+    def test_sem_registro_mostra_traco_nao_nota_zero(self):
+        """Achado do João, 23/10/2026: 'sem_registro' (mês já disponível, nenhum registro ainda)
+        precisa mostrar "-" (nota_contribuicao None) no quadro — nota 0 é reservada só pra
+        'nao_entregue'. Corrigido depois de um bug onde as duas situações contavam 0 igual."""
         meta_prazo.objects.create(
-            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-07-15')
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-15')
+        blocos, resultados, resultados_sem = _notas_do_trimestre(
+            self.r3, '4º Trimestre de 2026', 'padrao', self.PERIODOS_Q4)
+        linha = blocos['anexo_i1'][0]
+        self.assertEqual(linha['situacao'], 'sem_registro')
+        self.assertIsNone(linha['nota_contribuicao'])
+        self.assertIsNone(linha['nota_contribuicao_sem_pesquisa'])
+        # sem nenhuma outra meta concluída no período, a média fica None (nada válido pra somar)
+        self.assertIsNone(resultados['anexo_i1'])
+        self.assertIsNone(resultados_sem['anexo_i1'])
+
+    def test_nao_entregue_provisorio_quando_existe_rascunho_nao_concluido(self):
+        """Achado do João, 23/10/2026: "Pendente" deixou de existir como situação de entrega — um
+        rascunho existente mas não concluído vira "Não Entregue" PROVISÓRIO (não `definitivo`),
+        já com nota 0 (a palavra "Pendente" ficou reservada só pro status de revisão da CAMF)."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-15')
         reg = registro_entrega.objects.create(
             id_externo='ne4', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
-            regiao=self.r3, periodo_avaliatorio='2026-07', situacao_execucao='em_andamento')
-        nao_entregues = _metas_nao_entregues(self.r3, '3º Trimestre de 2026', 'padrao', self.PERIODOS_Q3)
-        self.assertEqual(nao_entregues[0]['situacao'], 'pendente')
+            regiao=self.r3, periodo_avaliatorio='2026-10', situacao_execucao='em_andamento')
+        nao_entregues = _metas_nao_entregues(self.r3, '4º Trimestre de 2026', 'padrao', self.PERIODOS_Q4)
+        self.assertEqual(nao_entregues[0]['situacao'], 'nao_entregue')
+        self.assertFalse(nao_entregues[0]['definitivo'])
         self.assertEqual(nao_entregues[0]['registro'], reg)
 
-        blocos, resultados, _ = _notas_do_trimestre(self.r3, '3º Trimestre de 2026', 'padrao', self.PERIODOS_Q3)
-        self.assertIsNone(blocos['anexo_i1'][0]['nota_contribuicao'])
-        self.assertIsNone(resultados['anexo_i1'])
+        blocos, resultados, _ = _notas_do_trimestre(self.r3, '4º Trimestre de 2026', 'padrao', self.PERIODOS_Q4)
+        self.assertEqual(blocos['anexo_i1'][0]['nota_contribuicao'], Decimal('0'))
+        self.assertEqual(resultados['anexo_i1'], 0)
+
+    def test_ficha_esvaziada_volta_a_sem_registro_nao_fica_pendente(self):
+        """Achado do João, 22/10/2026: esvaziar a ficha (`_limpar_conteudo_preenchido`) mantém a
+        linha no banco, só com os campos em branco — isso não é "ainda em andamento", é "sem
+        registro de novo". Antes do ajuste, caía em 'pendente' só por existir a linha."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-15')
+        registro_entrega.objects.create(
+            id_externo='ne5', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-10', situacao_execucao=None,
+            situacao_prazo=None)
+        nao_entregues = _metas_nao_entregues(self.r3, '4º Trimestre de 2026', 'padrao', self.PERIODOS_Q4)
+        self.assertEqual(nao_entregues[0]['situacao'], 'sem_registro')
 
     def test_entregas_atrasadas_aparecem_nos_dois_trimestres(self):
         """Precisão 17/10/2026: a mesma entrega tardia aparece na lista destacada dos DOIS

@@ -13,9 +13,11 @@ critério e ver a prévia de nota.
 import os
 import re
 import uuid
+from datetime import timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import FieldDoesNotExist
 from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -32,13 +34,153 @@ from camf import monitoramento_regras as regras
 from camf.models import (criterio_qualidade_meta, meta_padrao_monitoramento,
                          meta_padrao_monitoramento_criterio, meta_prazo, meta_regra_quantidade,
                          registro_entrega, registro_entrega_atividade, registro_entrega_comentario_item,
-                         registro_entrega_espaco, registro_entrega_evidencia, registro_entrega_historico)
+                         registro_entrega_edicao, registro_entrega_espaco, registro_entrega_evidencia,
+                         registro_entrega_historico)
 
 from .views import escopo_do_usuario, instituicoes_do_usuario
 
 # Campos de texto do relatório (nome do input = nome do campo no model).
 CAMPOS_TEXTO = ['justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos',
-                'acomp_camf_descricao']
+                'acomp_camf_descricao', 'comentario_entrega_ati']
+
+# Trilha de auditoria por campo (item 3, 27/10/2026): campos do lado ATI que entram em
+# `registro_entrega_edicao` quando mudam no salvamento normal — mesma lista que já é tratada como
+# "preenchimento da ATI" em `_limpar_conteudo_preenchido`/`_CAMPOS_ESPELHO`, menos o que é derivado
+# (notas, vínculos) ou nunca editado direto pela ATI.
+CAMPOS_AUDITADOS_ATI = CAMPOS_TEXTO + ['situacao_execucao', 'situacao_prazo', 'dt_entrega',
+                                       'qtd_metas_aplicadas', 'necessita_acomp_camf',
+                                       'sem_demanda_no_mes']
+
+
+def _serializar_valor_edicao(valor):
+    """Representação em texto pra `registro_entrega_edicao.valor_anterior`/`valor_novo` — serve
+    qualquer tipo de campo (texto, data, decimal, booleano) sem coluna tipada por tipo."""
+    if valor is None or valor == '':
+        return None
+    return str(valor)
+
+
+MINUTOS_AGRUPA_EDICAO = 30   # rodadas seguidas da mesma pessoa no mesmo campo viram uma linha só
+
+
+def _registrar_edicoes(registro, valores_antigos, usuario, origem, campos=None):
+    """Compara `valores_antigos` (snapshot de antes de aplicar o POST) com o valor ATUAL do
+    `registro` (já salvo) e grava uma linha em `registro_entrega_edicao` por campo que mudou —
+    trilha "quem preencheu o quê" (item 3, 27/10/2026). Chamar DEPOIS de `registro.save()`.
+
+    Agrupamento (28/10/2026): o autosave dos textos grava a cada pausa de 2 s na digitação. Sem
+    agrupar, cada pausa viraria uma linha com meia frase. Se a última linha daquele campo é da
+    MESMA pessoa e do mesmo lado, há menos de `MINUTOS_AGRUPA_EDICAO` min, ela é estendida (fica o
+    `valor_anterior` original, troca o `valor_novo`); se no fim o valor voltou ao de antes, a
+    linha some. Outra pessoa, ou passado o prazo, abre linha nova."""
+    campos = campos or list(valores_antigos.keys())
+    mudaram = [c for c in campos if valores_antigos.get(c) != getattr(registro, c)]
+    if not mudaram:
+        return
+    agora = timezone.now()
+    ultimas = {}
+    for e in (registro_entrega_edicao.objects.filter(registro_entrega=registro, campo__in=mudaram)
+              .order_by('campo', '-dt_edicao', '-id')):
+        ultimas.setdefault(e.campo, e)
+    novas = []
+    for campo in mudaram:
+        novo = _serializar_valor_edicao(getattr(registro, campo))
+        ultima = ultimas.get(campo)
+        if (ultima and ultima.usuario_id == usuario.pk and ultima.origem == origem
+                and agora - ultima.dt_edicao <= timedelta(minutes=MINUTOS_AGRUPA_EDICAO)):
+            if novo == ultima.valor_anterior:
+                ultima.delete()
+            else:
+                # `update` e não `save`: `dt_edicao` é auto_now_add e não seria regravado.
+                registro_entrega_edicao.objects.filter(pk=ultima.pk).update(valor_novo=novo, dt_edicao=agora)
+            continue
+        novas.append(registro_entrega_edicao(
+            registro_entrega=registro, usuario=usuario, campo=campo, origem=origem,
+            valor_anterior=_serializar_valor_edicao(valores_antigos.get(campo)), valor_novo=novo))
+    if novas:
+        registro_entrega_edicao.objects.bulk_create(novas)
+
+
+def _nome_usuario_edicao(usuario):
+    return usuario.get_full_name() or usuario.username
+
+
+def _legendas_edicao(registro, campos):
+    """`{'campo': 'Preenchido por Fulano em dd/mm HH:MM'}` — última edição de cada campo em
+    `campos`, pra legenda abaixo do campo na tela (item 3). Os campos auditados de cada lado
+    (`CAMPOS_AUDITADOS_ATI` aqui, o equivalente no `revisao.py`) não se repetem entre ATI e CAMF,
+    então não precisa filtrar por `origem` aqui — só a seção de histórico completo precisa."""
+    qs = (registro_entrega_edicao.objects.filter(registro_entrega=registro, campo__in=campos)
+          .select_related('usuario').order_by('campo', '-dt_edicao'))
+    legendas, vistos = {}, set()
+    for e in qs:
+        if e.campo in vistos:
+            continue
+        vistos.add(e.campo)
+        legendas[e.campo] = f'Preenchido por {_nome_usuario_edicao(e.usuario)} em {e.dt_edicao:%d/%m %H:%M}'
+    return legendas
+
+
+MINUTOS_EXPIRA_PREENCHIMENTO = 10   # item 3b (27/10/2026) — rede de segurança pra aba fechada/crash
+
+
+def _quem_esta_editando(registro, excluir_usuario_id=None):
+    """`{'usuario': ..., 'desde': ...}` se outra pessoa (não `excluir_usuario_id`) tem a ficha
+    marcada como "em preenchimento" AGORA (heartbeat dentro de `MINUTOS_EXPIRA_PREENCHIMENTO` min)
+    — senão `None`. Item 3b, indicador de presença, sem schema de lock de verdade: só avisa."""
+    if not registro.editando_por_id or not registro.editando_desde:
+        return None
+    if registro.editando_por_id == excluir_usuario_id:
+        return None
+    if timezone.now() - registro.editando_desde > timedelta(minutes=MINUTOS_EXPIRA_PREENCHIMENTO):
+        return None
+    return {'usuario': registro.editando_por, 'desde': registro.editando_desde}
+
+
+def _marcar_em_preenchimento(registro, usuario):
+    """Marca/renova o heartbeat — chamado ao abrir a ficha (GET) e a cada heartbeat JS."""
+    registro.editando_por = usuario
+    registro.editando_desde = timezone.now()
+    registro.save(update_fields=['editando_por', 'editando_desde'])
+
+
+def _historico_edicoes(registro, ocultar_camf=False):
+    """Linha do tempo completa de `registro_entrega_edicao` pra seção recolhível no fim da ficha
+    (item 3). `ocultar_camf=True` (lado ATI, enquanto a revisão daquele ciclo for rascunho — mesma
+    régua de `_oculta_status_da_ati`) tira as edições `origem='camf'` da lista: sem isso, a ATI
+    veria em tempo real o que a CAMF está mexendo antes da devolução oficial. O lado CAMF nunca usa
+    esse filtro — já vê a ficha da ATI inteira assim que enviada, sem ocultação."""
+    qs = registro_entrega_edicao.objects.filter(registro_entrega=registro).select_related('usuario')
+    if ocultar_camf:
+        qs = qs.exclude(origem='camf')
+    edicoes = list(qs.order_by('-dt_edicao', '-id'))
+    for e in edicoes:
+        e.campo_exibido, e.valor_anterior_exibido, e.valor_novo_exibido = _exibir_edicao(e)
+        e.quem_exibido = _nome_usuario_edicao(e.usuario)
+    return edicoes
+
+
+def _exibir_edicao(edicao):
+    """(rótulo do campo, valor anterior, valor novo) como a tela mostra — a tabela guarda o nome
+    da coluna e o valor cru (`situacao_execucao`, `concluida`, `True`, `2026-09-10`)."""
+    try:
+        f = registro_entrega._meta.get_field(edicao.campo)
+    except FieldDoesNotExist:
+        return edicao.campo, edicao.valor_anterior, edicao.valor_novo
+    opcoes = {str(k): v for k, v in f.flatchoices}
+
+    def valor(bruto):
+        if bruto is None:
+            return None
+        if opcoes:
+            return opcoes.get(bruto, bruto)
+        if f.get_internal_type() == 'BooleanField':
+            return 'Sim' if bruto == 'True' else 'Não'
+        if f.get_internal_type() == 'DateField' and len(bruto) == 10:
+            return f'{bruto[8:10]}/{bruto[5:7]}/{bruto[:4]}'
+        return bruto
+
+    return f.verbose_name, valor(edicao.valor_anterior), valor(edicao.valor_novo)
 
 # Estados de rascunho a partir dos quais dá pra clicar "Enviar" no panorama (Fase 1c, item I,
 # 15/10/2026): enviar incompleto passou a ser permitido, com alerta — deixou de exigir
@@ -115,6 +257,39 @@ def _registros_da_conta(insts):
             .select_related('meta_padrao_monitoramento', 'regiao'))
 
 
+def _registro_carryover(registros, periodo=None):
+    """Fase 4, redesenhado 22/10/2026 e CORRIGIDO 23/10/2026 (achado real do João testando o
+    IBGP: enviou a ficha de agosto como "Em Andamento" e, em setembro, o painel mostrou a MESMA
+    ficha como "atrasada" em vez de abrir uma Ficha B separada). Causa: a 1ª versão distinguia
+    "nativo" de "resolução tardia" comparando o mês de `dt_criacao` contra o mês do próprio
+    `periodo_avaliatorio` — mas o fluxo normal é justamente preencher no mês SEGUINTE (agosto é
+    preenchido em setembro, ou mais tarde ainda), então o único registro existente (o nativo de
+    verdade) sempre tinha `dt_criacao` num mês posterior ao do período, e a função o confundia com
+    "resolução tardia" mesmo sem existir nenhuma segunda ficha.
+
+    Critério novo, sem depender de calendário: nativo é simplesmente o PRIMEIRO registro criado
+    pra aquele (meta, região, período) — qualquer outro só existe por causa do fluxo explícito de
+    carry-over (link "Atrasada desde" → "Registrar", `atrasada=1`), nunca por acidente, então
+    ordenar por `dt_criacao` continua seguro. Devolve o mais recente dos registros POSTERIORES ao
+    primeiro, ou `None` quando só existe (no máximo) o nativo. `periodo` não é mais usado — mantido
+    como parâmetro só pra não quebrar quem ainda passa (nenhum cálculo depende dele)."""
+    ordenados = sorted(registros, key=lambda r: r.dt_criacao)
+    return ordenados[-1] if len(ordenados) > 1 else None
+
+
+def _eh_registro_nativo(registro):
+    """23/10/2026 — mesmo critério de `_registro_carryover` (ver lá o porquê da correção):
+    `registro` é o nativo quando é o PRIMEIRO (mais antigo `dt_criacao`) entre todos os registros
+    do mesmo (meta, região, período avaliatório) — nunca pela comparação de mês calendário, que
+    confundia o preenchimento normal (sempre no mês seguinte ao período) com uma resolução
+    tardia."""
+    irmaos = registro_entrega.objects.filter(
+        meta_padrao_monitoramento=registro.meta_padrao_monitoramento, regiao=registro.regiao,
+        periodo_avaliatorio=registro.periodo_avaliatorio)
+    mais_antigo = min(irmaos, key=lambda r: r.dt_criacao, default=None)
+    return mais_antigo is not None and mais_antigo.pk == registro.pk
+
+
 def _nota_trimestre_ati(regioes_mostrar, trimestre_label, grupo, meses_trimestre):
     """Fase 6, item H (19/10/2026) — "Ver nota do trimestre" do lado da própria ATI: reaproveita o
     MESMO motor que o Consolidado da CAMF usa (`portal.revisao._notas_do_trimestre`, inclui a
@@ -165,18 +340,46 @@ def _nota_trimestre_ati(regioes_mostrar, trimestre_label, grupo, meses_trimestre
         soma_ponderada = sum(l['peso'] * l[campo] for l in validas)
         return soma_ponderada / soma_peso if soma_peso else None
 
-    resultados, resultados_sem = {}, {}
-    # Carry-over/"Não Entregue" numa lista PRÓPRIA, destacada à parte — nunca na tabela principal
-    # (refinamento por comentário no mockup, 17/10/2026: "isso já estava decidido no plano... mas
-    # eu tinha esquecido de aplicar nesse mockup"). O resultado/média continua somando as duas
-    # (o 0 do "Não Entregue" já pesa na conta), só a EXIBIÇÃO que separa.
-    nao_entregues = {}
+    # Item 11 (27/10/2026): "Nota Final com Pesquisa de Satisfação" combinando mais de uma região
+    # (ex. Guaicuy R4+R5) — a nota da pesquisa é manual POR REGIÃO (mesma chave do Consolidado),
+    # então a contribuição (peso 0,15) só é exata se TODAS as regiões envolvidas já tiverem a nota
+    # cadastrada; sem isso, fica "—" (pendente) em vez de um número que ignoraria região faltante.
+    def _resultado_com_pesquisa(linhas, chave):
+        from decimal import Decimal
+        from portal.revisao import _nota_pesquisa_do_trimestre
+        validas = [l for l in linhas if l['nota_contribuicao'] is not None]
+        if not validas:
+            return None
+        def _regiao_da_linha(l):
+            return l['reg'].regiao_id if l['tipo'] == 'registro' else l['regiao'].id
+        pesquisa_por_regiao = {r.id: _nota_pesquisa_do_trimestre(r, trimestre_label).get(chave)
+                               for r in regioes_mostrar}
+        if any(pesquisa_por_regiao.get(_regiao_da_linha(l)) is None for l in validas):
+            return None
+        soma_peso = sum(l['peso'] for l in validas)
+        soma_base = sum(l['peso'] * l['nota_contribuicao'] for l in validas)
+        soma_pesquisa = sum(l['peso'] * pesquisa_por_regiao[_regiao_da_linha(l)] for l in validas)
+        return soma_base / soma_peso + Decimal('0.15') * (soma_pesquisa / soma_peso)
+
+    from datetime import date as _date
+
+    def _ordem(l):
+        if l['tipo'] == 'registro':
+            return (_chave_codigo(l['reg'].meta_padrao_monitoramento.codigo), l['reg'].dt_prevista or _date.min)
+        return (_chave_codigo(l['meta'].codigo), l['data_prevista'] or _date.min)
+
+    resultados, resultados_sem, resultados_com_pesquisa = {}, {}, {}
+    # 23/10/2026 (Fase 8b, item E): volta a ser UMA lista só por bloco — "registro" e
+    # "nao_entregue" juntos, ordenados numericamente pelo código da meta (não mais separados em
+    # duas tabelas, Fase 8 item B já tinha unificado a renderização; isso fecha a ordenação na
+    # origem). Cada região já vem ordenada de `_notas_do_trimestre`; reordena de novo aqui só
+    # porque mais de uma região pode ter sido combinada (ex. Guaicuy R4+R5).
     for chave, linhas in combinados.items():
         resultados[chave] = _media_ponderada(linhas, 'nota_contribuicao')
         resultados_sem[chave] = _media_ponderada(linhas, 'nota_contribuicao_sem_pesquisa')
-        nao_entregues[chave] = [l for l in linhas if l['tipo'] == 'nao_entregue']
-        combinados[chave] = [l for l in linhas if l['tipo'] == 'registro']
-    return combinados, resultados, resultados_sem, nao_entregues, atrasadas_combinadas
+        resultados_com_pesquisa[chave] = _resultado_com_pesquisa(linhas, chave)
+        linhas.sort(key=_ordem)
+    return combinados, resultados, resultados_sem, atrasadas_combinadas, resultados_com_pesquisa
 
 
 @login_required(login_url='portal:login')
@@ -206,9 +409,28 @@ def relatorio_lista_view(request):
     if regiao_sel.isdigit():
         regioes_mostrar = [r for r in regioes if r.id == int(regiao_sel)]
 
-    # registro existente por (regiao_id, meta_id) neste mês
-    feitos = {(r.regiao_id, r.meta_padrao_monitoramento_id): r
-              for r in _registros_da_conta(insts).filter(periodo_avaliatorio=mes_sel)}
+    # Filtro de Plano de Trabalho (23/10/2026, pedido do João — já previsto no mockup "Panorama
+    # (ATI)" desde 17/10, nunca implementado: antes o panorama sempre mostrava as duas tabelas
+    # juntas, sem opção de olhar só uma). Vazio = ambos (comportamento de hoje, preservado).
+    PLANO_MAP = {'anexo_i1': 'Anexo I.1', 'pi': 'Participação Informada'}
+    plano_sel = request.GET.get('plano') or ''
+    if plano_sel not in PLANO_MAP:
+        plano_sel = ''
+
+    # registro existente por (regiao_id, meta_id) neste mês — 24/10/2026, achado do João: quando
+    # existe mais de um registro pro mesmo (região, meta, mês) — a ficha NATIVA (enviada no mês
+    # certo) e uma Ficha B de resolução tardia (carry-over, Fase 4/8) ainda não concluída — a
+    # tabela principal do mês deve sempre mostrar a NATIVA (a enviada na época, travada pra
+    # edição), nunca a de resolução tardia. Essa só aparece no quadro "Ver nota do trimestre" e,
+    # enquanto não enviada, como a ficha editável atrás da linha "Atrasada desde <mês>". Sem isso,
+    # a ordem de iteração do banco decidia por acaso qual das duas "ganhava" a célula da tabela —
+    # mascarando o atraso quando a Ficha B (criada depois) vencia.
+    feitos = {}
+    for r in sorted(_registros_da_conta(insts).filter(periodo_avaliatorio=mes_sel),
+                    key=lambda r: r.dt_criacao):
+        chave = (r.regiao_id, r.meta_padrao_monitoramento_id)
+        if chave not in feitos:   # a primeira (mais antiga) é a nativa — nunca sobrescrita depois
+            feitos[chave] = r
 
     def eh_pi(meta):
         return meta.codigo.upper().startswith('PI')
@@ -272,10 +494,17 @@ def relatorio_lista_view(request):
                             'vence_neste_mes': bool(p.data_prevista)
                                                and (p.data_prevista.year, p.data_prevista.month) == (ano, mes)}
                            for p in info['prazos']]
+                # Fase 8b, item D (23/10/2026): avisa no botão "Enviar" quando esta meta vence
+                # neste mês e a Execução não está Concluída — é o envio (não o salvar rascunho)
+                # que efetivamente gera a pendência "Atrasada" nos meses seguintes (item C).
+                gera_atraso = bool(registro and registro.situacao_execucao
+                                   and registro.situacao_execucao != 'concluida'
+                                   and any(e['vence_neste_mes'] for e in entregas))
                 linha = {'meta': meta, 'regiao': reg, 'entregas': entregas,
                          'registro': registro, 'preenchida': registro is not None,
                          'estado': estado, 'pode_enviar': estado in RASCUNHO_ENVIAVEL,
-                         'faltando': faltando_rotulos(registro), 'disponivel': True}
+                         'faltando': faltando_rotulos(registro), 'disponivel': True,
+                         'gera_atraso': gera_atraso}
                 total += 1
                 feitas += 1 if registro else 0
             else:
@@ -343,26 +572,41 @@ def relatorio_lista_view(request):
                  'pode_enviar': estado in RASCUNHO_ENVIAVEL,
                  'faltando': faltando_rotulos(registro)})
 
-        # Carry-over (Fase 4, redesenhado 14/10/2026, caso real ADAI): entrega datada cujo mês já
-        # passou e que ainda não tem registro CONCLUÍDO pra aquele período específico reaparece
-        # como "Atrasada desde <mês>" em todo mês seguinte — "o sumiço é o bug", não trava o envio
-        # das outras metas. Ao resolver (concluída), o registro grava no período ORIGINAL (não no
-        # mês em que foi de fato preenchida), e a linha para de aparecer aqui.
+        # Carry-over (Fase 4, redesenhado 14/10/2026, caso real ADAI; 22/10/2026: resolução tardia
+        # vira registro PRÓPRIO — ver `_registro_carryover`; 23/10/2026, Fase 8b item C, exemplo da
+        # meta 15/ADAI: só conta como "atrasada" quando a ATI já reconheceu isso de propósito — uma
+        # ficha ENVIADA com Execução "Em Andamento"/"Não Iniciada". Rascunho não enviado, ou nunca
+        # tocado, não gera o aviso aqui — continua visível só no quadro "Ver nota do trimestre"
+        # (item A/F da Fase 8b, que agora mostra toda entrega vigente, vencida ou não), não é
+        # "sumiço"). O rascunho NATIVO (criado dentro do próprio mês do período) nunca é
+        # reaberto/sobrescrito por este fluxo — a linha aponta sempre pro registro de carry-over
+        # (se já existir uma tentativa) ou, se não existir nenhum ainda, pro "novo" (que cria o
+        # primeiro, sem tocar no nativo).
         for p in cat.prazos_vencidos(ano, mes, reg.grupo_plano_trabalho):
             meta = p.meta_padrao_monitoramento
             periodo_original = cat.mes_valor(p.data_prevista.year, p.data_prevista.month)
-            registro_original = _registros_da_conta(insts).filter(
-                meta_padrao_monitoramento=meta, regiao=reg, periodo_avaliatorio=periodo_original).first()
-            if registro_original is not None and registro_original.situacao_execucao == 'concluida':
-                continue  # resolvida — some da lista de atrasadas
-            estado = estado_de(registro_original)
+            registros_periodo = list(_registros_da_conta(insts).filter(
+                meta_padrao_monitoramento=meta, regiao=reg, periodo_avaliatorio=periodo_original))
+            if not any(r.enviado_em and r.situacao_execucao for r in registros_periodo):
+                continue  # nada enviado reconhecendo a pendência ainda — não é "atrasada" no painel
+            # 24/10/2026, correção do João: resolver (Execução=Concluída) NÃO tira a linha do
+            # painel — "o sumiço é o bug" vale aqui também, não só no quadro "Ver nota do
+            # trimestre". A nota/situação já são atualizadas lá (confirmado funcionando); aqui só
+            # muda o rótulo/cor da linha, de "atrasada" (vermelho) pra "resolvida" (verde) — ela
+            # continua visível e clicável, nunca mais volta a ser "—"/desaparece.
+            resolvida = any(r.situacao_execucao == 'concluida' for r in registros_periodo)
+            registro_carryover = _registro_carryover(registros_periodo)
+            estado = estado_de(registro_carryover)
+            mes_original_display = cat.mes_display(p.data_prevista.year, p.data_prevista.month)
+            observacao = (f'Concluída (atrasada desde {mes_original_display})' if resolvida
+                         else f'Atrasada desde {mes_original_display}')
             planos['Participação Informada' if eh_pi(meta) else 'Anexo I.1'].append(
                 {'meta': meta, 'regiao': reg, 'entregas': [],
-                 'observacao': f'Atrasada desde {cat.mes_display(p.data_prevista.year, p.data_prevista.month)}',
-                 'atrasada': True, 'periodo_original': periodo_original,
-                 'registro': registro_original, 'preenchida': registro_original is not None,
+                 'observacao': observacao, 'atrasada': not resolvida, 'resolvida': resolvida,
+                 'periodo_original': periodo_original,
+                 'registro': registro_carryover, 'preenchida': registro_carryover is not None,
                  'estado': estado, 'pode_enviar': estado in RASCUNHO_ENVIAVEL,
-                 'faltando': faltando_rotulos(registro_original), 'disponivel': True})
+                 'faltando': faltando_rotulos(registro_carryover), 'disponivel': True})
             # Não soma em total/feitas — é de outro período, fora do "X de Y preenchidas" deste mês.
 
     # As metas especiais sem data e as espelho (acima) entram na tabela DEPOIS do loop principal,
@@ -373,9 +617,20 @@ def relatorio_lista_view(request):
     for nome in ORDEM:
         planos[nome].sort(key=lambda l: (_chave_codigo(l['meta'].codigo), l['regiao'].codigo))
 
-    # Um bloco por plano, cada um com sua tabela do mês E o dropdown "sem data" logo abaixo.
+    # Um bloco por plano, cada um com sua tabela do mês E o dropdown "sem data" logo abaixo —
+    # filtrado pelo Plano de Trabalho escolhido, se houver (ver PLANO_MAP acima).
+    ordem_filtrada = [PLANO_MAP[plano_sel]] if plano_sel else ORDEM
     blocos = [{'nome': nome, 'linhas': planos[nome], 'sem_data': sem_planos[nome]}
-              for nome in ORDEM if planos[nome] or sem_planos[nome]]
+              for nome in ordem_filtrada if planos[nome] or sem_planos[nome]]
+
+    # Indicador de presença "Em preenchimento" (item 3b, 27/10/2026) — pílula extra ao lado do
+    # status do envio, no panorama. Atributo dinâmico no próprio objeto (não é campo de banco),
+    # só pra esta renderização — `_relatorio_estado_pill.html` lê `l.registro.em_preenchimento`.
+    for bloco in blocos:
+        for l in bloco['linhas'] + bloco['sem_data']:
+            if l.get('registro') is not None:
+                l['registro'].em_preenchimento = _quem_esta_editando(
+                    l['registro'], excluir_usuario_id=request.user.id)
 
     # KPIs provisórios (Fase 2, 08/10) — nota média do mês e do trimestre correspondente. Descartado
     # por ora: indicador de prazo (decisão do João).
@@ -404,23 +659,28 @@ def relatorio_lista_view(request):
     # Fase 6, item H (19/10/2026): "Ver nota do trimestre" — síntese autodeclarada do trimestre
     # corrente, mesma lógica que a CAMF vê no Consolidado (inclui "Não Entregue" quando o prazo
     # contratual já passou sem conclusão).
-    blocos_tri, resultados_tri, resultados_tri_sem, nao_entregues_tri, atrasadas_tri = _nota_trimestre_ati(
+    blocos_tri, resultados_tri, resultados_tri_sem, atrasadas_tri, resultados_tri_com_pesquisa = _nota_trimestre_ati(
         regioes_mostrar, trimestre_label, grupo, meses_trimestre)
     blocos_trimestre_view = [
-        {'rotulo': 'Anexo I.1', 'linhas': blocos_tri.get('anexo_i1', []),
-         'linhas_nao_entregues': nao_entregues_tri.get('anexo_i1', []),
+        {'rotulo': 'Anexo I.1', 'chave': 'anexo_i1', 'linhas': blocos_tri.get('anexo_i1', []),
          'resultado': resultados_tri.get('anexo_i1'), 'resultado_sem_pesquisa': resultados_tri_sem.get('anexo_i1'),
+         'resultado_com_pesquisa': resultados_tri_com_pesquisa.get('anexo_i1'),
          'atrasadas': atrasadas_tri.get('anexo_i1', [])},
-        {'rotulo': 'Participação Informada', 'linhas': blocos_tri.get('participacao_informada', []),
-         'linhas_nao_entregues': nao_entregues_tri.get('participacao_informada', []),
+        {'rotulo': 'Participação Informada', 'chave': 'participacao_informada',
+         'linhas': blocos_tri.get('participacao_informada', []),
          'resultado': resultados_tri.get('participacao_informada'),
          'resultado_sem_pesquisa': resultados_tri_sem.get('participacao_informada'),
+         'resultado_com_pesquisa': resultados_tri_com_pesquisa.get('participacao_informada'),
          'atrasadas': atrasadas_tri.get('participacao_informada', [])},
     ]
+    # Mesmo filtro de Plano de Trabalho também restringe o quadro "Ver nota do trimestre".
+    if plano_sel:
+        chave_filtro = 'anexo_i1' if plano_sel == 'anexo_i1' else 'participacao_informada'
+        blocos_trimestre_view = [b for b in blocos_trimestre_view if b['chave'] == chave_filtro]
 
     return render(request, 'portal/relatorio_lista.html', _contexto(request, insts, {
         'meses': meses, 'mes_valor': mes_sel, 'mes_display': cat.mes_display(ano, mes),
-        'regioes': regioes, 'regiao_sel': regiao_sel,
+        'regioes': regioes, 'regiao_sel': regiao_sel, 'plano_sel': plano_sel,
         'blocos': blocos,
         'total': total, 'feitas': feitas,
         'trimestre_label': trimestre_label, 'trimestre_fim': tri_fim,
@@ -480,8 +740,8 @@ def _mapa_principais(regioes, metas_padrao):
 
 def _secundarias_do_plano(plano_obj, excluir_codigo=None):
     """Atividades FINALÍSTICAS do plano (classificação contém 'fim'), UMA por código (dedup) — as de
-    apoio/gestão ficam de fora. `excluir_codigo` tira a principal da lista. É sempre de UM plano só:
-    uma secundária nunca pode ser de outro plano (ponto a alinhar com o financeiro — ver memória)."""
+    apoio/gestão ficam de fora. `excluir_codigo` tira a principal da lista. É de UM plano só — quem
+    quiser a lista combinada com o outro plano da mesma instituição/região, ver `_outro_plano`."""
     vistas = {}
     for a in (atividade.objects
               .filter(plano=plano_obj, classificacao_atividade__nome__icontains='fim')
@@ -491,17 +751,35 @@ def _secundarias_do_plano(plano_obj, excluir_codigo=None):
     return list(vistas.values())
 
 
+def _outro_plano(plano_obj):
+    """O outro Plano de Trabalho da MESMA instituição e região (ex.: Anexo I.1 × Participação
+    Informada) — "Secundária de plano distinto" (Fase 5, "Pontos em aberto"; resolvido 27/10/2026,
+    sem esperar alinhamento com o financeiro — decisão do João). `None` se não existir um segundo
+    plano nessa região (ex. tipo 'processo', sem região definida)."""
+    if plano_obj.regiao_id is None:
+        return None
+    return (plano.objects.filter(instituicao=plano_obj.instituicao, regiao=plano_obj.regiao)
+            .exclude(id=plano_obj.id).first())
+
+
 def _opcoes(atividades):
     return [{'id': a.id, 'codigo': a.codigo, 'descricao': a.descricao} for a in atividades]
 
 
 def _secundarias_map(regioes, inst):
-    """{'regiao_id|tipo_plano': [atividade...]} — as secundárias possíveis por plano, para o JS do
-    'novo' montar o dropdown conforme região e meta. A principal é removida no JS (depende da meta)."""
+    """{'regiao_id|tipo_plano': {'mesmo': [...], 'outro_nome': str|None, 'outro': [...]}} — as
+    secundárias possíveis por plano (do mesmo plano da meta E do outro plano da região), pro JS do
+    'novo' montar o dropdown com as duas seções. A principal é removida no JS (depende da meta)."""
     mapa = {}
     for reg in regioes:
-        for p in plano.objects.filter(instituicao=inst, regiao=reg):
-            mapa[f'{reg.id}|{p.tipo_plano}'] = _opcoes(_secundarias_do_plano(p))
+        planos_reg = list(plano.objects.filter(instituicao=inst, regiao=reg))
+        for p in planos_reg:
+            outro = next((o for o in planos_reg if o.id != p.id), None)
+            mapa[f'{reg.id}|{p.tipo_plano}'] = {
+                'mesmo': _opcoes(_secundarias_do_plano(p)),
+                'outro_nome': outro.get_tipo_plano_display() if outro else None,
+                'outro': _opcoes(_secundarias_do_plano(outro)) if outro else [],
+            }
     return mapa
 
 
@@ -542,6 +820,25 @@ def relatorio_novo_view(request):
         elif meta is not None and reg is not None and meta in cat.metas_sem_data(reg):
             if not cat.metas_sem_data_liberada_no_mes(meta, mes[0], mes[1], reg.grupo_plano_trabalho):
                 erros.append('Esta meta só pode ser registrada no último mês do trimestre.')
+        # Bug do carry-over (achado do João, 27/10/2026 — Meta 3 do IBGP, prazo 31/12 registrada
+        # em setembro passou a contar na nota de setembro): faltava, pra metas COM data fixa, a
+        # mesma trava que já existia pra metas sem data acima. Sem isso, nada impedia escolher
+        # qualquer mês pro `periodo_avaliatorio` de uma meta datada, mesmo um sem nenhum prazo
+        # dela — `dt_prevista` ficava None (linha ~668) e `_notas_do_trimestre` (portal/revisao.py)
+        # não tinha como saber que aquele mês não era o vencimento real. Isenta metas "atrasada=1"
+        # (carry-over genuíno, que resolve de propósito num mês posterior ao vencimento original)
+        # e metas com entregas rotuladas (`entrega_rotulo`, ex. meta 7 — processos decisórios —
+        # não têm uma data por entrega, a trava de rótulo abaixo já cobre essas). Só entra em jogo
+        # pra metas com pelo menos um `meta_prazo` datado cadastrado — uma meta sem nenhum prazo no
+        # catálogo (nem datado, nem "sem data" explícito) não tem contra o que validar.
+        elif (meta is not None and reg is not None and dados.get('atrasada') != '1'
+              and meta not in cat.metas_sem_data(reg)
+              and meta_prazo.objects.filter(meta_padrao_monitoramento=meta, data_prevista__isnull=False).exists()
+              and not meta_prazo.objects.filter(meta_padrao_monitoramento=meta, rotulo__isnull=False).exists()
+              and not any(p.meta_padrao_monitoramento_id == meta.id
+                          for p in cat.prazos_do_mes(mes[0], mes[1], reg.grupo_plano_trabalho))):
+            erros.append('Esta meta não tem entrega prevista neste mês — escolha o mês do '
+                         'cronograma dela, ou use o link "Atrasada" se for complementar um mês em aberto.')
         rotulos_meta = []
         if meta is not None and not erros:
             rotulos_meta = list(meta_prazo.objects.filter(
@@ -554,8 +851,18 @@ def relatorio_novo_view(request):
             # Alerta de duplicidade → registro já enviado: se já existe um registro desta conta
             # para esta meta×região×mês (o jeito "Novo relatório" solto não passa pelo link direto
             # do panorama, que já evita isso), abre o existente em vez de criar um segundo.
-            existente = _registros_da_conta(insts).filter(
-                meta_padrao_monitoramento=meta, regiao=reg, periodo_avaliatorio=periodo).first()
+            #
+            # Carry-over (22/10/2026): vindo do link "Registrar" de uma meta atrasada
+            # (`atrasada=1`), o rascunho NATIVO do período original não conta como "já existe" —
+            # só um registro de carry-over (resolução tardia) já criado numa tentativa anterior.
+            # Sem isso, a checagem normal reabriria/sobrescreveria o rascunho nativo.
+            if dados.get('atrasada') == '1':
+                existente = _registro_carryover(
+                    _registros_da_conta(insts).filter(
+                        meta_padrao_monitoramento=meta, regiao=reg, periodo_avaliatorio=periodo))
+            else:
+                existente = _registros_da_conta(insts).filter(
+                    meta_padrao_monitoramento=meta, regiao=reg, periodo_avaliatorio=periodo).first()
             if existente is not None:
                 messages.info(request, 'Já existe um registro para esta meta neste mês e região — '
                                        'abrindo o existente.')
@@ -578,6 +885,7 @@ def relatorio_novo_view(request):
                     # intercambiáveis): a ATI escolhe qual processo está relatando (Fase 1b).
                     r.n_entrega = int(dados['entrega_rotulo'])
                 _aplicar_campos(r, dados)
+                _aplicar_situacao_prazo_automatica(r)
                 r.save()
                 # Nota só faz sentido quando a meta está Concluída (item H, Fase 1c) e sem "sem
                 # demanda" marcada (`_vale_nota`) — mesma régua do editar_view, pro caso raro de
@@ -726,6 +1034,22 @@ def relatorio_novo_view(request):
 
 
 @login_required(login_url='portal:login')
+def relatorio_heartbeat_view(request, pk):
+    """Item 3b (27/10/2026): sinal de vida enquanto a aba fica aberta — JS chama a cada 2-3 min
+    pra renovar `editando_desde` sem precisar clicar em "Salvar". Só POST, só de quem pode editar
+    (mesma régua de `relatorio_editar_view`); não existe o que fazer num GET aqui."""
+    if request.method != 'POST':
+        return JsonResponse({'ok': False}, status=405)
+    insts = instituicoes_do_usuario(request.user)
+    inst = _inst_unica(insts)
+    registro = get_object_or_404(_registros_da_conta(insts), pk=pk)
+    if inst is None or registro.enviado_em is not None:
+        return JsonResponse({'ok': False}, status=403)
+    _marcar_em_preenchimento(registro, request.user)
+    return JsonResponse({'ok': True})
+
+
+@login_required(login_url='portal:login')
 def relatorio_editar_view(request, pk):
     insts = instituicoes_do_usuario(request.user)
     inst = _inst_unica(insts)
@@ -739,15 +1063,35 @@ def relatorio_editar_view(request, pk):
     criterios_editaveis = _criterios_editaveis_na_devolucao(registro)
 
     if request.method == 'POST' and request.POST.get('acao') == 'autosave':
-        return _autosave_textos(registro, request.POST, pode_editar and criterios_editaveis is None)
+        return _autosave_textos(registro, request.POST, pode_editar, criterios_editaveis is not None,
+                                request.user)
 
     erros = []
     if request.method == 'POST' and pode_editar:
+        # Aviso de sobrescrita (item 3b, 27/10/2026) — mesmo padrão já usado do lado CAMF
+        # (`portal/revisao.py`): `dt_atualizacao` (já existe, auto_now) como token de versão, sem
+        # schema novo. Só bloqueia quando o token veio preenchido — os mini-formulários de
+        # evidência (forms separados, sem esse campo) não são afetados.
+        token_esperado = request.POST.get('dt_atualizacao_esperada', '')
+        if token_esperado and token_esperado != registro.dt_atualizacao.isoformat():
+            messages.warning(request, 'Outra pessoa salvou este relatório enquanto você editava — '
+                                      'confira o que mudou (seção "Edições de campo") antes de salvar de novo.')
+            return redirect('portal:relatorio_editar', pk=pk)
         acao = request.POST.get('acao')
         if criterios_editaveis is not None and acao not in (
                 'evidencia', 'remover_evidencia', 'declarar_atendido_por_produto'):
             # "Salvar rascunho" na devolução restrita (US-5.5): os campos travados não mudam, e o
             # que é editável (anexo de critério recusado) já foi gravado ao anexar.
+            # Item 8 (contestação, 27/10/2026): `comentario_entrega_ati` é a única exceção a essa
+            # trava — serve pra ATI contestar por escrito prazo/quantidade revisados pela CAMF sem
+            # poder sobrescrever os valores já oficializados.
+            if 'comentario_entrega_ati' in request.POST:
+                novo = (request.POST.get('comentario_entrega_ati') or '').strip() or None
+                if novo != registro.comentario_entrega_ati:
+                    antigo = {'comentario_entrega_ati': registro.comentario_entrega_ati}
+                    registro.comentario_entrega_ati = novo
+                    registro.save(update_fields=['comentario_entrega_ati', 'dt_atualizacao'])
+                    _registrar_edicoes(registro, antigo, request.user, 'ati')
             messages.success(request, 'Rascunho salvo. Nesta devolução só os critérios recusados '
                                       'pela CAMF podem ser alterados — os anexos já ficam gravados.')
             return redirect('portal:relatorio_editar', pk=pk)
@@ -757,7 +1101,7 @@ def relatorio_editar_view(request, pk):
                 messages.error(request, bloqueio)
                 return redirect('portal:relatorio_editar', pk=pk)
         elif acao in ('evidencia', 'remover_evidencia', 'declarar_atendido_por_produto'):
-            _autosave_pendente(registro, request.POST)
+            _autosave_pendente(registro, request.POST, request.user)
         if acao == 'evidencia':
             erros = _adicionar_evidencia(request, registro)
             if not erros:
@@ -803,6 +1147,13 @@ def relatorio_editar_view(request, pk):
         else:
             situacao_antiga = registro.situacao_execucao
             limpou = False
+            ficou_em_branco = False
+            apagou_resolucao_tardia = False
+            # Snapshot pra trilha de auditoria por campo (item 3, 27/10/2026) — precisa ser ANTES
+            # de `_aplicar_campos` mutar o registro; o diff só acontece depois de salvar, pra
+            # cobrir também o que `_limpar_conteudo_preenchido`/a limpeza de "sair de Concluída"
+            # mudarem no caminho, sem duplicar lógica.
+            valores_antigos_ati = {c: getattr(registro, c) for c in CAMPOS_AUDITADOS_ATI}
             with transaction.atomic():
                 _aplicar_campos(registro, request.POST)
                 registro.periodo_avaliatorio = (request.POST.get('periodo_avaliatorio')
@@ -817,25 +1168,75 @@ def relatorio_editar_view(request, pk):
                     n_escolhido = request.POST.get('entrega_rotulo')
                     if n_escolhido and any(str(p.n_entrega) == n_escolhido for p in rotulos_meta):
                         registro.n_entrega = int(n_escolhido)
+                # Voltar Execução pra "— escolha —" (pedido do João, 22/10/2026, achado real: os
+                # blocos ficam só escondidos via CSS — `display:none` — então os campos continuam
+                # sendo submetidos com o valor antigo, e reabrir a ficha mostrava tudo "de volta").
+                # Tratado como "apagar a ficha inteira": mais amplo que o caso abaixo (só sair de
+                # Concluída), cobre também os textos da Seção 2 e os vínculos de
+                # atividade/espaço — o que fica é só o registro em si (pk, histórico), em branco.
+                # O carry-over (Fase 4) não precisa de tratamento à parte pra "desfazer": é
+                # recalculado do zero a cada carregamento do panorama a partir do
+                # `situacao_execucao` ATUAL do registro (`cat.prazos_vencidos` +
+                # `relatorio_lista_view`) — ficando em branco, a meta volta a aparecer como
+                # "Atrasada desde <mês>" sozinha, sem precisar de código novo pra isso.
+                # `situacao_antiga` (não só o valor novo) evita disparar isso — e a mensagem de
+                # "ficha esvaziada" — numa ficha que já nasceu em branco e nunca teve nada a perder.
+                if situacao_antiga and not registro.situacao_execucao:
+                    _limpar_conteudo_preenchido(registro)
+                    limpou = True
+                    ficou_em_branco = True
+                    # Pedido do João, 22/10/2026: se ESTE registro for o rascunho NATIVO do mês
+                    # original (não uma resolução tardia já criada por carry-over), esvaziá-lo
+                    # apaga de verdade qualquer resolução tardia associada — desde que ela ainda
+                    # não tenha sido enviada (o botão "Enviar" já existente serve de gatilho de
+                    # "confirmado", até o envio em lote do coordenador existir de fato — Fase 7).
+                    if _eh_registro_nativo(registro):
+                        apagou_resolucao_tardia = _apagar_resolucao_tardia_nao_enviada(registro)
                 # Corrigir um "Concluída" marcado por engano (pedido do João, 07/10/2026): ao
                 # sair de Concluída pra qualquer outra situação, apaga o que só fazia sentido
                 # como Concluída — evidências, data de entrega, quantidade. O aviso/confirmação
                 # já aconteceu no navegador (JS, antes do POST); aqui só executa. Não reverte:
                 # se a ATI confirmou, assumimos que foi erro de preenchimento mesmo.
-                if situacao_antiga == 'concluida' and registro.situacao_execucao != 'concluida':
+                elif situacao_antiga == 'concluida' and registro.situacao_execucao != 'concluida':
                     registro_entrega_evidencia.objects.filter(registro_entrega=registro).delete()
                     registro.dt_entrega = None
                     registro.qtd_metas_aplicadas = None
                     limpou = True
+                _aplicar_situacao_prazo_automatica(registro)
                 _regravar_notas(registro, salvar=False)
                 registro.save()
-                _sincronizar_vinculos(registro, inst, request.POST)
-            if limpou:
+                _registrar_edicoes(registro, valores_antigos_ati, request.user, 'ati',
+                                   CAMPOS_AUDITADOS_ATI)
+                if ficou_em_branco:
+                    # Não chama `_sincronizar_vinculos`: ele recria a atividade principal sozinho
+                    # (derivada do orçamento, não do POST) — com a ficha em branco, não deveria
+                    # sobrar vínculo nenhum.
+                    registro_entrega_atividade.objects.filter(registro_entrega=registro).delete()
+                    registro_entrega_espaco.objects.filter(registro_entrega=registro).delete()
+                else:
+                    _sincronizar_vinculos(registro, inst, request.POST)
+            if ficou_em_branco:
+                msg_branco = ('Relatório salvo — como a Execução voltou pra "— escolha —", a '
+                              'ficha foi esvaziada (textos, entrega, evidências e vínculos '
+                              'apagados).')
+                if apagou_resolucao_tardia:
+                    msg_branco += (' O registro criado pra resolver a pendência em atraso '
+                                   '(ainda não enviado) também foi apagado.')
+                messages.success(request, msg_branco)
+            elif limpou:
                 messages.success(request, 'Relatório salvo — como a situação deixou de ser '
                                           '"Concluída", as evidências, a data de entrega e a '
                                           'quantidade foram apagadas.')
             elif _vale_nota(registro):
-                messages.success(request, 'Relatório salvo. Nota recalculada.')
+                msg_nota = 'Relatório salvo. Nota recalculada.'
+                # Pedido do João, 22/10/2026: metas com data prevista são rastreadas no quadro "Ver
+                # nota do trimestre" (sem_registro/pendente/não entregue/nota real) — avisa que a
+                # situação lá pode ter mudado, sem recalcular o diff exato aqui (duplicaria a
+                # lógica dos 3 estados, que já mora em `portal.revisao._metas_nao_entregues`).
+                if registro.dt_prevista:
+                    msg_nota += (' O quadro "Ver nota do trimestre" no panorama já reflete a nova '
+                                 'situação desta meta.')
+                messages.success(request, msg_nota)
             else:
                 messages.success(request, 'Relatório salvo.')
             faltando = _campos_faltando(registro)
@@ -844,6 +1245,13 @@ def relatorio_editar_view(request, pk):
                                  + ', '.join(f['rotulo'] for f in faltando) + '.')
             return redirect('portal:relatorio_editar', pk=pk)
 
+    # Indicador de presença "Em preenchimento" (item 3b, 27/10/2026): quem já tinha a ficha
+    # marcada (se ainda dentro da janela, outra pessoa) entra no banner ANTES de marcar esta
+    # visita por cima — senão a própria marcação apagaria o que a gente quer avisar.
+    quem_esta_editando = _quem_esta_editando(registro, excluir_usuario_id=request.user.id)
+    if pode_editar:
+        _marcar_em_preenchimento(registro, request.user)
+
     # Sem cálculo quando a declaração de "sem demanda" está marcada, mesmo com Execução
     # "Concluída" (achado do João, 16/10/2026 — ver `_vale_nota`): não há nada a avaliar.
     notas = _notas_vigentes(registro) if _vale_nota(registro) else {}
@@ -851,9 +1259,17 @@ def relatorio_editar_view(request, pk):
     plano_meta = cat_ativ.plano_da_meta(registro.meta_padrao_monitoramento, registro.regiao)
     secundarias = _secundarias_do_plano(
         plano_meta, excluir_codigo=principal.codigo if principal else None) if plano_meta else []
-    sel_codigos = set(registro_entrega_atividade.objects
-                      .filter(registro_entrega=registro, principal=False)
-                      .values_list('atividade__codigo', flat=True))
+    # Secundária de plano distinto (27/10/2026): o outro plano da mesma região entra como uma
+    # segunda seção no dropdown, separada visualmente — nunca misturada com `secundarias`, porque
+    # o código pode se repetir entre planos (Guaicuy repete código entre R4/R5) e colidiria.
+    outro_plano = _outro_plano(plano_meta) if plano_meta else None
+    secundarias_outro_plano = _secundarias_do_plano(outro_plano) if outro_plano else []
+    # IDs, não códigos (27/10/2026): com duas seções de planos diferentes no mesmo checklist, um
+    # código repetido entre eles (ex. Guaicuy) marcaria "selecionada" a atividade errada se a
+    # comparação fosse por código — `registro_entrega_atividade` já guarda o vínculo por id.
+    sel_ids = set(registro_entrega_atividade.objects
+                  .filter(registro_entrega=registro, principal=False)
+                  .values_list('atividade_id', flat=True))
     espacos_editar = _espacos_do_mes_ref(inst, registro.periodo_avaliatorio) if inst else []
     # Já vinculados antes deste filtro por mês entrar (ou de um mês diferente, por qualquer
     # motivo) continuam aparecendo no checklist — só não aparecem NOVOS espaços de fora do mês.
@@ -981,9 +1397,32 @@ def relatorio_editar_view(request, pk):
             dados['situacao_prazo'] = sugestao
             prazo_sugerido = True
 
+    # Pedido do João, 22/10/2026: Execução também abre sugerida (nunca travada) quando a ficha
+    # ainda está em branco — pelo MÊS de vencimento da entrega × mês do relatório, não por hoje
+    # (ver `regras.sugerir_situacao_execucao`). Só vale enquanto nada foi escolhido/salvo ainda.
+    exec_sugerido = False
+    if pode_editar and not dados['situacao_execucao']:
+        periodo = cat.parse_mes(registro.periodo_avaliatorio)
+        sugestao_exec = regras.sugerir_situacao_execucao(registro.dt_prevista, periodo)
+        if sugestao_exec:
+            dados['situacao_execucao'] = sugestao_exec
+            exec_sugerido = True
+
+    # Meta com vencimento NESTE mês do relatório (independente de sugestão ter sido aplicada ou
+    # não) — alimenta o aviso de carry-over no formulário: mudar a Execução pra algo diferente de
+    # "Concluída" aqui é o que efetivamente gera a pendência atrasada (Fase 4) nos meses seguintes.
+    periodo_atual = cat.parse_mes(registro.periodo_avaliatorio)
+    vence_neste_mes = bool(
+        registro.dt_prevista and periodo_atual
+        and (registro.dt_prevista.year, registro.dt_prevista.month) == periodo_atual)
+
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': True, 'registro': registro, 'erros': erros, 'dados': dados,
+        'dt_atualizacao_token': registro.dt_atualizacao.isoformat(),
+        'quem_esta_editando': quem_esta_editando,
         'prazo_sugerido': prazo_sugerido,
+        'exec_sugerido': exec_sugerido,
+        'vence_neste_mes': vence_neste_mes,
         'devolucao_restrita': criterios_editaveis is not None,
         'devolvida': _devolvida(registro),
         'motivos_nota_camf': _motivos_nota_camf(registro, criterios_info) if _devolvida(registro) else [],
@@ -1007,8 +1446,10 @@ def relatorio_editar_view(request, pk):
         # campo próprio (travado). Pré-seleção por código, porque o id pode variar entre as linhas
         # repetidas da mesma atividade no orçamento.
         'secundarias_opcoes': _opcoes(secundarias),
-        'secundarias_selecionadas': [a for a in secundarias if a.codigo in sel_codigos],
-        'sel_codigos': sel_codigos,
+        'secundarias_outro_plano_opcoes': _opcoes(secundarias_outro_plano),
+        'outro_plano_nome': outro_plano.get_tipo_plano_display() if outro_plano else None,
+        'secundarias_selecionadas': [a for a in secundarias + secundarias_outro_plano if a.id in sel_ids],
+        'sel_ids': sel_ids,
         'sel_espacos': set(registro_entrega_espaco.objects
                            .filter(registro_entrega=registro).values_list('espaco_participativo_id', flat=True)),
         'situacao_execucao_choices': _choices('situacao_execucao'),
@@ -1038,6 +1479,11 @@ def relatorio_editar_view(request, pk):
         # marcar o campo certo na tela e rolar até o primeiro, em vez de só listar em texto.
         'campos_faltando_chaves': [f['chave'] for f in _campos_faltando(registro)],
         'modelo_declaracao_sem_demanda': registro.meta_padrao_monitoramento.modelo_declaracao_sem_demanda,
+        # Trilha de auditoria por campo (item 3, 27/10/2026): legenda por campo (sempre da ATI, não
+        # precisa filtrar) + histórico completo (filtra `origem='camf'` enquanto a revisão daquele
+        # ciclo for rascunho — mesma régua de `_oculta_status_da_ati`).
+        'legendas_edicao': _legendas_edicao(registro, CAMPOS_AUDITADOS_ATI),
+        'historico_edicoes': _historico_edicoes(registro, ocultar_camf=_oculta_status_da_ati(registro)),
     }))
 
 
@@ -1133,22 +1579,38 @@ def _bloqueio_na_devolucao(registro, post, criterios_editaveis):
     return recusa   # "Salvar rascunho" do formulário principal: textos/execução/datas travados
 
 
-def _autosave_textos(registro, post, permitido):
+def _autosave_textos(registro, post, pode_editar, devolucao_restrita, usuario):
     """US-4.1 (20/10/2026): salvamento automático dos campos de texto, chamado pelo navegador
     alguns segundos depois de a pessoa parar de digitar. Bug relatado: digitava os textos, anexava
     uma imagem e o recarregamento da página apagava o que ainda não tinha sido salvo. Só grava os
-    campos de texto que vieram no pedido — nada de nota, situação ou vínculo."""
-    if not permitido:
+    campos de texto que vieram no pedido — nada de nota, situação ou vínculo.
+
+    Na devolução restrita (US-5.5), os textos normais ficam travados — exceto
+    `comentario_entrega_ati` (item 8, 27/10/2026), a contestação da ATI, que continua autosalvável
+    mesmo com os demais campos bloqueados.
+
+    28/10/2026: entra na trilha de auditoria (antes não entrava, e como o texto já estava gravado
+    quando a pessoa clicava "Salvar rascunho", os textos nunca apareciam lá) e devolve o `token`
+    novo — o salvamento muda `dt_atualizacao`, e sem trocar o token da página o "Salvar rascunho"
+    seguinte acusava "Outra pessoa salvou" contra a própria pessoa e descartava o que ela enviou."""
+    if not pode_editar:
+        return JsonResponse({'ok': False}, status=403)
+    if devolucao_restrita and 'comentario_entrega_ati' not in post:
         return JsonResponse({'ok': False}, status=403)
     campos = [c for c in CAMPOS_TEXTO if c in post]
+    if devolucao_restrita:
+        campos = [c for c in campos if c == 'comentario_entrega_ati']
+    antigos = {c: getattr(registro, c) for c in campos}
     for campo in campos:
         setattr(registro, campo, (post.get(campo) or '').strip() or None)
     if campos:
         registro.save(update_fields=campos + ['dt_atualizacao'])
-    return JsonResponse({'ok': True, 'hora': timezone.now().strftime('%H:%M')})
+        _registrar_edicoes(registro, antigos, usuario, 'ati')
+    return JsonResponse({'ok': True, 'hora': timezone.now().strftime('%H:%M'),
+                         'token': registro.dt_atualizacao.isoformat()})
 
 
-def _autosave_pendente(registro, post):
+def _autosave_pendente(registro, post, usuario):
     """Os mini-formulários da Seção 3 (anexar/remover evidência, declarar critério atendido pelo
     produto principal) são POSTs separados do formulário principal — o JS do template (ver
     `relatorio_form.html`) leva junto o que está na tela e ainda não foi salvo, e esta função
@@ -1158,7 +1620,10 @@ def _autosave_pendente(registro, post):
     20/10/2026 (US-4.1): passou a cobrir também os textos, a data de entrega e a quantidade — o
     bug relatado pelo Paulo era exatamente o texto sumindo ao anexar arquivo. E cada campo só é
     tocado se VEIO no pedido: antes, a ausência do "sem demanda" (que o JS não mandava) era lida
-    como "desmarcado", e anexar a própria declaração desmarcava a declaração."""
+    como "desmarcado", e anexar a própria declaração desmarcava a declaração.
+
+    28/10/2026: o que vem junto entra na trilha de auditoria, como no "Salvar rascunho"."""
+    antigos = {c: getattr(registro, c) for c in CAMPOS_AUDITADOS_ATI}
     mudou = False
     for campo in CAMPOS_TEXTO:
         if campo in post:
@@ -1192,7 +1657,9 @@ def _autosave_pendente(registro, post):
         registro.sem_demanda_no_mes = bool(post.get('sem_demanda_no_mes'))
         mudou = True
     if mudou:
+        _aplicar_situacao_prazo_automatica(registro)
         _regravar_notas(registro)
+        _registrar_edicoes(registro, antigos, usuario, 'ati')
 
 
 def _motivos_nota_camf(registro, criterios_info):
@@ -1209,6 +1676,64 @@ def _motivos_nota_camf(registro, criterios_info):
     if registro.qtd_metas_aplicadas_revisada is not None:
         motivos.append(f'Quantidade considerada pela CAMF: {registro.qtd_metas_aplicadas_revisada}')
     return motivos
+
+
+def _limpar_conteudo_preenchido(registro):
+    """Pedido do João, 22/10/2026: Execução de volta pra "— escolha —" (com Prazo também em
+    branco) é equivalente a apagar a ficha inteira — sem isso, os campos escondidos só por CSS
+    (`display:none`, ainda dentro do `<form>`) continuam sendo submetidos com o valor antigo, e o
+    que parecia "limpo" na tela reaparecia ao reabrir o registro. Limpa tudo que só faz sentido com
+    alguma Execução escolhida: os textos da Seção 2, entrega/quantidade/acompanhamento da Seção 3,
+    as evidências anexadas — vínculos de atividade/espaço são limpos à parte, por quem chama (não
+    dá pra fazer aqui sem o `inst`/POST que `_sincronizar_vinculos` pede). NÃO mexe no que é do
+    lado da CAMF (status da revisão, comentários por item, critérios revisados) — isso é histórico
+    de revisão, não preenchimento da ATI, e sobrevive à ficha ser esvaziada."""
+    for campo in CAMPOS_TEXTO:
+        setattr(registro, campo, None)
+    registro.situacao_prazo = None
+    registro.necessita_acomp_camf = False
+    registro.sem_demanda_no_mes = False
+    registro.dt_entrega = None
+    registro.qtd_metas_aplicadas = None
+    registro_entrega_evidencia.objects.filter(registro_entrega=registro).delete()
+
+
+def _apagar_resolucao_tardia_nao_enviada(registro_nativo):
+    """Pedido do João, 22/10/2026: a geração "de verdade"/oficial do carry-over só vai acontecer no
+    envio em lote do coordenador (Fase 7, ainda não implementada) — até lá, enquanto nada naquela
+    cadeia foi enviado, é tudo rascunho, e "desfazer" significa apagar o registro de resolução
+    tardia (carry-over, `_registro_carryover`) de verdade, não só mascarar um aviso. A pílula
+    "Atrasada desde <mês>" não depende de nenhum registro existir (item E) — continua aparecendo
+    normalmente depois do apagão, porque nada foi de fato concluído ainda.
+
+    Só chamar quando `registro_nativo` for o rascunho NATIVO (quem chama já checou isso) — nunca
+    apaga o próprio nativo, só a resolução tardia associada, e só se ela ainda não tiver sido
+    enviada (`enviado_em is None` — gatilho de "confirmado" por enquanto, reaproveitando o botão
+    "Enviar" que já existe em cada ficha). Devolve `True` se apagou algo, pra mensagem ao usuário."""
+    # 23/10/2026: `_registro_carryover` espera a lista COM o nativo (é ele quem serve de
+    # referência pro "primeiro criado") — não excluir aqui, ou um único "outro" registro nunca
+    # seria reconhecido como carry-over (a função devolveria None achando que só existe o nativo).
+    todos = registro_entrega.objects.filter(
+        meta_padrao_monitoramento=registro_nativo.meta_padrao_monitoramento,
+        regiao=registro_nativo.regiao,
+        periodo_avaliatorio=registro_nativo.periodo_avaliatorio)
+    carryover = _registro_carryover(todos)
+    if carryover is not None and carryover.enviado_em is None:
+        carryover.delete()
+        return True
+    return False
+
+
+def _aplicar_situacao_prazo_automatica(registro):
+    """Fonte única de verdade (22/10/2026): quando já existe data de entrega REAL, ela decide a
+    "Situação em relação ao prazo" no servidor — o preview do formulário (JS,
+    `relatorio_form.html`) já recalcula isso ao vivo, mas o servidor não pode depender do JS ter
+    rodado certo (JS desligado, autosave, requisição fora do navegador). Chamar depois de
+    `registro.dt_entrega` já estar no valor final (inclusive depois de qualquer limpeza por sair
+    de "Concluída") e antes de salvar. Sem as duas datas, não mexe — mantém o que já estava."""
+    sugestao = regras.situacao_prazo_de_entrega(registro.dt_entrega, registro.dt_prevista)
+    if sugestao:
+        registro.situacao_prazo = sugestao
 
 
 def _aplicar_campos(registro, dados):
@@ -1356,8 +1881,9 @@ def _avisos_espelho(meta):
 _CAMPOS_ESPELHO = [
     'situacao_execucao', 'situacao_prazo', 'dt_entrega', 'qtd_metas_aplicadas',
     'justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos',
-    'necessita_acomp_camf', 'acomp_camf_descricao', 'nota_prazo', 'nota_qualidade',
-    'nota_quantidade', 'nota_item', 'nota_item_sem_pesquisa', 'preenchido_por', 'enviado_em',
+    'necessita_acomp_camf', 'acomp_camf_descricao', 'comentario_entrega_ati', 'nota_prazo',
+    'nota_qualidade', 'nota_quantidade', 'nota_item', 'nota_item_sem_pesquisa', 'preenchido_por',
+    'enviado_em',
 ]
 
 
@@ -1405,12 +1931,16 @@ def _sincronizar_vinculos(registro, inst, dados):
     principal = cat_ativ.atividade_principal(registro.meta_padrao_monitoramento, registro.regiao)
     principal_id = principal.id if principal else None
 
-    # Secundárias só podem ser do MESMO plano da meta — nunca de outro plano/região.
+    # Secundárias podem ser do plano da meta OU do outro plano da mesma região (27/10/2026) —
+    # nunca de uma região diferente.
     pl = cat_ativ.plano_da_meta(registro.meta_padrao_monitoramento, registro.regiao)
+    outro_pl = _outro_plano(pl) if pl else None
+    planos_validos = [p for p in (pl, outro_pl) if p]
     ativ_ids = {int(x) for x in dados.getlist('atividades') if x.isdigit()}
     ativ_ids.discard(principal_id)
-    secundarias = (set(atividade.objects.filter(plano=pl, id__in=ativ_ids).values_list('id', flat=True))
-                   if pl else set())
+    secundarias = (set(atividade.objects.filter(plano__in=planos_validos, id__in=ativ_ids)
+                      .values_list('id', flat=True))
+                   if planos_validos else set())
 
     desejadas = set(secundarias) | ({principal_id} if principal_id else set())
     registro_entrega_atividade.objects.filter(registro_entrega=registro).exclude(
