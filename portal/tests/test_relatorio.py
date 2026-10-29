@@ -1561,6 +1561,19 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertContains(r, 'Vence em 31/12')
 
 
+class RodapeSuporte(MonitoramentoBase):
+    """29/10/2026: o e-mail de suporte é o canal das ATIs para sugestões e erros no lançamento —
+    aparece no rodapé de todas as telas do portal, dos dois lados."""
+
+    def test_rodape_mostra_o_email_de_suporte_para_ati_e_camf(self):
+        from django.conf import settings
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'))
+        self.assertContains(r, 'class="rodape-suporte"')
+        self.assertContains(r, f'mailto:{settings.EMAIL_SUPORTE}')
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao'))
+        self.assertContains(r, f'mailto:{settings.EMAIL_SUPORTE}')
+
+
 class PrimeiroMesAbertoNoSistema(MonitoramentoBase):
     """Decisão do João, 29/10/2026: o que vem antes do lançamento foi avaliado pelo sistema
     legado. A janela móvel de 3 meses deixava setembro aberto em novembro; agora cada grupo tem um

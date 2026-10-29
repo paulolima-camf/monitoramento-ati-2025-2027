@@ -1,4 +1,4 @@
-{% load static %}<!doctype html>
+{% load static portal_extras %}<!doctype html>
 <html lang="pt-br">
 <head>
   <meta charset="utf-8">
@@ -96,6 +96,9 @@
         </ul>
         {% endif %}
         {% block conteudo %}{% endblock %}
+        {% email_suporte as email_sup %}
+        <footer class="rodape-suporte">Dúvidas, sugestões ou erros no sistema: escreva para
+          <a href="mailto:{{ email_sup }}">{{ email_sup }}</a>.</footer>
       </main>
     </div>
   </div>
