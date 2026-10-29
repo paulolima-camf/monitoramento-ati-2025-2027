@@ -1248,6 +1248,7 @@ def revisao_consolidado_view(request):
     return render(request, 'portal/revisao_consolidado.html', {
         'pagina_ativa': 'revisao',
         'regioes': regioes, 'regiao_sel': reg_obj, 'trimestres': trimestres, 'periodo_sel': periodo_sel,
+        'trimestre_de_teste': bool(periodo_sel) and cat.trimestre_de_teste(grupo, periodo_sel),
         'blocos_view': blocos_view,
         'trimestre_fim': trimestre_fim, 'prazo_limite_ati': prazo_limite,
     })

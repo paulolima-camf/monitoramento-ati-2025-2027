@@ -381,6 +381,16 @@ MESES_JANELA_PREENCHIMENTO = 3   # quantos meses (incluindo o corrente) ficam di
 PRIMEIRO_MES_SISTEMA = {'padrao': (2026, 10), 'r1r2': (2026, 10)}
 
 
+# Trimestres abertos no sistema novo SÓ COMO TESTE (29/10/2026): a avaliação oficial deles é pelo
+# legado e nada lançado aqui vale. R1/R2: 3º trimestre de 2026 (ago–out), com outubro aberto para
+# a ATI aprender a usar o sistema.
+TRIMESTRES_DE_TESTE = {('r1r2', '3º Trimestre de 2026')}
+
+
+def trimestre_de_teste(grupo, label):
+    return (grupo, label) in TRIMESTRES_DE_TESTE
+
+
 def mes_antes_do_sistema(ano, mes, grupo):
     """True se (ano, mes) é anterior ao primeiro mês aberto no sistema novo para o grupo."""
     primeiro = PRIMEIRO_MES_SISTEMA.get(grupo)

@@ -69,6 +69,10 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
 <details class="panel">
   <summary class="panel-head" style="cursor:pointer;"><div><h3>Ver nota do trimestre (autodeclarada) ▾</h3></div></summary>
   <div class="panel-body pad">
+    {% if trimestre_de_teste %}
+    <div class="aviso-provisorio"><strong>Período de teste.</strong> A avaliação oficial do {{ trimestre_label }} é feita pelo
+      sistema legado. O que for lançado aqui serve só para conhecer o sistema: entregas e nota deste trimestre não valem.</div>
+    {% endif %}
     <p class="field-hint">{{ trimestre_label }} — nota <strong>autodeclarada por você</strong>, sujeita à revisão da CAMF. Fecha de verdade só quando o
       Relatório Trimestral for enviado e aceito.</p>
     {% for b in blocos_trimestre_view %}

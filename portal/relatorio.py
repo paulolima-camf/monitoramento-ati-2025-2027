@@ -720,6 +720,7 @@ def relatorio_lista_view(request):
         'blocos': blocos,
         'total': total, 'feitas': feitas,
         'trimestre_label': trimestre_label, 'trimestre_fim': tri_fim,
+        'trimestre_de_teste': cat.trimestre_de_teste(grupo, trimestre_label),
         'prazo_limite_ati': prazo_limite, 'prazo_dias_restantes': prazo_dias_restantes,
         'prazo_dias_atraso': prazo_dias_atraso,
         'nota_media_mes': nota_media_mes, 'nota_media_trimestre': nota_media_trimestre,

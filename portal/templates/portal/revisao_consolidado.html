@@ -29,6 +29,12 @@
   (os prazos do Termo Aditivo entram numa próxima etapa). A devolução pra ATI
   acontece na aba <a href="{% url 'portal:revisao' %}?aba=pendentes">Revisão</a> — este painel é só leitura/agregação.</p>
 
+{% if trimestre_de_teste %}
+<div class="aviso-provisorio"><strong>Período de teste.</strong> A avaliação oficial do {{ periodo_sel }} desta região é feita
+  pelo sistema legado. As fichas deste trimestre são treino da ATI: a nota abaixo não vale, e uma devolução aqui
+  dispara o e-mail para a ATI como qualquer outra.</div>
+{% endif %}
+
 {% if trimestre_fim %}
 <div class="prazo-trimestre">
   <div><span class="prazo-trimestre-campo">Trimestre revisado</span> fecha em {{ trimestre_fim|date:"d/m/Y" }}</div>

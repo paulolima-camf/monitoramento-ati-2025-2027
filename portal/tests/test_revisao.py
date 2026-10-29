@@ -1171,6 +1171,27 @@ class EntregaConcluidaAntesDoVencimento(MonitoramentoBase):
         self.assertTrue(nao_entregues[0]['definitivo'])
 
 
+class PeriodoDeTesteR1R2(MonitoramentoBase):
+    """29/10/2026: o 3º trimestre de 2026 da R1/R2 (ago–out) é avaliado pelo sistema legado;
+    outubro fica aberto no sistema novo só para a ATI testar. A nota que aparecer não vale."""
+
+    def test_regra_do_trimestre_de_teste(self):
+        self.assertTrue(cat.trimestre_de_teste('r1r2', '3º Trimestre de 2026'))
+        self.assertFalse(cat.trimestre_de_teste('r1r2', '4º Trimestre de 2026'))
+        self.assertFalse(cat.trimestre_de_teste('padrao', '3º Trimestre de 2026'))
+
+    def test_consolidado_avisa_so_no_trimestre_de_teste_da_r1r2(self):
+        from ati_camf.models import instituicao, instituicao_regiao, regiao
+        r2 = regiao.objects.create(codigo='R2', nome='Região 2', grupo_plano_trabalho='r1r2')
+        adai = instituicao.objects.create(nome='ADAI', perc_inss_terceiros=Decimal('0.2'))
+        instituicao_regiao.objects.create(instituicao=adai, regiao=r2, dt_inicio=date(2025, 8, 1))
+        c = self.entrar(self.user_camf)
+        url = reverse('portal:revisao_consolidado')
+        self.assertContains(c.get(url, {'regiao': r2.id, 'periodo': '3º Trimestre de 2026'}), 'Período de teste')
+        self.assertNotContains(c.get(url, {'regiao': r2.id, 'periodo': '4º Trimestre de 2026'}), 'Período de teste')
+        self.assertNotContains(c.get(url, {'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026'}), 'Período de teste')
+
+
 def timezone_localdate():
     from django.utils import timezone
     return timezone.now().date()
