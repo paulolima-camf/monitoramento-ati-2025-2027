@@ -551,6 +551,65 @@ def _historico_revisao(reg):
     return linhas
 
 
+def _legendas_revisao(reg, criterios_info):
+    """"Última edição por Fulano em dd/mm HH:MM" embaixo de cada campo da Avaliação da Meta, como
+    a ficha da ATI já tem (pedido do João, 29/10/2026). As de cada critério vão no próprio `info`
+    (`legenda_recusa`, `legenda_comentario`); as demais, num dict com chaves que o template lê."""
+    from portal.relatorio import _legendas_edicao
+    ids = [info.criterio_qualidade_id for info in criterios_info]
+    campos = {'status': 'status', 'comentario': 'comentario', 'dt': 'dt_entrega_revisada',
+              'qtd': 'qtd_metas_aplicadas_revisada', 'com_pp': 'comentario_item:produto_principal',
+              'com_prazo': 'comentario_item:prazo', 'com_qtd': 'comentario_item:quantidade'}
+    todos = list(campos.values()) + [f'criterio:{i}' for i in ids] + [f'comentario_item:criterio:{i}' for i in ids]
+    legendas = {campo: texto.replace('Preenchido por', 'Última edição por', 1)
+                for campo, texto in _legendas_edicao(reg, todos).items()}
+    for info in criterios_info:
+        info.legenda_recusa = legendas.get(f'criterio:{info.criterio_qualidade_id}', '')
+        info.legenda_comentario = legendas.get(f'comentario_item:criterio:{info.criterio_qualidade_id}', '')
+    return {chave: legendas.get(campo, '') for chave, campo in campos.items()}
+
+
+def _escala_prazo(reg):
+    """A régua de `regras.nota_prazo` com as datas DESTA entrega (pedido do João, 29/10/2026: a
+    CAMF ajusta a data sem ver a escala aplicada). Lista vazia quando a meta não tem data prevista
+    — aí a nota é 10 automática (ver o texto no template)."""
+    if not reg.dt_prevista:
+        return []
+    prevista = reg.dt_prevista
+    fim = cat.fim_do_trimestre(prevista, reg.meta_padrao_monitoramento.grupo_plano_trabalho)
+
+    def d(dias):
+        return (prevista + timedelta(days=dias)).strftime('%d/%m/%Y')
+    return [
+        {'faixa': f'até {prevista:%d/%m/%Y} (no prazo)', 'nota': '10'},
+        {'faixa': f'até {d(10)} (até 10 dias de atraso)', 'nota': '9'},
+        {'faixa': f'até {d(20)} (até 20 dias)', 'nota': '8'},
+        {'faixa': f'até {d(30)} (até 30 dias)', 'nota': '7'},
+        {'faixa': f'até {fim:%d/%m/%Y} (mais de 30 dias, ainda no trimestre)', 'nota': '6'},
+        {'faixa': f'depois de {fim:%d/%m/%Y} (fora do trimestre)', 'nota': '0'},
+    ]
+
+
+def _escala_quantidade(reg):
+    """As faixas de `meta_regra_quantidade` desta meta e região — a régua que
+    `regras.nota_quantidade` aplica (pedido do João, 29/10/2026)."""
+    from camf.models import meta_regra_quantidade
+    if not reg.meta_padrao_monitoramento.indica_quantitativa:
+        return []
+    escala = []
+    for f in (meta_regra_quantidade.objects
+              .filter(meta_padrao_monitoramento=reg.meta_padrao_monitoramento, regiao=reg.regiao)
+              .order_by('valor_min')):
+        if f.valor_min is None:
+            faixa = f'até {f.valor_max}'
+        elif f.valor_max is None:
+            faixa = f'{f.valor_min} ou mais'
+        else:
+            faixa = f'de {f.valor_min} a {f.valor_max}'
+        escala.append({'faixa': faixa, 'nota': f'{f.nota.normalize():f}'})
+    return escala
+
+
 def _salvar_comentario_item(reg, tipo, texto, usuario, criterio=None):
     """Comentário por item (Fase 5, item B) — upsert se tem texto, remove se ficou vazio. Mesmo
     padrão pros 4 tipos possíveis (produto_principal/criterio/prazo/quantidade)."""
@@ -813,6 +872,7 @@ def revisao_detalhe_view(request, pk):
         info.comentario_item = comentarios_criterio.get(info.criterio_qualidade_id, '')
 
     historico = _historico_revisao(reg)
+    legendas_revisao = _legendas_revisao(reg, criterios_info)
     espacos_trimestre, espacos_total, espacos_trimestre_label = _espacos_trimestre(reg)
     # Indicador de presença "Em preenchimento" (item 3b, 27/10/2026) — vale pros dois lados, mesma
     # tabela: quem já tinha a ficha marcada entra no banner ANTES de marcar esta visita por cima.
@@ -842,6 +902,9 @@ def revisao_detalhe_view(request, pk):
         'status_choices': [(v, l) for v, l in registro_entrega._meta.get_field('status').choices
                            if v in STATUS_REVISAO_ESCOLHIVEIS],
         'historico': historico,
+        'legendas_revisao': legendas_revisao,
+        'escala_prazo': _escala_prazo(reg),
+        'escala_quantidade': _escala_quantidade(reg),
         'espacos_trimestre': espacos_trimestre, 'espacos_total': espacos_total,
         'espacos_trimestre_label': espacos_trimestre_label,
         'dt_atualizacao_token': reg.dt_atualizacao.isoformat(),

@@ -188,6 +188,30 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         self.assertContains(r, 'Preenchimento da ATI, campo a campo')
         self.assertEqual([e.campo for e in r.context['edicoes_ati']], ['dt_entrega'])
 
+    def test_legendas_data_prevista_e_escalas_na_avaliacao(self):
+        """Pedido do João, 29/10/2026: na Avaliação da Meta, "Última edição por…" embaixo de cada
+        campo (como na ficha da ATI), a data prevista da entrega e a escala de prazo/quantidade."""
+        from camf.models import meta_regra_quantidade
+        reg = self._registro_com_evidencia()
+        c = self.entrar(self.user_camf)
+        self._revisar(c, reg, comentario_prazo='Conferir a lista de presença',
+                      **{f'recusar_criterio_{self.criterio.id}': '1'})
+        r = c.get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertTrue(r.context['legendas_revisao']['com_prazo'].startswith('Última edição por'))
+        self.assertTrue(r.context['legendas_revisao']['status'].startswith('Última edição por'))
+        self.assertTrue(r.context['criterios_info'][0].legenda_recusa.startswith('Última edição por'))
+        self.assertEqual(r.context['legendas_revisao']['qtd'], '')   # nunca editada
+        self.assertContains(r, 'Data prevista da entrega')
+        self.assertContains(r, 'até 15/09/2026 (no prazo)')
+        self.assertContains(r, 'até 25/09/2026 (até 10 dias de atraso)')
+        self.assertContains(r, 'depois de 30/09/2026 (fora do trimestre)')
+        faixas = list(meta_regra_quantidade.objects.filter(
+            meta_padrao_monitoramento=self.meta_pad, regiao=self.r3).order_by('valor_min'))
+        self.assertTrue(faixas)
+        self.assertEqual(len(r.context['escala_quantidade']), len(faixas))
+        self.assertContains(r, 'Escala da nota de quantidade')
+        self.assertTrue(r.context['escala_quantidade'][0]['faixa'].startswith('até '))
+
     def test_recusar_criterio_nao_exige_veredito_e_fica_so_na_previa(self):
         """Confirmado 19/10/2026: recusar critério NÃO grava em nota_qualidade — fica só prévia
         pra CAMF (a ATI continua vendo a nota que ela mesma declarou até a meta ser devolvida).

@@ -65,6 +65,7 @@
         {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
       </div>
       <textarea name="comentario_produto_principal" rows="2" placeholder="Comentário sobre o produto principal (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ comentario_produto_principal }}</textarea>
+      {% if legendas_revisao.com_pp %}<div class="field-hint">{{ legendas_revisao.com_pp }}</div>{% endif %}
     </div>
 
     {% for info in criterios_info %}
@@ -77,7 +78,9 @@
       <label class="field-hint" style="display:flex;align-items:center;gap:5px;white-space:nowrap;" title="Tira este critério da contagem de nota_qualidade mesmo com evidência anexada — prévia, só oficial se a avaliação virar Rejeitado.">
         <input type="checkbox" name="recusar_criterio_{{ info.criterio_qualidade_id }}" value="1" {% if info.recusado %}checked{% endif %}> Recusar critério
       </label>
+      {% if info.legenda_recusa %}<div class="field-hint">{{ info.legenda_recusa }}</div>{% endif %}
       <textarea name="comentario_criterio_{{ info.criterio_qualidade_id }}" rows="2" placeholder="Comentário sobre este critério (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ info.comentario_item }}</textarea>
+      {% if info.legenda_comentario %}<div class="field-hint">{{ info.legenda_comentario }}</div>{% endif %}
     </div>
     {% endfor %}
 
@@ -91,22 +94,41 @@
 
     <div class="form-grid" style="margin-top:16px;">
       <div class="campo-trio">
+        <div class="field"><label>Data prevista da entrega</label><div class="valor-fixo">{{ registro.dt_prevista|date:"d/m/Y"|default:"sem data prevista" }}</div></div>
         <div class="field"><label>Data de entrega — declarada pela ATI</label><div class="valor-fixo">{{ registro.dt_entrega|date:"d/m/Y"|default:"—" }}</div></div>
         <div class="field">
           <label for="dt_entrega_revisada">Revisar data (recalcula nota de prazo)</label>
           <input type="date" id="dt_entrega_revisada" name="dt_entrega_revisada" value="{{ registro.dt_entrega_revisada|date:'Y-m-d'|default:'' }}">
+          {% if legendas_revisao.dt %}<div class="field-hint">{{ legendas_revisao.dt }}</div>{% endif %}
         </div>
       </div>
+      {% if escala_prazo %}
+      <div class="escala-nota" id="escala-prazo">
+        <div class="escala-nota-titulo">Escala da nota de prazo — pela data de entrega considerada</div>
+        <ul>{% for f in escala_prazo %}<li data-nota="{{ f.nota }}"><span>{{ f.faixa }}</span><strong>{{ f.nota }}</strong></li>{% endfor %}</ul>
+      </div>
+      {% else %}
+      <p class="field-hint">Meta sem data prevista: com data de entrega informada, a nota de prazo é 10.</p>
+      {% endif %}
       <textarea name="comentario_prazo" rows="2" placeholder="Comentário sobre o prazo (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ comentario_prazo }}</textarea>
+      {% if legendas_revisao.com_prazo %}<div class="field-hint">{{ legendas_revisao.com_prazo }}</div>{% endif %}
       {% if registro.qtd_metas_aplicadas is not None %}
       <div class="campo-trio" style="margin-top:12px;">
         <div class="field"><label>Quantidade aplicada — declarada pela ATI</label><div class="valor-fixo">{{ registro.qtd_metas_aplicadas }}</div></div>
         <div class="field">
           <label for="qtd_metas_aplicadas_revisada">Revisar quantidade (recalcula nota de quantidade)</label>
           <input type="text" inputmode="decimal" id="qtd_metas_aplicadas_revisada" name="qtd_metas_aplicadas_revisada" value="{{ registro.qtd_metas_aplicadas_revisada|default_if_none:'' }}">
+          {% if legendas_revisao.qtd %}<div class="field-hint">{{ legendas_revisao.qtd }}</div>{% endif %}
         </div>
       </div>
+      {% if escala_quantidade %}
+      <div class="escala-nota" id="escala-quantidade">
+        <div class="escala-nota-titulo">Escala da nota de quantidade — {{ registro.meta_padrao_monitoramento.rotulo_quantidade|default:"quantidade" }} em {{ registro.regiao.codigo }}</div>
+        <ul>{% for f in escala_quantidade %}<li data-nota="{{ f.nota }}"><span>{{ f.faixa }}</span><strong>{{ f.nota }}</strong></li>{% endfor %}</ul>
+      </div>
+      {% endif %}
       <textarea name="comentario_quantidade" rows="2" placeholder="Comentário sobre a quantidade (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ comentario_quantidade }}</textarea>
+      {% if legendas_revisao.com_qtd %}<div class="field-hint">{{ legendas_revisao.com_qtd }}</div>{% endif %}
       {% endif %}
     </div>
     <p class="field-hint">Deixe em branco pra usar o valor declarado pela ATI. Recusar critério, revisar data/quantidade e os comentários por item
@@ -205,10 +227,12 @@
         <option value="">— escolha —</option>
         {% for v, l in status_choices %}<option value="{{ v }}" {% if registro.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
       </select>
+      {% if legendas_revisao.status %}<div class="field-hint">{{ legendas_revisao.status }}</div>{% endif %}
     </div>
     <div class="field">
       <label for="comentario">Comentário geral</label>
       <textarea id="comentario" name="comentario" rows="4" form="form-revisao" placeholder="Visível para a ATI quando a meta for de fato devolvida.">{{ registro.comentario|default_if_none:"" }}</textarea>
+      {% if legendas_revisao.comentario %}<div class="field-hint">{{ legendas_revisao.comentario }}</div>{% endif %}
     </div>
     <div id="aviso-rejeitado" {% if registro.status != 'rejeitado' %}hidden{% endif %} class="field-hint" style="background:#FEE4E2;border:1px solid #FDA29B;border-radius:8px;padding:10px 12px;">
       <strong>Rejeitado zera todas as notas</strong> enquanto estiver selecionado (caso drástico — registro
@@ -265,12 +289,24 @@
           var alvo = document.getElementById('previa-' + campo);
           if (alvo) { alvo.textContent = notas[campo]; }
         });
+        destacarFaixa('escala-prazo', notas.nota_prazo);
+        destacarFaixa('escala-quantidade', notas.nota_quantidade);
         if (selectStatus && !window.__statusTocadoManualmente && notas.status_sugerido) {
           selectStatus.value = notas.status_sugerido;
         }
         if (statusTexto) { statusTexto.nodeValue = 'ao vivo'; }
       }).catch(function () {
         if (statusTexto) { statusTexto.nodeValue = 'ao vivo'; }
+      });
+    }
+    // Escalas de prazo/quantidade (29/10/2026): destaca a faixa da nota que a prévia acabou de
+    // calcular — a régua mora no servidor (`_escala_prazo`/`_escala_quantidade`), aqui só a marca.
+    function destacarFaixa(id, nota) {
+      var caixa = document.getElementById(id);
+      if (!caixa) { return; }
+      var valor = parseFloat(nota);
+      caixa.querySelectorAll('li').forEach(function (li) {
+        li.classList.toggle('atual', !isNaN(valor) && parseFloat(li.dataset.nota) === valor);
       });
     }
     function agendar() {
