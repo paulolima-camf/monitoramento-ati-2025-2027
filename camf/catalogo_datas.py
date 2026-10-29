@@ -27,6 +27,8 @@ só ficam liberadas para registro no último mês de cada trimestre (ver `metas_
 import re
 from datetime import date, timedelta
 
+from django.conf import settings
+
 from camf.models import meta_padrao_monitoramento, meta_prazo
 
 _RE_TRIMESTRE = re.compile(r'(\d+)\s*[ºo°]\s*trimestre\s+de\s+(\d{4})', re.IGNORECASE)
@@ -412,7 +414,10 @@ def meses_disponiveis(grupo):
     if not datas:
         return []
     hoje = _date.today()
-    fim = min(_idx_data(max(datas)), _idx(hoje.year, hoje.month))  # não passa do mês corrente
+    # Não passa do mês corrente. `MESES_FUTUROS_NO_SELETOR` (0 no oficial) existe só pra testar no
+    # ambiente de desenvolvimento como fica o mês seguinte (pedido do João, 29/10/2026).
+    adiante = getattr(settings, 'MESES_FUTUROS_NO_SELETOR', 0)
+    fim = min(_idx_data(max(datas)), _idx(hoje.year, hoje.month) + adiante)
     ini = max(_idx_data(min(datas)), fim - (MESES_JANELA_PREENCHIMENTO - 1))
     if grupo in PRIMEIRO_MES_SISTEMA:
         ini = max(ini, _idx(*PRIMEIRO_MES_SISTEMA[grupo]))

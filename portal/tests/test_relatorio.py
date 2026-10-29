@@ -1593,6 +1593,15 @@ class PrimeiroMesAbertoNoSistema(MonitoramentoBase):
             sem_corte = [m['valor'] for m in cat.meses_disponiveis('padrao')]
         self.assertGreaterEqual(len(sem_corte), len(valores))
 
+    def test_mes_seguinte_so_abre_com_a_configuracao_de_desenvolvimento(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2027-03-31')
+        hoje = timezone.now().date()
+        corrente = cat.mes_valor(hoje.year, hoje.month)
+        self.assertEqual(cat.meses_disponiveis('padrao')[0]['valor'], corrente)
+        with override_settings(MESES_FUTUROS_NO_SELETOR=1):
+            self.assertGreater(cat.meses_disponiveis('padrao')[0]['valor'], corrente)
+
     def test_novo_recusa_mes_do_legado_mesmo_pelo_link_de_atrasada(self):
         meta_prazo.objects.create(
             meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
