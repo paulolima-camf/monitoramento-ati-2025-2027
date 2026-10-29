@@ -888,6 +888,10 @@ def relatorio_novo_view(request):
                     # Meta sem data com entregas rotuladas (ex. meta 7 — processos decisórios não
                     # intercambiáveis): a ATI escolhe qual processo está relatando (Fase 1b).
                     r.n_entrega = int(dados['entrega_rotulo'])
+                # Trilha de auditoria (achado do João, 29/10/2026): o que já vem preenchido na
+                # tela "Novo relatório" também conta como edição — sem isso, fichas criadas com
+                # Seção 2 completa (comum em "Em andamento") ficavam sem nenhuma linha na trilha.
+                valores_iniciais = {c: getattr(r, c) for c in CAMPOS_AUDITADOS_ATI}
                 _aplicar_campos(r, dados)
                 _aplicar_situacao_prazo_automatica(r)
                 r.save()
@@ -900,6 +904,7 @@ def relatorio_novo_view(request):
                     for campo, valor in notas.items():
                         setattr(r, campo, valor)
                     r.save()
+                _registrar_edicoes(r, valores_iniciais, request.user, 'ati', CAMPOS_AUDITADOS_ATI)
                 registro_entrega_historico.objects.create(
                     registro_entrega=r, tipo_evento='criado', usuario=request.user)
                 _sincronizar_vinculos(r, inst, dados)

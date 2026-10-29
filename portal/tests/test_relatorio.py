@@ -150,6 +150,26 @@ class TelasRelatorio(MonitoramentoBase):
         self.assertEqual(registro_entrega_atividade.objects.filter(registro_entrega=reg).count(), 1)
         self.assertEqual(registro_entrega_espaco.objects.filter(registro_entrega=reg).count(), 1)
 
+    def test_novo_ja_registra_na_trilha_o_que_vem_preenchido(self):
+        """Achado do João, 29/10/2026 (dados reais do teste dele): fichas criadas pela tela "Novo
+        relatório" com a Seção 2 completa (comum em "Em andamento") não tinham NENHUMA linha em
+        "Edições de campo" — a criação não passava pela trilha."""
+        from camf.models import registro_entrega_edicao
+        self.entrar(self.user_nacab).post(reverse('portal:relatorio_novo'), {
+            'regiao': self.r3.id, 'meta_padrao_monitoramento': self.meta_pad.id,
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'em_andamento',
+            'situacao_prazo': 'dentro', 'metodologia': 'M', 'desafios': 'D', 'estrategias': 'E',
+            'proximos_passos': 'P', 'necessita_acomp_camf': 'on', 'acomp_camf_descricao': 'A'})
+        reg = registro_entrega.objects.get()
+        edicoes = {e.campo: e for e in registro_entrega_edicao.objects.filter(registro_entrega=reg)}
+        for campo in ('situacao_execucao', 'metodologia', 'desafios', 'estrategias',
+                      'proximos_passos', 'necessita_acomp_camf', 'acomp_camf_descricao'):
+            self.assertIn(campo, edicoes)
+            self.assertEqual(edicoes[campo].usuario, self.user_nacab)
+        self.assertIsNone(edicoes['metodologia'].valor_anterior)
+        self.assertNotIn('justificativa', edicoes)   # ficou em branco, não é edição
+        self.assertNotIn('sem_demanda_no_mes', edicoes)   # False -> False
+
     def test_regiao_de_outra_ati_recusada(self):
         r = self.entrar(self.user_guaicuy).post(reverse('portal:relatorio_novo'), {
             'regiao': self.r3.id, 'meta_padrao_monitoramento': self.meta_pad.id,

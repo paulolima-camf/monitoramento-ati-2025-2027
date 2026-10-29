@@ -224,7 +224,7 @@
     </div>
     <div class="field">
       <label for="comentario">Comentário geral</label>
-      <textarea id="comentario" name="comentario" rows="4" form="form-revisao" placeholder="Visível para a ATI quando a meta for de fato devolvida.">{{ registro.comentario }}</textarea>
+      <textarea id="comentario" name="comentario" rows="4" form="form-revisao" placeholder="Visível para a ATI quando a meta for de fato devolvida.">{{ registro.comentario|default_if_none:"" }}</textarea>
     </div>
     <div id="aviso-rejeitado" {% if registro.status != 'rejeitado' %}hidden{% endif %} class="field-hint" style="background:#FEE4E2;border:1px solid #FDA29B;border-radius:8px;padding:10px 12px;">
       <strong>Rejeitado zera todas as notas</strong> enquanto estiver selecionado (caso drástico — registro

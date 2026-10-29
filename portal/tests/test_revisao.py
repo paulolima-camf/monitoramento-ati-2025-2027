@@ -196,6 +196,13 @@ class PerCriterioEVereditoRejeitado(MonitoramentoBase):
         self.assertEqual(
             registro_entrega_historico.objects.filter(registro_entrega=reg).count(), 1)
 
+    def test_comentario_geral_vazio_nao_vira_texto_none(self):
+        """Achado em 29/10/2026 nos dados de teste do João: a caixa do comentário geral mostrava
+        "None" quando vazio, e salvar gravava a palavra "None" — que a ATI veria na devolução."""
+        reg = self._registro_com_evidencia()
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertNotContains(r, '>None</textarea>')
+
     def test_salvar_veredito_grava_trilha_de_auditoria_por_campo(self):
         """Item 3 (27/10/2026): status/comentário mudados no veredito viram linhas em
         `registro_entrega_edicao`, com `origem='camf'`."""
