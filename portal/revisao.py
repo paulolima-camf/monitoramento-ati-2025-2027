@@ -749,8 +749,11 @@ def revisao_detalhe_view(request, pk):
     # Rejeitado), mostrando o valor original/ajustado por critério em vez de 0 em tudo.
     notas = dict(NOTAS_ZERADAS) if reg.status == 'rejeitado' else _notas_revisadas(reg, regras, recusados_ids=recusados_ids)
     evidencias = list(registro_entrega_evidencia.objects.filter(registro_entrega=reg))
+    from portal.relatorio import _anexado_por
+    anexado_por = _anexado_por(reg)
     for e in evidencias:
         e.nome_arquivo = e.nome_exibicao
+        e.anexado_por = anexado_por.get(e.id)
     comentarios_criterio = {
         c.criterio_qualidade_meta_id: c.comentario
         for c in registro_entrega_comentario_item.objects.filter(registro_entrega=reg, tipo='criterio')}

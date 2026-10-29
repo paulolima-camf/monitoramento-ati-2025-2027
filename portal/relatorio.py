@@ -59,21 +59,77 @@ def _serializar_valor_edicao(valor):
     return str(valor)
 
 
+MINUTOS_AGRUPA_EDICAO = 10
+
+
 def _registrar_edicoes(registro, valores_antigos, usuario, origem, campos=None):
     """Compara `valores_antigos` (snapshot de antes de aplicar o POST) com o valor ATUAL do
     `registro` (já salvo) e grava uma linha em `registro_entrega_edicao` por campo que mudou —
-    trilha "quem preencheu o quê" (item 3, 27/10/2026). Chamar DEPOIS de `registro.save()`."""
+    trilha "quem preencheu o quê" (item 3, 27/10/2026). Chamar DEPOIS de `registro.save()`.
+
+    Achados do teste do João (29/10/2026):
+    - relê os campos do banco antes de comparar: `_aplicar_campos` deixa data/quantidade como
+      TEXTO no objeto ("2026-09-10" ≠ date(2026, 9, 10)), e cada "Salvar" gerava uma linha nova
+      de data de entrega mesmo sem mudança nenhuma;
+    - o salvamento automático (a cada 2 s de digitação) também passa por aqui — senão ele gravava
+      o texto antes do "Salvar" e a edição nunca aparecia. Pra não virar uma linha por pausa na
+      digitação, a mesma pessoa mexendo no mesmo campo dentro de `MINUTOS_AGRUPA_EDICAO` atualiza
+      a linha anterior em vez de abrir outra (e some com ela se voltou ao valor original)."""
     campos = campos or list(valores_antigos.keys())
+    registro.refresh_from_db(fields=campos)
+    limite = timezone.now() - timedelta(minutes=MINUTOS_AGRUPA_EDICAO)
     novas = []
     for campo in campos:
-        antigo = valores_antigos.get(campo)
-        novo = getattr(registro, campo)
-        if antigo != novo:
-            novas.append(registro_entrega_edicao(
-                registro_entrega=registro, usuario=usuario, campo=campo, origem=origem,
-                valor_anterior=_serializar_valor_edicao(antigo), valor_novo=_serializar_valor_edicao(novo)))
+        antigo = _serializar_valor_edicao(valores_antigos.get(campo))
+        novo = _serializar_valor_edicao(getattr(registro, campo))
+        if antigo == novo:
+            continue
+        ultima = (registro_entrega_edicao.objects
+                  .filter(registro_entrega=registro, campo=campo).order_by('-dt_edicao', '-id').first())
+        if (ultima and ultima.usuario_id == usuario.id and ultima.origem == origem
+                and ultima.dt_edicao >= limite and ultima.valor_novo == antigo):
+            if ultima.valor_anterior == novo:
+                ultima.delete()
+            else:
+                registro_entrega_edicao.objects.filter(pk=ultima.pk).update(
+                    valor_novo=novo, dt_edicao=timezone.now())
+            continue
+        novas.append(registro_entrega_edicao(
+            registro_entrega=registro, usuario=usuario, campo=campo, origem=origem,
+            valor_anterior=antigo, valor_novo=novo))
     if novas:
         registro_entrega_edicao.objects.bulk_create(novas)
+
+
+def _descrever_evidencia(ev):
+    if ev.tipo == 'produto_principal':
+        slot = 'Produto principal'
+    elif ev.tipo == 'criterio' and ev.criterio_qualidade_meta_id:
+        slot = f'Critério "{ev.criterio_qualidade_meta.nome}"'
+    else:
+        slot = ev.get_tipo_display()
+    return f'{slot}: {ev.nome_exibicao}'[:2000]
+
+
+def _registrar_evidencia(registro, ev, usuario, origem, removida=False):
+    """Quem anexou/removeu qual arquivo, em qual slot (achado do João, 29/10/2026) — sem schema
+    novo: vai pra mesma `registro_entrega_edicao`, com `campo='evidencia:<id>'`."""
+    descricao = _descrever_evidencia(ev)
+    registro_entrega_edicao.objects.create(
+        registro_entrega=registro, usuario=usuario, campo=f'evidencia:{ev.id}', origem=origem,
+        valor_anterior=descricao if removida else None, valor_novo=None if removida else descricao)
+
+
+def _anexado_por(registro):
+    """`{evidencia_id: 'Fulano em dd/mm HH:MM'}` — a partir dos registros de anexo acima."""
+    mapa = {}
+    for e in (registro_entrega_edicao.objects
+              .filter(registro_entrega=registro, campo__startswith='evidencia:', valor_novo__isnull=False)
+              .select_related('usuario').order_by('dt_edicao')):
+        ev_id = e.campo.split(':', 1)[1]
+        if ev_id.isdigit():
+            mapa[int(ev_id)] = f'{_nome_usuario_edicao(e.usuario)} em {e.dt_edicao:%d/%m %H:%M}'
+    return mapa
 
 
 def _nome_usuario_edicao(usuario):
@@ -1011,7 +1067,8 @@ def relatorio_editar_view(request, pk):
     criterios_editaveis = _criterios_editaveis_na_devolucao(registro)
 
     if request.method == 'POST' and request.POST.get('acao') == 'autosave':
-        return _autosave_textos(registro, request.POST, pode_editar, criterios_editaveis is not None)
+        return _autosave_textos(registro, request.POST, pode_editar, criterios_editaveis is not None,
+                                request.user)
 
     erros = []
     if request.method == 'POST' and pode_editar:
@@ -1046,7 +1103,7 @@ def relatorio_editar_view(request, pk):
                 messages.error(request, bloqueio)
                 return redirect('portal:relatorio_editar', pk=pk)
         elif acao in ('evidencia', 'remover_evidencia', 'declarar_atendido_por_produto'):
-            _autosave_pendente(registro, request.POST)
+            _autosave_pendente(registro, request.POST, request.user)
         if acao == 'evidencia':
             erros = _adicionar_evidencia(request, registro)
             if not erros:
@@ -1061,8 +1118,10 @@ def relatorio_editar_view(request, pk):
                     ancora = 'outros-documentos'
                 return redirect(f"{reverse('portal:relatorio_editar', args=[pk])}#{ancora}")
         elif acao == 'remover_evidencia':
-            registro_entrega_evidencia.objects.filter(
-                registro_entrega=registro, id=request.POST.get('evidencia_id')).delete()
+            for ev in registro_entrega_evidencia.objects.filter(
+                    registro_entrega=registro, id=request.POST.get('evidencia_id')).select_related('criterio_qualidade_meta'):
+                _registrar_evidencia(registro, ev, request.user, 'ati', removida=True)
+                ev.delete()
             _regravar_notas(registro)
             messages.success(request, 'Evidência removida.')
             return redirect('portal:relatorio_editar', pk=pk)
@@ -1082,10 +1141,11 @@ def relatorio_editar_view(request, pk):
                 messages.error(request, 'Não foi possível declarar — anexe o produto principal primeiro.')
             else:
                 for ev in produto_evidencias:
-                    registro_entrega_evidencia.objects.create(
+                    nova = registro_entrega_evidencia.objects.create(
                         registro_entrega=registro, tipo='criterio', criterio_qualidade_meta=criterio,
                         arquivo=ev.arquivo.name, nome_original=ev.nome_original,
                         descricao='Mesmo arquivo do produto principal — declarado pela ATI que já atende este critério.')
+                    _registrar_evidencia(registro, nova, request.user, 'ati')
                 _regravar_notas(registro)
                 messages.success(request, 'Critério marcado como atendido pelo produto principal.')
             return redirect(f"{reverse('portal:relatorio_editar', args=[pk])}#criterio-{criterio_id}")
@@ -1127,6 +1187,8 @@ def relatorio_editar_view(request, pk):
                 # `situacao_antiga` (não só o valor novo) evita disparar isso — e a mensagem de
                 # "ficha esvaziada" — numa ficha que já nasceu em branco e nunca teve nada a perder.
                 if situacao_antiga and not registro.situacao_execucao:
+                    for ev in registro_entrega_evidencia.objects.filter(registro_entrega=registro):
+                        _registrar_evidencia(registro, ev, request.user, 'ati', removida=True)
                     _limpar_conteudo_preenchido(registro)
                     limpou = True
                     ficou_em_branco = True
@@ -1143,6 +1205,8 @@ def relatorio_editar_view(request, pk):
                 # já aconteceu no navegador (JS, antes do POST); aqui só executa. Não reverte:
                 # se a ATI confirmou, assumimos que foi erro de preenchimento mesmo.
                 elif situacao_antiga == 'concluida' and registro.situacao_execucao != 'concluida':
+                    for ev in registro_entrega_evidencia.objects.filter(registro_entrega=registro):
+                        _registrar_evidencia(registro, ev, request.user, 'ati', removida=True)
                     registro_entrega_evidencia.objects.filter(registro_entrega=registro).delete()
                     registro.dt_entrega = None
                     registro.qtd_metas_aplicadas = None
@@ -1238,8 +1302,10 @@ def relatorio_editar_view(request, pk):
     # Entrega e Evidências (Fase 1): um slot por critério, com o texto de apoio desta meta
     # (meta_padrao_monitoramento_criterio.texto_apoio) e as evidências já anexadas àquele critério.
     evidencias = list(registro_entrega_evidencia.objects.filter(registro_entrega=registro))
+    anexado_por = _anexado_por(registro)
     for e in evidencias:
         e.nome_arquivo = e.nome_exibicao
+        e.anexado_por = anexado_por.get(e.id)
     criterios_info = list(
         meta_padrao_monitoramento_criterio.objects
         .filter(meta_padrao_monitoramento=registro.meta_padrao_monitoramento)
@@ -1524,7 +1590,7 @@ def _bloqueio_na_devolucao(registro, post, criterios_editaveis):
     return recusa   # "Salvar rascunho" do formulário principal: textos/execução/datas travados
 
 
-def _autosave_textos(registro, post, pode_editar, devolucao_restrita):
+def _autosave_textos(registro, post, pode_editar, devolucao_restrita, usuario):
     """US-4.1 (20/10/2026): salvamento automático dos campos de texto, chamado pelo navegador
     alguns segundos depois de a pessoa parar de digitar. Bug relatado: digitava os textos, anexava
     uma imagem e o recarregamento da página apagava o que ainda não tinha sido salvo. Só grava os
@@ -1540,14 +1606,20 @@ def _autosave_textos(registro, post, pode_editar, devolucao_restrita):
     campos = [c for c in CAMPOS_TEXTO if c in post]
     if devolucao_restrita:
         campos = [c for c in campos if c == 'comentario_entrega_ati']
+    antigos = {c: getattr(registro, c) for c in campos}
     for campo in campos:
         setattr(registro, campo, (post.get(campo) or '').strip() or None)
     if campos:
         registro.save(update_fields=campos + ['dt_atualizacao'])
-    return JsonResponse({'ok': True, 'hora': timezone.now().strftime('%H:%M')})
+        _registrar_edicoes(registro, antigos, usuario, 'ati', campos)
+    # `token`: o autosave muda `dt_atualizacao`, que é o token do aviso de sobrescrita (item 3b) —
+    # sem devolver o novo valor pro JS atualizar o campo oculto, o "Salvar" seguinte da própria
+    # pessoa seria recusado como se outra pessoa tivesse salvo no meio.
+    return JsonResponse({'ok': True, 'hora': timezone.now().strftime('%H:%M'),
+                         'token': registro.dt_atualizacao.isoformat()})
 
 
-def _autosave_pendente(registro, post):
+def _autosave_pendente(registro, post, usuario):
     """Os mini-formulários da Seção 3 (anexar/remover evidência, declarar critério atendido pelo
     produto principal) são POSTs separados do formulário principal — o JS do template (ver
     `relatorio_form.html`) leva junto o que está na tela e ainda não foi salvo, e esta função
@@ -1558,6 +1630,7 @@ def _autosave_pendente(registro, post):
     bug relatado pelo Paulo era exatamente o texto sumindo ao anexar arquivo. E cada campo só é
     tocado se VEIO no pedido: antes, a ausência do "sem demanda" (que o JS não mandava) era lida
     como "desmarcado", e anexar a própria declaração desmarcava a declaração."""
+    antigos = {c: getattr(registro, c) for c in CAMPOS_AUDITADOS_ATI}
     mudou = False
     for campo in CAMPOS_TEXTO:
         if campo in post:
@@ -1593,6 +1666,7 @@ def _autosave_pendente(registro, post):
     if mudou:
         _aplicar_situacao_prazo_automatica(registro)
         _regravar_notas(registro)
+        _registrar_edicoes(registro, antigos, usuario, 'ati', CAMPOS_AUDITADOS_ATI)
 
 
 def _motivos_nota_camf(registro, criterios_info):
@@ -1953,10 +2027,11 @@ def _adicionar_evidencia(request, registro):
     descricao = (request.POST.get('descricao') or '').strip()[:200] or None
     with transaction.atomic():
         for nome, pronto in finais:
-            registro_entrega_evidencia.objects.create(
+            nova = registro_entrega_evidencia.objects.create(
                 registro_entrega=registro, tipo=tipo, criterio_qualidade_meta=criterio,
                 arquivo=pronto, descricao=descricao,
                 nome_original=os.path.basename(nome or '')[:255] or None)
+            _registrar_evidencia(registro, nova, request.user, 'ati')
     return []
 
 

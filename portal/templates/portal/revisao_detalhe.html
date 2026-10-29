@@ -172,10 +172,10 @@
         {% for e in historico_edicoes %}
         <tr>
           <td>{{ e.dt_edicao|date:"d/m/Y H:i" }}</td>
-          <td>{{ e.campo }}</td>
+          <td>{{ e.rotulo_campo }}</td>
           <td>{{ e.usuario.get_username }}</td>
           <td>{{ e.get_origem_display }}</td>
-          <td>{{ e.valor_anterior|default:"—"|truncatechars:60 }} → {{ e.valor_novo|default:"—"|truncatechars:60 }}</td>
+          <td>{% if e.campo|slice:":10" == "evidencia:" %}{% if e.valor_novo %}Anexou {{ e.valor_novo }}{% else %}Removeu {{ e.valor_anterior }}{% endif %}{% else %}{{ e.valor_anterior_exibicao|default:"—"|truncatechars:60 }} → {{ e.valor_novo_exibicao|default:"—"|truncatechars:60 }}{% endif %}</td>
         </tr>
         {% empty %}<tr class="empty-row"><td colspan="5">Sem edições registradas.</td></tr>{% endfor %}
       </tbody>

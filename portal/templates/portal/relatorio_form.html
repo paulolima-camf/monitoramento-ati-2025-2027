@@ -345,7 +345,7 @@
       <div class="anexo-slot-arquivos">
         {% for ev in evidencias_produto_principal %}
         <span class="chip">
-          <a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener" title="{{ ev.descricao|default:'' }}">{{ ev.nome_arquivo }}</a>
+          <a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener" title="{{ ev.descricao|default:'' }}{% if ev.anexado_por %} — anexado por {{ ev.anexado_por }}{% endif %}">{{ ev.nome_arquivo }}</a>
           {% if pode_editar and not devolucao_restrita %}
           <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
             {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
@@ -386,7 +386,7 @@
         <div class="anexo-slot-arquivos">
           {% for ev in info.evidencias %}
           <span class="chip">
-            <a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener" title="{{ ev.descricao|default:'' }}">{{ ev.nome_arquivo }}</a>
+            <a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener" title="{{ ev.descricao|default:'' }}{% if ev.anexado_por %} — anexado por {{ ev.anexado_por }}{% endif %}">{{ ev.nome_arquivo }}</a>
             {% if info.editavel %}
             <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
               {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
@@ -444,7 +444,7 @@
       <div class="anexo-slot-arquivos">
         {% for ev in evidencias_outras %}
         <span class="chip">
-          <a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener" title="{{ ev.descricao|default:'' }}">{{ ev.get_tipo_display }}: {{ ev.nome_arquivo }}</a>
+          <a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener" title="{{ ev.descricao|default:'' }}{% if ev.anexado_por %} — anexado por {{ ev.anexado_por }}{% endif %}">{{ ev.get_tipo_display }}: {{ ev.nome_arquivo }}</a>
           {% if pode_editar and not devolucao_restrita %}
           <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
             {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
@@ -489,7 +489,7 @@
     {% endif %}
 
     {% if espacos_trimestre is not None %}
-    <div class="field field-wide" data-bloco="espacos_acumulado">
+    <div class="field field-wide" id="bloco-espacos-acumulado">
       <div class="form-section-title">Espaços Participativos (acumulado){% if espacos_trimestre_label %} — {{ espacos_trimestre_label }}{% endif %}</div>
       <table class="data">
         <thead><tr><th>Mês</th><th>Data</th><th>Local/território</th><th>Nº participantes</th></tr></thead>
@@ -510,7 +510,7 @@
     </div>
     {% endif %}
 
-    <div class="field field-wide" data-bloco="comentario_entrega_ati">
+    <div class="field field-wide" id="bloco-comentario-entrega">
       <div class="form-section-title">Comentário sobre entregas e evidências</div>
       <label for="comentario_entrega_ati">Comentário (opcional)</label>
       <textarea id="comentario_entrega_ati" name="comentario_entrega_ati" form="form-relatorio" {% if not pode_editar %}disabled{% endif %}>{{ dados.comentario_entrega_ati }}</textarea>
@@ -660,9 +660,9 @@
         {% for e in historico_edicoes %}
         <tr>
           <td>{{ e.dt_edicao|date:"d/m/Y H:i" }}</td>
-          <td>{{ e.campo }}</td>
+          <td>{{ e.rotulo_campo }}</td>
           <td>{{ e.usuario.get_username }}</td>
-          <td>{{ e.valor_anterior|default:"—"|truncatechars:60 }} → {{ e.valor_novo|default:"—"|truncatechars:60 }}</td>
+          <td>{% if e.campo|slice:":10" == "evidencia:" %}{% if e.valor_novo %}Anexou {{ e.valor_novo }}{% else %}Removeu {{ e.valor_anterior }}{% endif %}{% else %}{{ e.valor_anterior_exibicao|default:"—"|truncatechars:60 }} → {{ e.valor_novo_exibicao|default:"—"|truncatechars:60 }}{% endif %}</td>
         </tr>
         {% empty %}<tr class="empty-row"><td colspan="4">Sem edições registradas.</td></tr>{% endfor %}
       </tbody>
@@ -972,7 +972,7 @@
         // servidor não tem como distinguir "desmarcado" de "não veio".
         var pares = [['situacao_execucao', exec.value], ['situacao_prazo', prazo.value]];
         ['justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos',
-         'acomp_camf_descricao', 'dt_entrega', 'qtd_metas_aplicadas'].forEach(function (nome) {
+         'acomp_camf_descricao', 'comentario_entrega_ati', 'dt_entrega', 'qtd_metas_aplicadas'].forEach(function (nome) {
           var el = document.getElementById(nome);
           if (el && !el.disabled) { pares.push([nome, el.value]); }
         });
@@ -1001,7 +1001,9 @@
   (function () {
     var form = document.getElementById('form-relatorio');
     var status = document.getElementById('autosave-status');
-    var nomes = ['justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos', 'acomp_camf_descricao'];
+    var nomes = ['justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos', 'acomp_camf_descricao',
+                 'comentario_entrega_ati'];
+    var token = form.querySelector('[name=dt_atualizacao_esperada]');
     var timer = null;
     function salvar() {
       var dados = new FormData();
@@ -1011,7 +1013,12 @@
       if (status) { status.textContent = 'Salvando…'; }
       fetch(window.location.pathname, {method: 'POST', body: dados, credentials: 'same-origin'})
         .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
-        .then(function (j) { if (status) { status.textContent = 'Rascunho salvo automaticamente às ' + j.hora; } })
+        .then(function (j) {
+          // O autosave muda a versão do registro — sem isto, o "Salvar" seguinte desta mesma
+          // pessoa seria recusado pelo aviso de sobrescrita (item 3b).
+          if (token && j.token) { token.value = j.token; }
+          if (status) { status.textContent = 'Rascunho salvo automaticamente às ' + j.hora; }
+        })
         .catch(function () { if (status) { status.textContent = 'Não foi possível salvar automaticamente — clique em "Salvar rascunho".'; } });
     }
     nomes.forEach(function (n) {

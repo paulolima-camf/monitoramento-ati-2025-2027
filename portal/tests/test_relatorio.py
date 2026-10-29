@@ -219,6 +219,102 @@ class TelasRelatorio(MonitoramentoBase):
         self.assertEqual(edicao.valor_anterior, 'original')
         self.assertEqual(edicao.valor_novo, 'mudei agora')
 
+    def test_comentario_de_entregas_nao_e_escondido_pelo_mapa_de_visibilidade(self):
+        """Achado do João, 29/10/2026: o bloco tinha `data-bloco="comentario_entrega_ati"`, que não
+        existe no mapa da Irla — o JS escondia todo `data-bloco` fora do mapa, então ele nunca
+        aparecia. A visibilidade vem do painel da Seção 3 (só em Concluída), não do próprio campo."""
+        reg = registro_entrega.objects.create(
+            id_externo='y-vis', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'id="bloco-comentario-entrega"')
+        mapa = regras.mapa_visibilidade()
+        blocos_conhecidos = {b for lista in mapa.values() for b in lista}
+        # Varre o template inteiro (não só o que renderizou aqui) — o quadro de Espaços (acumulado)
+        # tinha o mesmo defeito, só que dentro de um {% if %} que este cenário não abre.
+        import os
+        import re
+        from django.conf import settings
+        caminho = os.path.join(settings.BASE_DIR, 'portal', 'templates', 'portal', 'relatorio_form.html')
+        with open(caminho, encoding='utf-8') as f:
+            fonte = f.read()
+        for bloco in set(re.findall(r'data-bloco="([a-z_]+)"', fonte)):
+            self.assertIn(bloco, blocos_conhecidos, f'data-bloco="{bloco}" fora do mapa — sempre escondido')
+
+    def test_salvar_de_novo_sem_mudar_a_data_nao_gera_nova_edicao(self):
+        """Achado do João, 29/10/2026: a data de entrega era comparada como texto ("2026-09-10")
+        contra o valor do banco (date) — cada "Salvar" gerava uma linha nova, mesmo sem mudança."""
+        from camf.models import registro_entrega_edicao
+        reg = registro_entrega.objects.create(
+            id_externo='y-dt', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        c = self.entrar(self.user_nacab)
+        dados = {'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'concluida',
+                 'situacao_prazo': 'dentro', 'dt_entrega': '2026-09-10', 'qtd_metas_aplicadas': '280'}
+        for _ in range(3):
+            c.post(reverse('portal:relatorio_editar', args=[reg.pk]), dados)
+        self.assertEqual(registro_entrega_edicao.objects.filter(registro_entrega=reg, campo='dt_entrega').count(), 1)
+        self.assertEqual(registro_entrega_edicao.objects.filter(
+            registro_entrega=reg, campo='qtd_metas_aplicadas').count(), 1)
+
+    def test_autosave_registra_edicao_e_agrupa_digitacao(self):
+        """Achado do João, 29/10/2026: os textos não apareciam na trilha porque o salvamento
+        automático gravava antes do "Salvar" (sem registrar). Agora registra — e várias pausas da
+        mesma pessoa no mesmo campo viram UMA linha (do valor original ao último)."""
+        from camf.models import registro_entrega_edicao
+        reg = registro_entrega.objects.create(
+            id_externo='y-auto', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        c = self.entrar(self.user_nacab)
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        for texto in ['Ass', 'Assim', 'Assim mesmo']:
+            c.post(url, {'acao': 'autosave', 'metodologia': texto})
+        edicoes = registro_entrega_edicao.objects.filter(registro_entrega=reg, campo='metodologia')
+        self.assertEqual(edicoes.count(), 1)
+        self.assertIsNone(edicoes.first().valor_anterior)
+        self.assertEqual(edicoes.first().valor_novo, 'Assim mesmo')
+
+    def test_autosave_devolve_token_e_salvar_depois_nao_e_recusado(self):
+        """O autosave muda `dt_atualizacao` (token do aviso de sobrescrita, item 3b) — o JS usa o
+        token devolvido; com ele, o "Salvar" da mesma pessoa passa normalmente."""
+        reg = registro_entrega.objects.create(
+            id_externo='y-tk2', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        c = self.entrar(self.user_nacab)
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        token = c.post(url, {'acao': 'autosave', 'metodologia': 'x'}).json()['token']
+        r = c.post(url, {'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'concluida',
+                         'situacao_prazo': 'dentro', 'metodologia': 'x', 'desafios': 'y',
+                         'dt_atualizacao_esperada': token}, follow=True)
+        self.assertNotContains(r, 'Outra pessoa salvou')
+        reg.refresh_from_db()
+        self.assertEqual(reg.desafios, 'y')
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_anexar_e_remover_evidencia_entra_na_trilha(self):
+        """Achado do João, 29/10/2026: "quem anexou qual produto/critério" — sem schema novo, vai
+        pra `registro_entrega_edicao` com `campo='evidencia:<id>'`."""
+        from camf.models import registro_entrega_edicao
+        reg = registro_entrega.objects.create(
+            id_externo='y-ev', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida')
+        c = self.entrar(self.user_nacab)
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        c.post(url, {'acao': 'evidencia', 'tipo': 'criterio', 'criterio': self.criterio.id,
+                     'arquivo': SimpleUploadedFile('lista.pdf', b'x', 'application/pdf')})
+        ev = registro_entrega_evidencia.objects.get(registro_entrega=reg)
+        anexo = registro_entrega_edicao.objects.get(registro_entrega=reg, campo=f'evidencia:{ev.id}')
+        self.assertEqual(anexo.valor_novo, 'Critério "Dados de Participação": lista.pdf')
+        r = c.get(url)
+        self.assertContains(r, f'anexado por {self.user_nacab.username}')
+
+        c.post(url, {'acao': 'remover_evidencia', 'evidencia_id': ev.id})
+        remocao = registro_entrega_edicao.objects.filter(
+            registro_entrega=reg, campo=f'evidencia:{ev.id}', valor_novo__isnull=True).get()
+        self.assertEqual(remocao.valor_anterior, 'Critério "Dados de Participação": lista.pdf')
+        r = c.get(url)
+        self.assertContains(r, 'Removeu Critério')
+
     def test_legenda_de_edicao_aparece_no_campo(self):
         """Item 3 (27/10/2026): legenda "Preenchido por Fulano em DD/MM HH:MM" embaixo do campo,
         a partir da última linha de `registro_entrega_edicao` daquele campo."""
