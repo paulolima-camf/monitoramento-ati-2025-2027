@@ -5,8 +5,9 @@ Cobre: só `is_staff` acessa; a lista só mostra relatório ENVIADO (rascunho fi
 visualiza evidência de qualquer ATI; marcar "incompleto" zera `enviado_em` e reabre a edição pra
 ATI; marcar "validado" mantém a trava.
 """
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from unittest import mock
 
 from django.urls import reverse
 from django.utils import timezone
@@ -1073,6 +1074,76 @@ class MetasNaoEntreguesFase6(MonitoramentoBase):
                   {'regiao': self.r3.id, 'periodo': '1º Trimestre de 2026'})
         blocos = {b['rotulo']: b for b in r3.context['blocos_view']}
         self.assertEqual(len(blocos['Anexo I.1']['linhas']), 0)
+
+
+class EntregaConcluidaAntesDoVencimento(MonitoramentoBase):
+    """Achado do João, 29/10/2026 (contagem dupla): a janela deixa concluir uma entrega datada
+    antes do mês do vencimento (ex. meta 4 do padrão, vence 31/12, janela desde setembro). A
+    ficha concluída contava pelo mês do relatório e o vencimento, sem ficha no próprio mês, virava
+    "Não entregue" com nota 0 — a mesma entrega duas vezes. Agora a entrega com data conta pelo
+    vencimento (`dt_prevista`), em qualquer mês da janela."""
+
+    PERIODOS_Q3 = ['2026-07', '2026-08', '2026-09']
+    PERIODOS_Q4 = ['2026-10', '2026-11', '2026-12']
+    DEPOIS_DO_PRAZO_Q4 = datetime(2027, 2, 10, 12, 0)   # prazo-limite do 4º tri: 22/01/2027
+
+    def setUp(self):
+        super().setUp()
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-12-31')
+
+    def _concluida(self, periodo, dt_entrega, **extra):
+        return registro_entrega.objects.create(
+            id_externo=f'ant-{periodo}', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio=periodo, dt_prevista=date(2026, 12, 31), n_entrega=1,
+            situacao_execucao='concluida', dt_entrega=dt_entrega, nota_item=Decimal('8.00'),
+            nota_item_sem_pesquisa=Decimal('9.00'), **extra)
+
+    def test_concluida_antes_no_mesmo_trimestre_conta_uma_vez(self):
+        self._concluida('2026-10', '2026-10-20')
+        with mock.patch('django.utils.timezone.now', return_value=self.DEPOIS_DO_PRAZO_Q4):
+            self.assertEqual(_metas_nao_entregues(self.r3, '4º Trimestre de 2026', 'padrao', self.PERIODOS_Q4), [])
+            blocos, resultados, _ = _notas_do_trimestre(self.r3, '4º Trimestre de 2026', 'padrao', self.PERIODOS_Q4)
+        self.assertEqual([l['tipo'] for l in blocos['anexo_i1']], ['registro'])
+        self.assertEqual(resultados['anexo_i1'], Decimal('8.00'))
+
+    def test_concluida_no_trimestre_anterior_conta_no_do_vencimento(self):
+        self._concluida('2026-09', '2026-09-20')
+        blocos_q3, resultados_q3, _ = _notas_do_trimestre(self.r3, '3º Trimestre de 2026', 'padrao', self.PERIODOS_Q3)
+        self.assertEqual(blocos_q3['anexo_i1'], [])
+        self.assertIsNone(resultados_q3['anexo_i1'])
+        with mock.patch('django.utils.timezone.now', return_value=self.DEPOIS_DO_PRAZO_Q4):
+            blocos_q4, resultados_q4, _ = _notas_do_trimestre(self.r3, '4º Trimestre de 2026', 'padrao', self.PERIODOS_Q4)
+        self.assertEqual([l['tipo'] for l in blocos_q4['anexo_i1']], ['registro'])
+        self.assertEqual(resultados_q4['anexo_i1'], Decimal('8.00'))
+
+    def test_antecipada_aparece_so_como_informacao_no_trimestre_da_entrega(self):
+        self._concluida('2026-09', '2026-09-20')
+        fora_q3 = _entregas_atrasadas_fora_do_trimestre(self.r3, 'padrao', self.PERIODOS_Q3)
+        self.assertEqual([l['motivo'] for l in fora_q3['anexo_i1']], ['antecipada'])
+        fora_q4 = _entregas_atrasadas_fora_do_trimestre(self.r3, 'padrao', self.PERIODOS_Q4)
+        self.assertEqual(fora_q4['anexo_i1'], [])
+
+        c = self.entrar(self.user_camf)
+        r = c.get(reverse('portal:revisao_consolidado'), {'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026'})
+        self.assertContains(r, 'concluída antes do prazo, conta na nota do trimestre do vencimento')
+
+    def test_concluida_no_mes_do_vencimento_segue_igual(self):
+        self._concluida('2026-12', '2026-12-15')
+        with mock.patch('django.utils.timezone.now', return_value=self.DEPOIS_DO_PRAZO_Q4):
+            self.assertEqual(_metas_nao_entregues(self.r3, '4º Trimestre de 2026', 'padrao', self.PERIODOS_Q4), [])
+            _blocos, resultados, _ = _notas_do_trimestre(self.r3, '4º Trimestre de 2026', 'padrao', self.PERIODOS_Q4)
+        self.assertEqual(resultados['anexo_i1'], Decimal('8.00'))
+
+    def test_sem_conclusao_continua_nao_entregue_definitivo(self):
+        registro_entrega.objects.create(
+            id_externo='ant-and', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-10', dt_prevista=date(2026, 12, 31), n_entrega=1,
+            situacao_execucao='em_andamento')
+        with mock.patch('django.utils.timezone.now', return_value=self.DEPOIS_DO_PRAZO_Q4):
+            nao_entregues = _metas_nao_entregues(self.r3, '4º Trimestre de 2026', 'padrao', self.PERIODOS_Q4)
+        self.assertEqual(len(nao_entregues), 1)
+        self.assertTrue(nao_entregues[0]['definitivo'])
 
 
 def timezone_localdate():

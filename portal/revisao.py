@@ -895,6 +895,29 @@ def _periodos_do_label(label, grupo):
     return periodos
 
 
+def _intervalo_dos_periodos(periodos):
+    """(primeiro dia, último dia) cobertos por uma lista de 'AAAA-MM' em ordem."""
+    ano_ini, mes_ini = cat.parse_mes(periodos[0])
+    ano_fim, mes_fim = cat.parse_mes(periodos[-1])
+    if mes_fim == 12:
+        fim = date(ano_fim + 1, 1, 1) - timedelta(days=1)
+    else:
+        fim = date(ano_fim, mes_fim + 1, 1) - timedelta(days=1)
+    return date(ano_ini, mes_ini, 1), fim
+
+
+def filtro_do_trimestre(periodos):
+    """Fichas que pertencem a este trimestre. Achado do João, 29/10/2026 (contagem dupla): a
+    janela deixa registrar uma entrega datada ANTES do mês do vencimento (ex. meta 4 do padrão,
+    vence 31/12, janela desde setembro). Filtrar só por `periodo_avaliatorio` punha a nota no
+    trimestre do mês do relatório e deixava o vencimento sem ficha — que virava "Não entregue"
+    com nota 0 no trimestre certo. Entrega com data conta pelo VENCIMENTO (`dt_prevista`, gravada
+    na criação da ficha); sem data (sob demanda, processos da meta 7), pelo mês do relatório."""
+    inicio, fim = _intervalo_dos_periodos(periodos)
+    return (Q(dt_prevista__range=(inicio, fim))
+            | Q(dt_prevista__isnull=True, periodo_avaliatorio__in=periodos))
+
+
 def _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos):
     """Fase 6, itens C/E (16-17/10/2026, refinado 19/10, 22/10 e 23/10/2026): entregas DATADAS
     devidas em algum mês deste período, sem registro Concluído pra aquele mês específico. Dois
@@ -961,6 +984,12 @@ def _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos):
                 meta_padrao_monitoramento=meta, regiao=regiao_obj, periodo_avaliatorio=p_valor))
             if any(r.situacao_execucao == 'concluida' for r in registros_do_periodo):
                 continue  # já tem registro Concluído — vira linha 'registro' normal, não aqui
+            # 29/10/2026: concluída ANTES do mês do vencimento (outro `periodo_avaliatorio`, mesma
+            # entrega pela `dt_prevista`) também cumpre — ver `filtro_do_trimestre`.
+            if registro_entrega.objects.filter(
+                    meta_padrao_monitoramento=meta, regiao=regiao_obj, dt_prevista=mp.data_prevista,
+                    situacao_execucao='concluida').exists():
+                continue
             tem_rascunho_real = any(r.situacao_execucao for r in registros_do_periodo)
             # 23/10/2026, achado do João: "Pendente" (rascunho existe, mas não concluiu a tempo)
             # é a MESMA coisa que "Não Entregue" pro efeito prático (nota 0) — a palavra "Pendente"
@@ -1009,7 +1038,7 @@ def _notas_do_trimestre(regiao_obj, periodo_sel, grupo, periodos):
     fim_periodo = cat.intervalo_do_periodo(periodo_sel, grupo)[1]
     limite = cat.prazo_limite_ati(fim_periodo, grupo)
     registros = (registro_entrega.objects
-                .filter(regiao=regiao_obj, situacao_execucao='concluida', periodo_avaliatorio__in=periodos)
+                .filter(filtro_do_trimestre(periodos), regiao=regiao_obj, situacao_execucao='concluida')
                 .select_related('meta_padrao_monitoramento'))
     nao_entregues = _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos)
 
@@ -1061,29 +1090,35 @@ def _entregas_atrasadas_fora_do_trimestre(regiao_obj, grupo, periodos):
     `_notas_do_trimestre`) — mas precisa aparecer, só pra contexto/transparência, numa lista
     PRÓPRIA, nos DOIS trimestres: no original (mostrando que foi resolvida tardiamente, mesmo sem
     mudar o 0 que já está em "Não Entregue" lá) e no trimestre em que a entrega de fato aconteceu
-    (mostrando que chegou aqui mas não conta pra nota DESTE trimestre)."""
-    ano_ini, mes_ini = cat.parse_mes(periodos[0])
-    ano_fim, mes_fim = cat.parse_mes(periodos[-1])
-    inicio = date(ano_ini, mes_ini, 1)
-    if mes_fim == 12:
-        fim = date(ano_fim + 1, 1, 1) - timedelta(days=1)
-    else:
-        fim = date(ano_fim, mes_fim + 1, 1) - timedelta(days=1)
+    (mostrando que chegou aqui mas não conta pra nota DESTE trimestre).
 
+    29/10/2026 (contagem dupla): o mês de referência de uma entrega com data é o do VENCIMENTO
+    (`dt_prevista`), não o do relatório — mesma régua de `filtro_do_trimestre`. Concluída ANTES do
+    trimestre do vencimento aparece aqui como 'antecipada' no trimestre em que foi entregue (conta
+    no do vencimento); no trimestre do vencimento ela é uma linha normal, não entra nesta lista."""
+    inicio, fim = _intervalo_dos_periodos(periodos)
     candidatos = (registro_entrega.objects
-                 .filter(Q(periodo_avaliatorio__in=periodos) | Q(dt_entrega__range=(inicio, fim)),
+                 .filter(Q(periodo_avaliatorio__in=periodos) | Q(dt_entrega__range=(inicio, fim))
+                         | Q(dt_prevista__range=(inicio, fim)),
                          regiao=regiao_obj, situacao_execucao='concluida', dt_entrega__isnull=False)
                  .exclude(periodo_avaliatorio__isnull=True)
                  .select_related('meta_padrao_monitoramento'))
     blocos = {'anexo_i1': [], 'participacao_informada': []}
     for reg in candidatos:
         mes_entrega_valor = cat.mes_valor(reg.dt_entrega.year, reg.dt_entrega.month)
-        original_no_trimestre = reg.periodo_avaliatorio in periodos
+        mes_referencia = (cat.mes_valor(reg.dt_prevista.year, reg.dt_prevista.month)
+                          if reg.dt_prevista else reg.periodo_avaliatorio)
+        original_no_trimestre = mes_referencia in periodos
         entrega_no_trimestre = mes_entrega_valor in periodos
         if original_no_trimestre and not entrega_no_trimestre:
+            if reg.dt_entrega < inicio:
+                continue  # antecipada vinda de trimestre anterior: aqui conta como linha normal
             linha = {'reg': reg, 'motivo': 'entregue_tarde', 'mes_entrega_real': mes_entrega_valor}
         elif entrega_no_trimestre and not original_no_trimestre:
-            linha = {'reg': reg, 'motivo': 'de_trimestre_anterior'}
+            if mes_referencia > periodos[-1]:
+                linha = {'reg': reg, 'motivo': 'antecipada'}
+            else:
+                linha = {'reg': reg, 'motivo': 'de_trimestre_anterior'}
         else:
             continue  # os dois dentro (caso normal) ou os dois fora (não é deste trimestre)
         blocos['participacao_informada' if _eh_pi(reg.meta_padrao_monitoramento) else 'anexo_i1'].append(linha)

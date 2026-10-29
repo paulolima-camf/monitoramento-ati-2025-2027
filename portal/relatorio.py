@@ -686,8 +686,9 @@ def relatorio_lista_view(request):
     while (ano_t, mes_t) <= (tri_fim.year, tri_fim.month):
         meses_trimestre.append(cat.mes_valor(ano_t, mes_t))
         ano_t, mes_t = (ano_t + 1, 1) if mes_t == 12 else (ano_t, mes_t + 1)
+    from portal.revisao import filtro_do_trimestre
     notas_tri = list(_registros_da_conta(insts).filter(
-        regiao__in=regioes_mostrar, periodo_avaliatorio__in=meses_trimestre,
+        filtro_do_trimestre(meses_trimestre), regiao__in=regioes_mostrar,
         situacao_execucao='concluida', nota_item__isnull=False).values_list('nota_item', flat=True))
     nota_media_trimestre = round(sum(notas_tri) / len(notas_tri), 2) if notas_tri else None
 

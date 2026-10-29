@@ -97,14 +97,15 @@
   {% if b.atrasadas %}
   <div class="table-wrap">
     <table class="data">
-      <thead><tr><th colspan="2">Entregas atrasadas de outro trimestre (não contam pra nota deste período)</th></tr></thead>
+      <thead><tr><th colspan="2">Entregas de outro trimestre (não contam pra nota deste período)</th></tr></thead>
       <tbody>
         {% for l in b.atrasadas %}
         <tr>
           <td><a href="{% url 'portal:revisao_detalhe' l.reg.pk %}" title="{{ l.reg.meta_padrao_monitoramento.descricao }}">{{ l.reg.meta_padrao_monitoramento.codigo }}</a></td>
           <td class="field-hint">
             {% if l.motivo == 'entregue_tarde' %}Prevista pra {{ l.reg.periodo_avaliatorio }}, entregue tardiamente em {{ l.mes_entrega_real }} — não conta pra nota deste trimestre.
-            {% else %}Originalmente prevista pra {{ l.reg.periodo_avaliatorio }} (outro trimestre) — entregue aqui, mas não conta pra nota deste trimestre.{% endif %}
+            {% elif l.motivo == 'antecipada' %}Vence em {{ l.reg.dt_prevista|date:"d/m/Y" }} — concluída antes do prazo, conta na nota do trimestre do vencimento.
+              {% else %}Originalmente prevista pra {{ l.reg.periodo_avaliatorio }} (outro trimestre) — entregue aqui, mas não conta pra nota deste trimestre.{% endif %}
           </td>
         </tr>
         {% endfor %}
