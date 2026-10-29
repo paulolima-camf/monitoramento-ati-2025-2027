@@ -1103,6 +1103,8 @@ def _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos):
                            data_prevista__year=ano, data_prevista__month=mes)
                    .select_related('meta_padrao_monitoramento'))
         for mp in entregas:
+            if cat.cumprida_no_legado(mp):
+                continue   # entregue no sistema legado (29/10/2026) — ver cat.ENTREGAS_CUMPRIDAS_NO_LEGADO
             meta = mp.meta_padrao_monitoramento
             registros_do_periodo = list(registro_entrega.objects.filter(
                 meta_padrao_monitoramento=meta, regiao=regiao_obj, periodo_avaliatorio=p_valor))

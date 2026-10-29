@@ -1342,6 +1342,33 @@ class ParMeta7Complementar(MonitoramentoBase):
         self.assertContains(r, 'data-par-processos="1,2,3"')
 
 
+class EntregaCumpridaNoLegado(MonitoramentoBase):
+    """Decisão do João, 29/10/2026: a meta 14 do padrão (reuniões para a manifestação técnica da
+    EG, 30/11/2026) já foi entregue no sistema legado — não aparece no sistema novo, nem gera
+    "Não entregue". A mesma reunião na R1/R2 (meta 16) continua valendo."""
+
+    def setUp(self):
+        super().setUp()
+        from camf.models import meta_padrao_monitoramento
+        self.meta14 = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='14', descricao='Reuniões EG', produto_principal='Ata', peso=1)
+        meta_prazo.objects.create(meta_padrao_monitoramento=self.meta14, n_entrega=1, data_prevista='2026-11-30')
+        self.meta16_r1r2 = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='r1r2', codigo='16', descricao='Reuniões EG', produto_principal='Ata', peso=1)
+        meta_prazo.objects.create(meta_padrao_monitoramento=self.meta16_r1r2, n_entrega=1, data_prevista='2026-11-30')
+
+    def test_meta_14_do_padrao_nao_aparece_nem_vira_nao_entregue(self):
+        self.assertNotIn(self.meta14, cat.metas_do_mes_com_preview(2026, 11, self.r3))
+        with mock.patch('django.utils.timezone.now', return_value=datetime(2027, 2, 10, 12, 0)):
+            linhas = _metas_nao_entregues(self.r3, '4º Trimestre de 2026', 'padrao',
+                                          ['2026-10', '2026-11', '2026-12'])
+        self.assertNotIn(self.meta14, [l['meta'] for l in linhas])
+
+    def test_meta_16_da_r1r2_continua_valendo(self):
+        self.assertIn(self.meta16_r1r2,
+                      [p.meta_padrao_monitoramento for p in cat.prazos_do_mes(2026, 11, 'r1r2')])
+
+
 def timezone_localdate():
     from django.utils import timezone
     return timezone.now().date()

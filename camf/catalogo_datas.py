@@ -164,6 +164,20 @@ GAP_CICLO_LONGO = 3   # meses — a partir daqui a janela abre logo após a entr
                       # meses sem aparecer em lugar nenhum entre uma entrega e a próxima).
 
 
+# Entregas do catálogo já cumpridas no sistema legado, que não aparecem no sistema novo — nem no
+# Panorama, nem como "Em branco"/"Não entregue" no quadro do trimestre (decisão do João, 29/10/2026).
+# (grupo, código da meta, n_entrega). Padrão, meta 14 (reuniões para a manifestação técnica da EG
+# sobre divisão de recursos, 30/11/2026): já entregue e resolvida no legado. A meta 16 da R1/R2,
+# a mesma reunião, continua valendo.
+ENTREGAS_CUMPRIDAS_NO_LEGADO = {('padrao', '14', 1)}
+
+
+def cumprida_no_legado(prazo):
+    """True se este `meta_prazo` está em `ENTREGAS_CUMPRIDAS_NO_LEGADO`."""
+    meta = prazo.meta_padrao_monitoramento
+    return (meta.grupo_plano_trabalho, meta.codigo, prazo.n_entrega) in ENTREGAS_CUMPRIDAS_NO_LEGADO
+
+
 def _janelas_todas_entregas(grupo):
     """[(meta_prazo, início_idx, fim_idx), ...] — a janela de TODAS as entregas datadas do grupo,
     sem filtrar por mês. Aplica a regra de janela (início do trimestre da entrega, sem sobrepor a
@@ -206,8 +220,10 @@ def _janelas_todas_entregas(grupo):
                 inicio_janela = prev_idx + 1
             else:
                 inicio_janela = max(tri_idx, prev_idx + 1)
-        resultado.append((p, inicio_janela, entrega_idx))
         prev_idx = entrega_idx
+        if cumprida_no_legado(p):
+            continue
+        resultado.append((p, inicio_janela, entrega_idx))
     return resultado
 
 
