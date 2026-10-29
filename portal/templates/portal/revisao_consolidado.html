@@ -75,6 +75,7 @@
             {% elif l.situacao == 'nao_entregue' and l.definitivo %}<span class="pill pill-bad" title="Prazo contratual já vencido — trava a nota em 0 pra sempre neste trimestre.">Não entregue</span>
             {% elif l.situacao == 'nao_entregue' %}<a href="{% url 'portal:revisao_individual' l.registro.pk %}"><span class="pill pill-muted" title="Rascunho da ATI existe, ainda não concluído — nota 0 por ora, mas vira nota real sozinha se for concluída antes do prazo contratual.">Não entregue</span></a>
             {% else %}<span class="pill pill-muted" title="Mês já vencido, nenhum registro da ATI ainda — provisório, dá tempo até o prazo contratual acima.">Em branco/Sem Registro</span>{% endif %}
+            {% if l.observacao %}<div class="field-hint">{{ l.observacao }}</div>{% endif %}
           </td>
           <td>{{ l.nota_contribuicao|default_if_none:"—" }}</td>
           <td>{{ l.peso }}</td>

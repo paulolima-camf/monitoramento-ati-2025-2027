@@ -221,6 +221,32 @@ def _nome_criterio_edicao(campo):
     return f'"{nome}"' if nome else campo
 
 
+def _avisos_sem_data(grupo):
+    """`{meta_id: {'par': '17', 'processos': [1, 2, 3]}}` para as metas 100% sem data do grupo —
+    alimenta o aviso da ficha ao marcar "Concluída" (pedido do João, 29/10/2026): sem data, a meta
+    entra na nota do trimestre do mês do relatório; e, no par 7 ↔ 17 (padrão) / 7 ↔ 14 (R1/R2),
+    nos processos 1 a 3, a outra meta do par passa a ser cobrada no mesmo trimestre
+    (`portal.revisao._pares_complementares_pendentes`). `par` vazio = meta sem par."""
+    com_data = set(meta_prazo.objects
+                   .filter(meta_padrao_monitoramento__grupo_plano_trabalho=grupo, data_prevista__isnull=False)
+                   .values_list('meta_padrao_monitoramento_id', flat=True))
+    metas = (meta_padrao_monitoramento.objects
+             .filter(grupo_plano_trabalho=grupo, espelha_meta__isnull=True)
+             .exclude(id__in=com_data).select_related('sugere_processo_de'))
+    avisos = {}
+    for meta in metas:
+        avisos[meta.id] = {'par': '', 'processos': []}
+    for comp in metas:
+        if comp.sugere_processo_de_id is None:
+            continue
+        processos = sorted(meta_prazo.objects.filter(meta_padrao_monitoramento=comp, rotulo__isnull=False)
+                           .values_list('n_entrega', flat=True))
+        avisos[comp.id] = {'par': comp.sugere_processo_de.codigo, 'processos': processos}
+        if comp.sugere_processo_de_id in avisos:
+            avisos[comp.sugere_processo_de_id] = {'par': comp.codigo, 'processos': processos}
+    return avisos
+
+
 def _exibir_edicao(edicao):
     """(rótulo do campo, valor anterior, valor novo) como a tela mostra — a tabela guarda o nome
     da coluna e o valor cru (`situacao_execucao`, `concluida`, `True`, `2026-09-10`). Anexos
@@ -1097,6 +1123,7 @@ def relatorio_novo_view(request):
         # As regiões de uma ATI são sempre do mesmo grupo — o aviso de entrega antecipada usa o
         # calendário de trimestres dele (29/10/2026).
         'grupo_conta': regioes[0].grupo_plano_trabalho if regioes else '',
+        'avisos_sem_data': _avisos_sem_data(regioes[0].grupo_plano_trabalho) if regioes else {},
         'tipos_plano': tipos_plano,
         'meses': meses,
         'catalogo_mes': catalogo_mes,
@@ -1519,6 +1546,8 @@ def relatorio_editar_view(request, pk):
         'prazo_sugerido': prazo_sugerido,
         'exec_sugerido': exec_sugerido,
         'vence_neste_mes': vence_neste_mes,
+        'aviso_sem_data': _avisos_sem_data(registro.regiao.grupo_plano_trabalho).get(
+            registro.meta_padrao_monitoramento_id),
         'devolucao_restrita': criterios_editaveis is not None,
         'devolvida': _devolvida(registro),
         'motivos_nota_camf': _motivos_nota_camf(registro, criterios_info) if _devolvida(registro) else [],

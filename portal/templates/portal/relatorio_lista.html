@@ -130,6 +130,7 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
               {% elif l.situacao == 'nao_entregue' and l.definitivo %}<span class="pill pill-bad" title="Prazo contratual do trimestre já vencido — trava a nota em 0 pra sempre neste trimestre.">Não entregue</span>
               {% elif l.situacao == 'nao_entregue' %}<span class="pill pill-muted" title="Ainda não concluída — nota 0 por ora, mas vira nota real sozinha se for concluída antes do prazo contratual do trimestre.">Não entregue</span>
               {% else %}<span class="pill pill-muted" title="Mês já vencido e nenhum registro foi criado ainda — provisório, ainda dá tempo de preencher antes do prazo contratual do trimestre.">Em branco/Sem Registro</span>{% endif %}
+            {% if l.observacao %}<div class="field-hint">{{ l.observacao }}</div>{% endif %}
             </td>
             <td>{{ l.nota_contribuicao|default_if_none:"—" }}</td>
             <td>{{ l.nota_contribuicao_sem_pesquisa|default_if_none:"—" }}</td>

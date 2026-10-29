@@ -1265,6 +1265,83 @@ class PeriodoDeTesteR1R2(MonitoramentoBase):
         self.assertNotContains(c.get(url, {'regiao': self.r3.id, 'periodo': '3º Trimestre de 2026'}), 'Período de teste')
 
 
+class ParMeta7Complementar(MonitoramentoBase):
+    """Decisão do João, 29/10/2026: a meta 7 e a 17 (padrão) / 14 (R1/R2) são complementares nos
+    processos decisórios 1 a 3. Uma concluída no trimestre, a outra do mesmo processo passa a ser
+    cobrada no mesmo trimestre — nos dois sentidos. Plano Participativo e Assembleia Final fora."""
+
+    Q4 = ['2026-10', '2026-11', '2026-12']
+
+    def setUp(self):
+        super().setUp()
+        from camf.models import meta_padrao_monitoramento
+        for n in range(1, 6):
+            meta_prazo.objects.create(meta_padrao_monitoramento=self.meta_pad, n_entrega=n,
+                                      data_prevista=None, rotulo=f'({n}) Processo {n}')
+        self.meta17 = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='17', descricao='Material para a decisão',
+            produto_principal='Material', peso=1, sugere_processo_de=self.meta_pad)
+        for n in range(1, 4):
+            meta_prazo.objects.create(meta_padrao_monitoramento=self.meta17, n_entrega=n,
+                                      data_prevista=None, rotulo=f'({n}) Processo {n}')
+
+    def _ficha(self, meta, n, execucao='concluida', periodo='2026-10'):
+        return registro_entrega.objects.create(
+            id_externo=f'par-{meta.codigo}-{n}-{execucao}', origem='NACAB-R3', meta_padrao_monitoramento=meta,
+            regiao=self.r3, periodo_avaliatorio=periodo, n_entrega=n, situacao_execucao=execucao,
+            dt_entrega='2026-10-20', nota_item=Decimal('8.00'))
+
+    def _pendentes(self):
+        return [l for l in _metas_nao_entregues(self.r3, '4º Trimestre de 2026', 'padrao', self.Q4)
+                if l.get('observacao')]
+
+    def test_meta_7_concluida_cobra_a_17_do_mesmo_processo(self):
+        self._ficha(self.meta_pad, 2)
+        linhas = self._pendentes()
+        self.assertEqual([(l['meta'].codigo, l['situacao']) for l in linhas], [('17', 'sem_registro')])
+        self.assertIn('Complementar à meta 7', linhas[0]['observacao'])
+
+    def test_caminho_inverso_17_concluida_cobra_a_7(self):
+        self._ficha(self.meta17, 1)
+        self.assertEqual([l['meta'].codigo for l in self._pendentes()], ['7'])
+
+    def test_17_em_andamento_vira_nao_entregue_provisorio(self):
+        self._ficha(self.meta_pad, 2)
+        self._ficha(self.meta17, 2, execucao='em_andamento')
+        linha = self._pendentes()[0]
+        self.assertEqual((linha['situacao'], linha['definitivo']), ('nao_entregue', False))
+
+    def test_as_duas_concluidas_nao_cobram_nada(self):
+        self._ficha(self.meta_pad, 3)
+        self._ficha(self.meta17, 3)
+        self.assertEqual(self._pendentes(), [])
+
+    def test_plano_participativo_e_assembleia_ficam_fora(self):
+        self._ficha(self.meta_pad, 4)
+        self._ficha(self.meta_pad, 5)
+        self.assertEqual(self._pendentes(), [])
+
+    def test_depois_do_prazo_vira_zero_definitivo_na_nota(self):
+        self._ficha(self.meta_pad, 2)
+        with mock.patch('django.utils.timezone.now', return_value=datetime(2027, 2, 10, 12, 0)):
+            blocos, _r, _s = _notas_do_trimestre(self.r3, '4º Trimestre de 2026', 'padrao', self.Q4)
+        linha = next(l for l in blocos['anexo_i1'] if l['tipo'] == 'nao_entregue')
+        self.assertEqual(linha['meta'], self.meta17)
+        self.assertTrue(linha['definitivo'])
+        self.assertEqual(linha['nota_contribuicao'], Decimal('0'))
+
+    def test_ficha_leva_os_dados_do_aviso_do_par(self):
+        from portal.relatorio import _avisos_sem_data
+        avisos = _avisos_sem_data('padrao')
+        self.assertEqual(avisos[self.meta_pad.id], {'par': '17', 'processos': [1, 2, 3]})
+        self.assertEqual(avisos[self.meta17.id], {'par': '7', 'processos': [1, 2, 3]})
+        reg = self._ficha(self.meta_pad, 2, execucao='em_andamento')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'data-sem-data="1"')
+        self.assertContains(r, 'data-par="17"')
+        self.assertContains(r, 'data-par-processos="1,2,3"')
+
+
 def timezone_localdate():
     from django.utils import timezone
     return timezone.now().date()

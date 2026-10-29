@@ -1142,6 +1142,53 @@ def _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos):
                               'definitivo': definitivo, 'registro': registro_exibido,
                               'disponivel': mes_disponivel or bool(registros_do_periodo),
                               'data_prevista': mp.data_prevista})
+    resultado.extend(_pares_complementares_pendentes(regiao_obj, grupo, periodos, trimestre_fechado,
+                                                     desconsideradas))
+    return resultado
+
+
+def _pares_complementares_pendentes(regiao_obj, grupo, periodos, trimestre_fechado, desconsideradas):
+    """Metas complementares sem data (decisão do João, 29/10/2026): a meta 7 e a 17 (padrão) / 14
+    (R1/R2) andam juntas nos processos decisórios 1 a 3 — o par vem de `sugere_processo_de` e os
+    processos, dos rótulos da meta complementar (Plano Participativo e Assembleia Final ficam de
+    fora). Se uma das duas foi concluída no trimestre num processo e a outra não, a outra entra
+    como "Não entregue", nos dois sentidos, com a mesma régua das metas com data: sem ficha =
+    "Em branco" enquanto o trimestre está aberto; ficha não concluída = nota 0 provisória; prazo
+    contratual vencido = 0 definitivo."""
+    from camf.models import meta_padrao_monitoramento
+    resultado = []
+    for comp in (meta_padrao_monitoramento.objects
+                 .filter(grupo_plano_trabalho=grupo, sugere_processo_de__isnull=False)
+                 .select_related('sugere_processo_de')):
+        base = comp.sugere_processo_de
+        rotulos = dict(meta_prazo.objects.filter(meta_padrao_monitoramento=comp, rotulo__isnull=False)
+                       .values_list('n_entrega', 'rotulo'))
+        for concluida, cobrada in ((base, comp), (comp, base)):
+            for n, rotulo in sorted(rotulos.items()):
+                feita = (registro_entrega.objects
+                         .filter(meta_padrao_monitoramento=concluida, regiao=regiao_obj, n_entrega=n,
+                                 situacao_execucao='concluida', periodo_avaliatorio__in=periodos)
+                         .order_by('periodo_avaliatorio').first())
+                if feita is None:
+                    continue
+                fichas = list(registro_entrega.objects.filter(
+                    meta_padrao_monitoramento=cobrada, regiao=regiao_obj, n_entrega=n,
+                    periodo_avaliatorio__in=periodos))
+                if any(r.situacao_execucao == 'concluida' for r in fichas):
+                    continue
+                periodo = feita.periodo_avaliatorio
+                if (cobrada.id, periodo) in desconsideradas:
+                    continue
+                if trimestre_fechado:
+                    situacao, definitivo = 'nao_entregue', True
+                elif any(r.situacao_execucao for r in fichas):
+                    situacao, definitivo = 'nao_entregue', False
+                else:
+                    situacao, definitivo = 'sem_registro', False
+                resultado.append({
+                    'meta': cobrada, 'periodo': periodo, 'situacao': situacao, 'definitivo': definitivo,
+                    'registro': fichas[0] if fichas else None, 'disponivel': True, 'data_prevista': None,
+                    'observacao': f'Complementar à meta {concluida.codigo}, concluída no processo {rotulo}'})
     return resultado
 
 
@@ -1184,6 +1231,7 @@ def _notas_do_trimestre(regiao_obj, periodo_sel, grupo, periodos):
         linha = {'tipo': 'nao_entregue', 'situacao': ne['situacao'], 'definitivo': ne['definitivo'],
                  'meta': ne['meta'], 'periodo': ne['periodo'], 'regiao': regiao_obj, 'registro': ne['registro'],
                  'peso': ne['meta'].peso, 'disponivel': ne['disponivel'], 'data_prevista': ne['data_prevista'],
+                 'observacao': ne.get('observacao', ''),
                  'nota_contribuicao': nota, 'nota_contribuicao_sem_pesquisa': nota,
                  '_ordem': (_chave_codigo(ne['meta'].codigo), ne['data_prevista'] or date.min)}
         blocos['participacao_informada' if _eh_pi(ne['meta']) else 'anexo_i1'].append(linha)
