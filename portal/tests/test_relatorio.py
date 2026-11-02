@@ -843,7 +843,9 @@ class EnvioRelatorio(MonitoramentoBase):
         self.assertEqual(r.status_code, 200)
         reg.refresh_from_db()
         self.assertIsNotNone(reg.enviado_em)
-        self.assertEqual(reg.preenchido_por, self.user_nacab)
+        # Quem enviou fica no histórico; `preenchido_por` é de quem escreveu (02/11/2026, gestor).
+        self.assertTrue(registro_entrega_historico.objects.filter(
+            registro_entrega=reg, tipo_evento='enviado', usuario=self.user_nacab).exists())
         # depois de travado, nem "salvar rascunho" nem "anexar evidência" fazem efeito
         c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {'situacao_execucao': 'em_andamento'})
         reg.refresh_from_db()

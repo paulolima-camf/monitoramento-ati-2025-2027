@@ -15,7 +15,7 @@
   </div>
   <div class="btn-row-sm">
     <a class="btn btn-ghost btn-sm" href="{% url tabela.rota_lista tabela.slug %}">Ver o que já está salvo</a>
-    <a class="btn btn-ghost btn-sm" href="{% url 'portal:conferencia' %}">Conferência das somas</a>
+    {% if e_gestor %}<a class="btn btn-ghost btn-sm" href="{% url 'portal:conferencia' %}">Conferência das somas</a>{% endif %}
   </div>
 </div>
 

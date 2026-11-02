@@ -701,13 +701,17 @@
   <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}?mes={{ registro.periodo_avaliatorio }}">Voltar ao panorama</a>
   {% if pode_editar %}
   <button type="submit" form="form-relatorio" class="btn btn-secondary">Salvar rascunho</button>
-  {% if devolvida %}
+  {% if devolvida and e_gestor %}
   <form method="post" action="{% url 'portal:relatorio_enviar' registro.pk %}" class="form-inline"
         onsubmit="return confirm('Enviar a devolutiva para a CAMF? A edição fica travada até a nova avaliação.')">
     {% csrf_token %}<button type="submit" class="btn btn-primary">Enviar devolutiva</button>
   </form>
-  {% else %}
+  {% elif devolvida %}
+  <span class="field-hint">Depois de corrigir, o gestor da ATI envia a devolutiva para a CAMF.</span>
+  {% elif e_gestor %}
   <span class="field-hint">O envio para a CAMF é feito no panorama, pela linha deste relatório.</span>
+  {% else %}
+  <span class="field-hint">O envio para a CAMF é feito pelo gestor da ATI, no panorama.</span>
   {% endif %}
   {% if not devolucao_restrita %}<span class="field-hint" id="autosave-status" aria-live="polite"></span>{% endif %}
   {% endif %}

@@ -217,10 +217,11 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
           <td>{% if l.registro and l.registro.situacao_execucao %}<span class="pill {{ l.registro.situacao_execucao|classe_execucao }}">{{ l.registro.get_situacao_execucao_display }}</span>{% else %}—{% endif %}</td>
           <td>{% include 'portal/_relatorio_estado_pill.html' with estado=l.estado l=l %}</td>
           <td class="acoes">
-            {% if l.pode_enviar %}
+            {% if l.pode_enviar and e_gestor %}
             <form method="post" action="{% url 'portal:relatorio_enviar' l.registro.pk %}" class="inline-form form-enviar" data-faltando="{{ l.faltando|join:', ' }}" data-gera-atraso="{% if l.gera_atraso %}1{% endif %}" data-antecipada="{% if l.registro.entrega_antecipada %}{{ l.registro.dt_prevista|date:'d/m/Y' }}{% endif %}">
               {% csrf_token %}<button type="submit" class="btn btn-primary btn-sm">Enviar</button>
             </form>
+            {% elif l.pode_enviar %}<span class="field-hint">Aguardando o gestor enviar</span>
             {% endif %}
           </td>
         </tr>
@@ -254,10 +255,11 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
             <td>{{ l.regiao.codigo }}</td>
             <td>{% include 'portal/_relatorio_estado_pill.html' with estado=l.estado l=l %}</td>
             <td class="acoes">
-              {% if l.pode_enviar %}
+              {% if l.pode_enviar and e_gestor %}
               <form method="post" action="{% url 'portal:relatorio_enviar' l.registro.pk %}" class="inline-form form-enviar" data-faltando="{{ l.faltando|join:', ' }}">
                 {% csrf_token %}<button type="submit" class="btn btn-primary btn-sm">Enviar</button>
               </form>
+              {% elif l.pode_enviar %}<span class="field-hint">Aguardando o gestor enviar</span>
               {% elif not l.liberada %}<span class="field-hint">Só no último mês do trimestre</span>{% endif %}
             </td>
           </tr>

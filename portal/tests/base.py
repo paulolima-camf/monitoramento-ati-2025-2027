@@ -118,13 +118,22 @@ class CenarioPortal(TestCase):
         grupo_ati = Group.objects.create(name='ATI')
         Group.objects.create(name='CAMF')
 
+        # `user_nacab` e `user_guaicuy` são GESTORES (desde 02/11/2026): a suíte inteira foi escrita
+        # com eles fazendo tudo o que a ATI faz, inclusive enviar o relatório e abrir a
+        # Conferência — que passaram a ser só do gestor. O que o analista NÃO pode é testado com
+        # `analista_nacab`, só no grupo ATI (ver test_gestor.py).
+        grupo_gestor = Group.objects.create(name='Gestor ATI')
         cls.user_nacab = User.objects.create_user('user.nacab', password=SENHA_DE_TESTE)
-        cls.user_nacab.groups.add(grupo_ati)
+        cls.user_nacab.groups.add(grupo_ati, grupo_gestor)
         usuario_instituicao.objects.create(usuario=cls.user_nacab, instituicao=cls.nacab)
 
         cls.user_guaicuy = User.objects.create_user('user.guaicuy', password=SENHA_DE_TESTE)
-        cls.user_guaicuy.groups.add(grupo_ati)
+        cls.user_guaicuy.groups.add(grupo_ati, grupo_gestor)
         usuario_instituicao.objects.create(usuario=cls.user_guaicuy, instituicao=cls.guaicuy)
+
+        cls.analista_nacab = User.objects.create_user('analista.nacab', password=SENHA_DE_TESTE)
+        cls.analista_nacab.groups.add(grupo_ati)
+        usuario_instituicao.objects.create(usuario=cls.analista_nacab, instituicao=cls.nacab)
 
         # a CAMF: `is_staff` e sem vínculo de instituição, como as contas reais da equipe
         cls.user_camf = User.objects.create_user('user.camf', password=SENHA_DE_TESTE,

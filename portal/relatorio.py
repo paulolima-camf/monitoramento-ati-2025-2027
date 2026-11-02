@@ -37,7 +37,7 @@ from camf.models import (criterio_qualidade_meta, meta_padrao_monitoramento,
                          registro_entrega_edicao, registro_entrega_espaco, registro_entrega_evidencia,
                          registro_entrega_historico)
 
-from .views import escopo_do_usuario, instituicoes_do_usuario
+from .views import e_gestor, escopo_do_usuario, instituicoes_do_usuario, msg_so_gestor
 
 # Campos de texto do relatório (nome do input = nome do campo no model).
 CAMPOS_TEXTO = ['justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos',
@@ -823,15 +823,22 @@ def relatorio_enviar_view(request, pk):
     ATI às vezes entrega parcialmente, e travar o envio só forçava "completar" artificialmente ou
     represava o relatório indefinidamente — mesmo padrão que "Salvar rascunho" já seguia (avisa,
     não bloqueia). O JS do panorama pede confirmação explícita antes do POST quando está
-    incompleto; aqui só varia a mensagem."""
+    incompleto; aqui só varia a mensagem.
+
+    Só o GESTOR da ATI envia (decisão do Paulo, 02/11/2026) — vale para o envio do panorama e para
+    a "Enviar devolutiva" do formulário, que postam aqui. O analista escreve e salva rascunho.
+    Por isso o envio deixou de gravar `preenchido_por`: ele é de quem ESCREVEU (o salvar grava), e
+    sobrescrever com quem clicou trocaria o nome do analista pelo do gestor. Quem enviou fica no
+    evento 'enviado' do histórico."""
     insts = instituicoes_do_usuario(request.user)
     registro = get_object_or_404(_registros_da_conta(insts), pk=pk)
-    if request.method == 'POST' and registro.enviado_em is None:
+    if request.method == 'POST' and not e_gestor(request.user):
+        messages.error(request, msg_so_gestor('O envio para a CAMF é feito pelo gestor da ATI.'))
+    elif request.method == 'POST' and registro.enviado_em is None:
         faltando = _campos_faltando(registro)
         with transaction.atomic():
             registro.enviado_em = timezone.now()
-            registro.preenchido_por = request.user
-            registro.save(update_fields=['enviado_em', 'preenchido_por'])
+            registro.save(update_fields=['enviado_em'])
             registro_entrega_historico.objects.create(
                 registro_entrega=registro, tipo_evento='enviado', usuario=request.user)
         if faltando:

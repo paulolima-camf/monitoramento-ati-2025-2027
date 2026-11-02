@@ -228,6 +228,10 @@ ter quantas contas precisar. Três passos, todos no `/admin/`:
    Catálogos, avaliação de desempenho e monitoramento continuam exclusivos da CAMF.
 3. **Vincular à instituição** em *Usuário ↔ Instituição*. É esse vínculo que define o que a pessoa
    enxerga: sem ele o portal não mostra nada, e com ele a pessoa só vê o dado da própria ATI.
+4. **Se for gestor da ATI, pôr também no grupo `Gestor ATI`.** Só o gestor vê a tela
+   *Conferência* e **envia** o relatório mensal à CAMF (inclusive a devolutiva); os demais
+   escrevem e salvam rascunho. Pode haver mais de um gestor por ATI. ⚠️ **ATI sem nenhum gestor
+   não consegue enviar relatório.** O grupo é criado pelo `seed_grupos_permissoes`.
 
 O escopo por instituição vale em toda consulta do portal e do admin — não é filtro de tela, é
 filtro de queryset.

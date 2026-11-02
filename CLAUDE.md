@@ -184,7 +184,9 @@ ATI/ano/semestre/trimestre/mês) — não foi feita ainda.
 - **ATIs:** uma conta por pessoa, padrão `nome.ati` (`rodrigo.nacab`). Criada à mão no `/admin/`:
   (1) criar usuário — `is_staff` não é necessário, o portal tem login próprio; (2) pôr no grupo
   `ATI` (add/change/view, sem delete, só nas tabelas da ATI); (3) vincular à instituição em
-  *Usuário ↔ Instituição* — é esse vínculo que define o que a pessoa enxerga.
+  *Usuário ↔ Instituição* — é esse vínculo que define o que a pessoa enxerga; (4) se for gestor,
+  grupo `Gestor ATI` também — só ele vê a Conferência e envia o relatório mensal (inclusive a
+  devolutiva). Regra em `portal.views.e_gestor`; esconder botão não basta, as views recusam.
 
 ## Documentação de projeto
 
