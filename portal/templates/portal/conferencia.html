@@ -102,18 +102,21 @@
 <div class="panel">
   <div class="panel-head">
     <h3>Mês a mês</h3>
-    <span class="pill pill-muted">{{ linhas_mes|length }} mês(es) com lançamento</span>
+    <span class="pill pill-muted">{{ num_meses }} mês(es) com lançamento</span>
   </div>
-  <div class="panel-body">
-    {% for m in linhas_mes %}
+  <div class="panel-body barras-mes">
+    {% for b in blocos_mes %}
+    <div class="barras-plano">{{ b.plano }}</div>
+    {% for m in b.meses %}
     <div class="barra-mes">
-      <span class="rot">{{ m.mes }}/{{ m.ano }}</span>
+      <span class="rot">{{ m.mes|stringformat:"02d" }}/{{ m.ano|stringformat:"d" }}</span>
       <div class="trilho"><div class="preenche" style="width:{{ m.pct }}%"></div></div>
       <span class="val">{{ m.rubrica|dinheiro }}</span>
       <span class="dif {% if m.bate %}dif-bate{% else %}dif-difere{% endif %}">
         {% if m.bate %}bate{% else %}{{ m.dif|dinheiro }}{% endif %}
       </span>
     </div>
+    {% endfor %}
     {% empty %}
     <p class="vazio">Nenhum valor
       de orçamento lançado ainda. Preencha pela grade em <strong>Orçamento</strong> ou envie a planilha.</p>

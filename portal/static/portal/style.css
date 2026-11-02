@@ -520,7 +520,10 @@ tfoot.grade-total td {
 }
 tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0; z-index: 3; }
 
-/* Barra de proporção da tela de conferência. */
+/* Barra de proporção da tela de conferência. `.panel-body` não tem margem lateral (foi desenhada
+   para tabela), e sem esta as barras encostavam nas bordas do painel e cortavam o "bate". */
+.barras-mes { padding: 4px 20px 12px; }
+.barras-plano { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; padding: 16px 0 4px; }
 .barra-mes { display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
 .barra-mes:last-child { border-bottom: none; }
 .barra-mes .rot { width: 62px; flex: none; font-size: 12.5px; color: var(--ink-soft); font-weight: 600; }

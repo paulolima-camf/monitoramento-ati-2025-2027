@@ -269,18 +269,25 @@ def conferencia_view(request):
                 })
                 alvo[origem] = reg['total'] or Decimal('0')
 
-    linhas_mes = []
+    # Um bloco por plano (02/11/2026). Antes era uma lista corrida: com 2 planos, os meses
+    # apareciam duas vezes seguidas sem dizer de qual plano era cada sequência.
+    meses_por_plano = {}
     for chave in sorted(meses_map):
         registro = meses_map[chave]
         registro['dif'] = registro['rubrica'] - registro['atividade']
         registro['bate'] = abs(registro['dif']) < TOLERANCIA_CONFERENCIA
-        linhas_mes.append(registro)
+        meses_por_plano.setdefault(chave[0], []).append(registro)
 
-    # Largura da barra de proporção, relativa ao maior mês. Serve para enxergar a distribuição
-    # do orçamento ao longo do ciclo sem ler 12 (ou 16) números em coluna.
-    teto = max((l['rubrica'] for l in linhas_mes), default=Decimal('0'))
-    for l in linhas_mes:
-        l['pct'] = int(l['rubrica'] / teto * 100) if teto > 0 else 0
+    # Largura da barra de proporção, relativa ao maior mês DO PRÓPRIO PLANO. Serve para enxergar a
+    # distribuição do orçamento ao longo do ciclo sem ler 12 (ou 16) números em coluna. Com o teto
+    # comum, o plano menor (PI) virava um risco de 5% e a distribuição dele sumia.
+    blocos_mes = []
+    for meses in meses_por_plano.values():
+        teto = max((l['rubrica'] for l in meses), default=Decimal('0'))
+        for l in meses:
+            l['pct'] = int(l['rubrica'] / teto * 100) if teto > 0 else 0
+        blocos_mes.append({'plano': meses[0]['plano'], 'meses': meses})
+    num_meses = len({(l['ano'], l['mes']) for b in blocos_mes for l in b['meses']})
 
     # ---- Produção da equipe: relatório mensal + espaço participativo (08/10/2026) ----
     # Região é o elo até a instituição — mesma regra de `portal/arquivos.py:_inst_da_evidencia` e
@@ -314,7 +321,8 @@ def conferencia_view(request):
     contexto = {
         'instituicao_atual': escopo_do_usuario(request.user, insts),
         'linhas': linhas,
-        'linhas_mes': linhas_mes,
+        'blocos_mes': blocos_mes,
+        'num_meses': num_meses,
         'total_geral_rubrica': sum((l['total_rubrica'] for l in linhas), Decimal('0')),
         'total_geral_atividade': sum((l['total_atividade'] for l in linhas), Decimal('0')),
         'pagina_ativa': 'conferencia',
