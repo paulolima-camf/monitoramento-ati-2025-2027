@@ -1,4 +1,4 @@
-{% load static %}<!doctype html>
+{% load static portal_extras %}<!doctype html>
 <html lang="pt-br">
 <head>
   <meta charset="utf-8">
@@ -40,12 +40,32 @@
     })();
   </script>
   <label class="menu-overlay" for="menu-toggle" aria-hidden="true"></label>
+  <script>
+    // Botão "voltar" da barra de cima (30/10/2026): volta para a página em que a pessoa estava.
+    // Só usa o histórico quando a página anterior é do próprio sistema — vindo de um link
+    // externo, do e-mail ou com a aba recém-aberta, `history.back()` tiraria a pessoa do portal.
+    // Nesses casos, e com JavaScript desligado, o link leva à Visão geral.
+    document.addEventListener('click', function (ev) {
+      var link = ev.target.closest && ev.target.closest('[data-voltar]');
+      if (!link) { return; }
+      var veioDoPortal = false;
+      try { veioDoPortal = new URL(document.referrer).origin === window.location.origin; } catch (e) { /* sem referrer */ }
+      if (veioDoPortal && window.history.length > 1) { ev.preventDefault(); window.history.back(); }
+    });
+  </script>
 
   <div class="app-shell">
     <aside class="sidebar">
-      <div class="brand">
-        <img class="brand-mark" src="{% static 'portal/camf-logo.png' %}" alt="CAMF" width="30" height="28">
-        <div class="brand-text">CAMF<small>Monitoramento das ATIs</small></div>
+      <div class="sidebar-head">
+        <div class="brand">
+          <img class="brand-mark" src="{% static 'portal/camf-logo.png' %}" alt="CAMF" width="30" height="28">
+          <div class="brand-text">CAMF<small>Monitoramento das ATIs</small></div>
+        </div>
+        <label class="menu-btn-side" for="menu-toggle" title="Recolher ou expandir a navegação">
+          <svg class="ic-recolher" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 7l-5 5 5 5"/><path d="M19 7l-5 5 5 5"/></svg>
+          <svg class="ic-expandir" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7l5 5-5 5"/><path d="M5 7l5 5-5 5"/></svg>
+          <svg class="ic-fechar" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </label>
       </div>
       <nav class="nav">
         <div class="nav-label">Painel</div>
@@ -60,7 +80,7 @@
         <a class="nav-item {% if pagina_ativa == 'orcamento' %}active{% endif %}" href="{% url 'portal:orcamento' %}" title="Orçamento"><svg class="ic" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20V10M9 20V4M15 20v-7M21 20v-11"/></svg> <span class="nav-text">Orçamento</span></a>
         <a class="nav-item {% if pagina_ativa == 'acompanhamento' %}active{% endif %}" href="{% url 'portal:acompanhamento' %}" title="Acompanhamento"><svg class="ic" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h9"/><circle cx="19" cy="19" r="2.4"/></svg> <span class="nav-text">Acompanhamento</span></a>
         <a class="nav-item {% if pagina_ativa == 'rh' %}active{% endif %}" href="{% url 'portal:rh' %}" title="RH"><svg class="ic" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M17 11h4M17 15h4"/></svg> <span class="nav-text">RH</span></a>
-        <a class="nav-item {% if pagina_ativa == 'conferencia' %}active{% endif %}" href="{% url 'portal:conferencia' %}" title="Conferência"><svg class="ic" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h16M4 14h16"/><path d="M9 19l3-3 3 3"/></svg> <span class="nav-text">Conferência</span></a>
+        {% if e_gestor %}<a class="nav-item {% if pagina_ativa == 'conferencia' %}active{% endif %}" href="{% url 'portal:conferencia' %}" title="Conferência"><svg class="ic" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h16M4 14h16"/><path d="M9 19l3-3 3 3"/></svg> <span class="nav-text">Conferência</span></a>{% endif %}
         <div class="nav-label">Finalístico</div>
         <a class="nav-item {% if pagina_ativa == 'espaco' %}active{% endif %}" href="{% url 'portal:espaco' %}" title="Espaços participativos"><svg class="ic" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="3"/><path d="M2 20a7 7 0 0 1 14 0"/><circle cx="17.5" cy="7.5" r="2.2"/><path d="M15.5 20a6.5 6.5 0 0 1 6.5-6"/></svg> <span class="nav-text">Espaços participativos</span></a>
         <a class="nav-item {% if pagina_ativa == 'relatorio' %}active{% endif %}" href="{% url 'portal:relatorio' %}" title="Relatório mensal"><svg class="ic" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h6l4 4v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M13 3v5h5M9 13h6M9 17h4"/></svg> <span class="nav-text">Relatório mensal</span></a>
@@ -73,12 +93,14 @@
     <div class="main-col">
       <header class="topbar">
 
-        <label class="menu-btn" for="menu-toggle" title="Recolher ou expandir a navegação">
-          <svg class="ic-recolher" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 7l-5 5 5 5"/><path d="M19 7l-5 5 5 5"/></svg>
-          <svg class="ic-expandir" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7l5 5-5 5"/><path d="M5 7l5 5-5 5"/></svg>
+        <label class="menu-btn" for="menu-toggle" title="Abrir a navegação">
           <svg class="ic-menu" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-          <svg class="ic-fechar" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </label>
+        {% if pagina_ativa != 'dashboard' %}
+        <a class="btn-voltar" href="{% url 'portal:dashboard' %}" title="Voltar para a página anterior" aria-label="Voltar para a página anterior" data-voltar>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/></svg>
+        </a>
+        {% endif %}
         <div>
           <div class="topbar-title">{% block titulo_pagina %}Visão geral{% endblock %}</div>
           {% block subtitulo_pagina %}{% if instituicao_atual %}<div class="topbar-sub">{{ instituicao_atual.nome }}</div>{% endif %}{% endblock %}
@@ -96,6 +118,9 @@
         </ul>
         {% endif %}
         {% block conteudo %}{% endblock %}
+        {% email_suporte as email_sup %}
+        <footer class="rodape-suporte">Dúvidas, sugestões ou erros no sistema: escreva para
+          <a href="mailto:{{ email_sup }}">{{ email_sup }}</a>.</footer>
       </main>
     </div>
   </div>

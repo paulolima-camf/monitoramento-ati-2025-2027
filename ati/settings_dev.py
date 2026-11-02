@@ -24,3 +24,9 @@ DATABASES = {
 # Os 13 avisos `fields.W163` ("SQLite does not support comments on columns") vêm dos `db_comment`
 # que existem para o MySQL. Silenciados para não poluir a saída — no MySQL não aparecem.
 SILENCED_SYSTEM_CHECKS = ['fields.W163']
+
+# Só no desenvolvimento: libera no seletor de meses do Panorama o mês SEGUINTE ao corrente, pra
+# ver como ele vai ficar (pedido do João, 29/10/2026). O oficial (`settings.py`) não define isto,
+# então lá vale 0 — nunca se preenche relatório de mês que ainda não chegou. Volte para 0 aqui
+# se quiser o comportamento real.
+MESES_FUTUROS_NO_SELETOR = 1

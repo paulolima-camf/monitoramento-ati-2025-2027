@@ -29,6 +29,28 @@
         </select>
       </div>
       <div class="field">
+        <label for="f-plano">Plano de Trabalho</label>
+        <select id="f-plano" name="plano" onchange="this.form.submit()">
+          <option value="">Todos</option>
+          <option value="anexo_i1" {% if plano_sel == 'anexo_i1' %}selected{% endif %}>Anexo I.1</option>
+          <option value="pi" {% if plano_sel == 'pi' %}selected{% endif %}>Participação Informada</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-regiao">Região</label>
+        <select id="f-regiao" name="regiao" onchange="this.form.submit()">
+          <option value="">Todas</option>
+          {% for r in regioes %}<option value="{{ r.id }}" {% if regiao_sel == r.id|stringformat:"s" %}selected{% endif %}>{{ r.codigo }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-trimestre">Período</label>
+        <select id="f-trimestre" name="trimestre" onchange="this.form.submit()">
+          <option value="">Todos</option>
+          {% for t in trimestres %}<option value="{{ t }}" {% if trimestre_sel == t %}selected{% endif %}>{{ t }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
         <label for="f-periodo">Mês</label>
         <select id="f-periodo" name="periodo" onchange="this.form.submit()">
           <option value="">Todos</option>
@@ -51,11 +73,11 @@
 <div class="panel">
   <div class="panel-head">
     <div class="tab-bar tab-bar-simples">
-      <a href="?aba=geral{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}"
+      <a href="?aba=geral{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if regiao_sel %}&regiao={{ regiao_sel }}{% endif %}{% if trimestre_sel %}&trimestre={{ trimestre_sel|urlencode }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}{% if plano_sel %}&plano={{ plano_sel }}{% endif %}"
          class="tab-link {% if aba == 'geral' %}active{% endif %}">Relatório Mensal ({{ total_relatorios }})</a>
-      <a href="?aba=pendentes{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}"
+      <a href="?aba=pendentes{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if regiao_sel %}&regiao={{ regiao_sel }}{% endif %}{% if trimestre_sel %}&trimestre={{ trimestre_sel|urlencode }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}{% if plano_sel %}&plano={{ plano_sel }}{% endif %}"
          class="tab-link {% if aba == 'pendentes' %}active{% endif %}">Revisão ({{ total_pendentes }})</a>
-      <a href="?aba=alertas{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}"
+      <a href="?aba=alertas{% if ati_sel %}&ati={{ ati_sel }}{% endif %}{% if regiao_sel %}&regiao={{ regiao_sel }}{% endif %}{% if trimestre_sel %}&trimestre={{ trimestre_sel|urlencode }}{% endif %}{% if periodo_sel %}&periodo={{ periodo_sel }}{% endif %}{% if plano_sel %}&plano={{ plano_sel }}{% endif %}"
          class="tab-link {% if aba == 'alertas' %}active{% endif %}">Alertas de acompanhamento ({{ total_alertas }})</a>
     </div>
   </div>
@@ -83,6 +105,9 @@
   <form method="post" action="{% url 'portal:revisao_devolver' %}">
     {% csrf_token %}
     <input type="hidden" name="ati" value="{{ ati_sel }}">
+    <input type="hidden" name="plano" value="{{ plano_sel }}">
+    <input type="hidden" name="regiao" value="{{ regiao_sel }}">
+    <input type="hidden" name="trimestre" value="{{ trimestre_sel }}">
     <input type="hidden" name="periodo" value="{{ periodo_sel }}">
     <input type="hidden" name="status" value="{{ status_sel }}">
     <div class="table-wrap">
@@ -101,10 +126,13 @@
             <td>{{ l.reg.periodo_avaliatorio }}</td>
             <td>{{ l.reg.enviado_em|date:"d/m/Y H:i" }}</td>
             <td>
-              {% if l.reg.status == 'validado' %}<span class="pill pill-good">Validado</span>
+              {% if l.reg.status == 'validado' %}<span class="pill pill-good">{% if l.reg.pk in pks_aguardando_devolucao %}Validado — rascunho, não devolvido{% else %}Validado — devolvido{% endif %}</span>
               {% elif l.reg.status == 'incompleto' %}<span class="pill pill-warn">{% if l.reg.pk in pks_aguardando_devolucao %}Incompleto — rascunho, não devolvido{% else %}Incompleto — devolvido{% endif %}</span>
               {% elif l.reg.status == 'rejeitado' %}<span class="pill pill-bad">{% if l.reg.pk in pks_aguardando_devolucao %}Rejeitado — rascunho, não devolvido{% else %}Rejeitado — devolvido{% endif %}</span>
               {% else %}<span class="pill pill-muted">Pendente</span>{% endif %}
+              {% if l.qtd_devolutivas %}<span class="pill pill-muted" title="Já foi devolvida pra ATI {{ l.qtd_devolutivas }} vez(es) antes desta avaliação.">devolvida {{ l.qtd_devolutivas }}×</span>{% endif %}
+              {% if l.reg.entrega_antecipada %}<span class="pill pill-warn" title="Concluída antes do mês do vencimento — conta na nota do trimestre do vencimento.">Antecipada · vence em {{ l.reg.dt_prevista|date:"d/m/Y" }}</span>{% endif %}
+              {% if l.em_preenchimento %}<span class="pill pill-muted">Em preenchimento por {{ l.em_preenchimento.usuario.get_username }}</span>{% endif %}
             </td>
           </tr>
           {% empty %}<tr class="empty-row"><td colspan="7">Nenhuma meta Concluída aguardando revisão com este filtro.</td></tr>{% endfor %}
@@ -116,7 +144,7 @@
       <label for="prazo_dias" class="field-inline-label">Prazo de complementação</label>
       <input type="number" id="prazo_dias" name="prazo_dias" min="{{ prazo_min }}" max="{{ prazo_max }}" value="10" style="width:60px;"> dias
       <button type="submit" class="btn btn-primary btn-sm" title="Devolve só as marcadas acima">Devolver selecionadas pra ATI</button>
-      <button type="submit" name="devolver_todas" value="1" class="btn btn-ghost btn-sm" title="Devolve todas as {{ total_aguardando_devolucao }} aguardando devolução DENTRO do filtro aplicado acima (ATI/Mês/Status) — nunca mais que isso.">Devolver todas (deste filtro) — {{ total_aguardando_devolucao }}</button>
+      <button type="submit" name="devolver_todas" value="1" class="btn btn-ghost btn-sm" title="Devolve todas as {{ total_aguardando_devolucao }} aguardando devolução DENTRO do filtro aplicado acima (ATI/Região/Período/Mês/Status) — nunca mais que isso.">Devolver todas (deste filtro) — {{ total_aguardando_devolucao }}</button>
     </div>
     {% endif %}
   </form>

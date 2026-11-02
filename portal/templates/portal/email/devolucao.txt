@@ -1,8 +1,8 @@
 {% load portal_extras %}{% autoescape off %}Olá,
 
-A CAMF avaliou o relatório mensal da {{ instituicao.nome }} e devolveu {% if metas|length == 1 %}uma meta{% else %}{{ metas|length }} metas{% endif %} para complementação:
+A CAMF avaliou o relatório mensal da {{ instituicao.nome }} — resultado de {% if metas|length == 1 %}1 meta{% else %}{{ metas|length }} metas{% endif %}:
 {% for m in metas %}
-- Meta {{ m.codigo }} · {{ m.regiao }} · mês {{ m.periodo }} — prazo para complementar: {{ m.prazo|date:"d/m/Y" }}{% endfor %}
+- Meta {{ m.codigo }} · {{ m.regiao }} · mês {{ m.periodo }}{% if m.validada %} — avaliação: Validada{% else %} — prazo para complementar: {{ m.prazo|date:"d/m/Y" }}{% endif %}{% endfor %}
 
 A avaliação, os critérios a corrigir e os comentários da CAMF estão no sistema:
 {{ link }}

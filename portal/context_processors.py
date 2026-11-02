@@ -1,6 +1,7 @@
 from django.conf import settings
 
 from .tabelas import GRUPOS, TABELAS, tabelas_do_grupo
+from .views import e_gestor
 
 
 def tabelas_portal(request):
@@ -28,4 +29,7 @@ def tabelas_portal(request):
         # Até 10/09/2026 a faixa estava chumbada no template e aparecia **em produção**, dizendo à
         # ATI que o sistema era ambiente de desenvolvimento.
         'ambiente_dev': settings.DEBUG,
+        # Gestor da ATI (02/11/2026): decide o link da Conferência na barra lateral e os botões de
+        # envio do relatório mensal. Esconder é só conforto — as views recusam no servidor.
+        'e_gestor': request.user.is_authenticated and e_gestor(request.user),
     }

@@ -20,6 +20,10 @@ Ainda não há tela que dependa disso (Fase 2 não começou), mas os grupos fica
 - "ATI": add/change/view (sem delete) só nos models que uma ATI eventualmente vai preencher
   diretamente — orçamento, atividade, RH, financeiro, espaço participativo. Catálogos, avaliação
   de desempenho e monitoramento de metas continuam exclusivos da CAMF.
+- "Gestor ATI" (02/11/2026): SEM permissão nenhuma do Django. O gestor fica em "ATI" + "Gestor ATI";
+  o que o grupo dá a mais (ver a Conferência e enviar o relatório mensal) é decidido no código do
+  portal, por `portal.views.e_gestor`. Este comando só garante que o grupo exista, para ele
+  aparecer no /admin/ na hora de marcar a conta.
 
 Uso:
     python manage.py seed_grupos_permissoes           # aplica, e relata o que mudou
@@ -32,6 +36,8 @@ from django.apps import apps
 from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.core.management.base import BaseCommand
+
+from portal.views import GRUPO_GESTOR_ATI
 
 MODELS_ATI = [
     ('ati_orc', 'funcionario'), ('ati_orc', 'funcionario_custo'),
@@ -51,7 +57,7 @@ MODELS_ATI = [
 
 
 class Command(BaseCommand):
-    help = 'Cria os grupos "CAMF" e "ATI" com as permissões base do controle de acesso por instituição.'
+    help = 'Cria os grupos "CAMF", "ATI" e "Gestor ATI" com as permissões base do controle de acesso por instituição.'
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -116,9 +122,25 @@ class Command(BaseCommand):
         if faltando:
             self.stdout.write(self.style.WARNING(f'Models não encontrados (conferir MODELS_ATI): {faltando}'))
 
+        grupo_gestor = Group.objects.filter(name=GRUPO_GESTOR_ATI).first()
+        if grupo_gestor is None:
+            divergiu = True
+            self.stdout.write(self.style.WARNING(f'Grupo "{GRUPO_GESTOR_ATI}" não existia.'))
+            if not checar:
+                grupo_gestor = Group.objects.create(name=GRUPO_GESTOR_ATI)
+        elif grupo_gestor.permissions.exists():
+            divergiu = True
+            self.stdout.write(self.style.WARNING(
+                f'Grupo "{GRUPO_GESTOR_ATI}" tinha permissões, e deve ficar sem nenhuma.'))
+            if not checar:
+                grupo_gestor.permissions.clear()
+        if grupo_gestor is not None:
+            self.stdout.write(self.style.SUCCESS(
+                f'Grupo "{GRUPO_GESTOR_ATI}": sem permissões do Django (o que ele libera está no portal).'))
+
         # Quem está em cada grupo — é a pergunta que vem em seguida, e evita uma consulta à mão.
         self.stdout.write('')
-        for g in (grupo_camf, grupo_ati):
+        for g in (g for g in (grupo_camf, grupo_ati, grupo_gestor) if g is not None):
             nomes = list(g.user_set.values_list('username', flat=True))
             self.stdout.write(f'  no grupo "{g.name}": {len(nomes)} usuário(s)'
                               + (f' — {", ".join(sorted(nomes))}' if nomes else ''))

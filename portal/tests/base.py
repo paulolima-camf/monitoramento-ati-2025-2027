@@ -48,6 +48,24 @@ BLOCO_GUAICUY = BLOCOS['GUAICUY']
 class CenarioPortal(TestCase):
     """Base das classes de teste. Monta o cenário uma vez por classe (`setUpTestData`)."""
 
+    # Os cenários usam meses de 2026 anteriores ao lançamento (setembro, agosto…) para testar
+    # outras regras. Os cortes do lançamento (29/10/2026) ficam desligados por padrão: sem primeiro
+    # mês aberto (`cat.PRIMEIRO_MES_SISTEMA`) e com o corte de atrasadas de antes
+    # (`cat.INICIO_CARRYOVER`). Quem testa os cortes liga com `CORTE_DE_MESES = True`.
+    CORTE_DE_MESES = False
+
+    def setUp(self):
+        super().setUp()
+        if not self.CORTE_DE_MESES:
+            from datetime import date
+            from unittest import mock
+            from camf import catalogo_datas as cat
+            for patcher in (mock.patch.dict(cat.PRIMEIRO_MES_SISTEMA, clear=True),
+                            mock.patch.dict(cat.INICIO_CARRYOVER,
+                                            {'padrao': date(2026, 9, 1), 'r1r2': date(2026, 8, 1)})):
+                patcher.start()
+                self.addCleanup(patcher.stop)
+
     @classmethod
     def setUpTestData(cls):
         # ---------------------------------------------------------------- catálogo
@@ -100,13 +118,22 @@ class CenarioPortal(TestCase):
         grupo_ati = Group.objects.create(name='ATI')
         Group.objects.create(name='CAMF')
 
+        # `user_nacab` e `user_guaicuy` são GESTORES (desde 02/11/2026): a suíte inteira foi escrita
+        # com eles fazendo tudo o que a ATI faz, inclusive enviar o relatório e abrir a
+        # Conferência — que passaram a ser só do gestor. O que o analista NÃO pode é testado com
+        # `analista_nacab`, só no grupo ATI (ver test_gestor.py).
+        grupo_gestor = Group.objects.create(name='Gestor ATI')
         cls.user_nacab = User.objects.create_user('user.nacab', password=SENHA_DE_TESTE)
-        cls.user_nacab.groups.add(grupo_ati)
+        cls.user_nacab.groups.add(grupo_ati, grupo_gestor)
         usuario_instituicao.objects.create(usuario=cls.user_nacab, instituicao=cls.nacab)
 
         cls.user_guaicuy = User.objects.create_user('user.guaicuy', password=SENHA_DE_TESTE)
-        cls.user_guaicuy.groups.add(grupo_ati)
+        cls.user_guaicuy.groups.add(grupo_ati, grupo_gestor)
         usuario_instituicao.objects.create(usuario=cls.user_guaicuy, instituicao=cls.guaicuy)
+
+        cls.analista_nacab = User.objects.create_user('analista.nacab', password=SENHA_DE_TESTE)
+        cls.analista_nacab.groups.add(grupo_ati)
+        usuario_instituicao.objects.create(usuario=cls.analista_nacab, instituicao=cls.nacab)
 
         # a CAMF: `is_staff` e sem vínculo de instituição, como as contas reais da equipe
         cls.user_camf = User.objects.create_user('user.camf', password=SENHA_DE_TESTE,

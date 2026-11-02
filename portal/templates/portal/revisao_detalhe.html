@@ -6,6 +6,23 @@
 {% block conteudo %}
 <p><a href="{% url 'portal:revisao_individual' registro.pk %}" class="field-hint">← Ver Registro da ATI desta meta</a></p>
 
+{% if quem_esta_editando %}
+<div class="aviso-provisorio">
+  <strong>{{ quem_esta_editando.usuario.get_username }}</strong> já está com esta avaliação aberta
+  (desde {{ quem_esta_editando.desde|date:"d/m H:i" }}) — combine antes de salvar, pra não perder o
+  que a outra pessoa já preencheu.
+</div>
+{% endif %}
+
+{% if antecipada %}
+<div class="aviso-provisorio">
+  <strong>Entrega antecipada:</strong> o relatório é de {{ registro.periodo_avaliatorio }}, mas a entrega
+  vence em {{ antecipada.vencimento|date:"d/m/Y" }}{% if antecipada.outro_trimestre %} ({{ antecipada.tri_vencimento }}).
+  Esta ficha não entra na nota do {{ antecipada.tri_relatorio }}: conta no trimestre do vencimento{% else %}.
+  A nota conta no {{ antecipada.tri_vencimento }}, como uma entrega no prazo{% endif %}.
+</div>
+{% endif %}
+
 <div class="revisao-grid">
 <div class="revisao-col-principal">
 
@@ -13,6 +30,9 @@
   <div class="panel-body pad" style="display:flex;gap:28px;flex-wrap:wrap;">
     <div><div class="field-hint">Status do mês</div><strong>{{ registro.get_situacao_execucao_display|default:"—" }}</strong></div>
     <div><div class="field-hint">Situação em relação ao prazo</div><strong>{{ registro.get_situacao_prazo_display|default:"—" }}</strong></div>
+    {% if qtd_devolutivas %}
+    <div><div class="field-hint">Devolutivas</div><strong>Já devolvida {{ qtd_devolutivas }}×</strong></div>
+    {% endif %}
   </div>
 </div>
 
@@ -30,9 +50,8 @@
   </div>
 </div>
 
-<form method="post" id="form-revisar-dados">
+<form method="post" id="form-revisao">
   {% csrf_token %}
-  <input type="hidden" name="acao" value="revisar_dados">
   <input type="hidden" name="dt_atualizacao_esperada" value="{{ dt_atualizacao_token }}">
 
 <div class="panel">
@@ -46,6 +65,7 @@
         {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
       </div>
       <textarea name="comentario_produto_principal" rows="2" placeholder="Comentário sobre o produto principal (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ comentario_produto_principal }}</textarea>
+      {% if legendas_revisao.com_pp %}<div class="field-hint">{{ legendas_revisao.com_pp }}</div>{% endif %}
     </div>
 
     {% for info in criterios_info %}
@@ -58,7 +78,9 @@
       <label class="field-hint" style="display:flex;align-items:center;gap:5px;white-space:nowrap;" title="Tira este critério da contagem de nota_qualidade mesmo com evidência anexada — prévia, só oficial se a avaliação virar Rejeitado.">
         <input type="checkbox" name="recusar_criterio_{{ info.criterio_qualidade_id }}" value="1" {% if info.recusado %}checked{% endif %}> Recusar critério
       </label>
+      {% if info.legenda_recusa %}<div class="field-hint">{{ info.legenda_recusa }}</div>{% endif %}
       <textarea name="comentario_criterio_{{ info.criterio_qualidade_id }}" rows="2" placeholder="Comentário sobre este critério (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ info.comentario_item }}</textarea>
+      {% if info.legenda_comentario %}<div class="field-hint">{{ info.legenda_comentario }}</div>{% endif %}
     </div>
     {% endfor %}
 
@@ -72,35 +94,50 @@
 
     <div class="form-grid" style="margin-top:16px;">
       <div class="campo-trio">
+        <div class="field"><label>Data prevista da entrega</label><div class="valor-fixo">{{ registro.dt_prevista|date:"d/m/Y"|default:"sem data prevista" }}</div></div>
         <div class="field"><label>Data de entrega — declarada pela ATI</label><div class="valor-fixo">{{ registro.dt_entrega|date:"d/m/Y"|default:"—" }}</div></div>
         <div class="field">
           <label for="dt_entrega_revisada">Revisar data (recalcula nota de prazo)</label>
           <input type="date" id="dt_entrega_revisada" name="dt_entrega_revisada" value="{{ registro.dt_entrega_revisada|date:'Y-m-d'|default:'' }}">
+          {% if legendas_revisao.dt %}<div class="field-hint">{{ legendas_revisao.dt }}</div>{% endif %}
         </div>
       </div>
+      {% if escala_prazo %}
+      <div class="escala-nota" id="escala-prazo">
+        <div class="escala-nota-titulo">Escala da nota de prazo — pela data de entrega considerada</div>
+        <ul>{% for f in escala_prazo %}<li data-nota="{{ f.nota }}"><span>{{ f.faixa }}</span><strong>{{ f.nota }}</strong></li>{% endfor %}</ul>
+      </div>
+      {% else %}
+      <p class="field-hint">Meta sem data prevista: com data de entrega informada, a nota de prazo é 10.</p>
+      {% endif %}
       <textarea name="comentario_prazo" rows="2" placeholder="Comentário sobre o prazo (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ comentario_prazo }}</textarea>
+      {% if legendas_revisao.com_prazo %}<div class="field-hint">{{ legendas_revisao.com_prazo }}</div>{% endif %}
       {% if registro.qtd_metas_aplicadas is not None %}
       <div class="campo-trio" style="margin-top:12px;">
         <div class="field"><label>Quantidade aplicada — declarada pela ATI</label><div class="valor-fixo">{{ registro.qtd_metas_aplicadas }}</div></div>
         <div class="field">
           <label for="qtd_metas_aplicadas_revisada">Revisar quantidade (recalcula nota de quantidade)</label>
           <input type="text" inputmode="decimal" id="qtd_metas_aplicadas_revisada" name="qtd_metas_aplicadas_revisada" value="{{ registro.qtd_metas_aplicadas_revisada|default_if_none:'' }}">
+          {% if legendas_revisao.qtd %}<div class="field-hint">{{ legendas_revisao.qtd }}</div>{% endif %}
         </div>
       </div>
+      {% if escala_quantidade %}
+      <div class="escala-nota" id="escala-quantidade">
+        <div class="escala-nota-titulo">Escala da nota de quantidade — {{ registro.meta_padrao_monitoramento.rotulo_quantidade|default:"quantidade" }} em {{ registro.regiao.codigo }}</div>
+        <ul>{% for f in escala_quantidade %}<li data-nota="{{ f.nota }}"><span>{{ f.faixa }}</span><strong>{{ f.nota }}</strong></li>{% endfor %}</ul>
+      </div>
+      {% endif %}
       <textarea name="comentario_quantidade" rows="2" placeholder="Comentário sobre a quantidade (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ comentario_quantidade }}</textarea>
+      {% if legendas_revisao.com_qtd %}<div class="field-hint">{{ legendas_revisao.com_qtd }}</div>{% endif %}
       {% endif %}
     </div>
     <p class="field-hint">Deixe em branco pra usar o valor declarado pela ATI. Recusar critério, revisar data/quantidade e os comentários por item
-      salvam direto, sem precisar escolher uma avaliação pra isso — ao salvar, a <strong>avaliação é sugerida automaticamente</strong>: sem nenhum
-      ajuste acima vira "Validado"; qualquer ajuste vira "Incompleto" (dá pra trocar manualmente depois, no painel de Avaliação ao lado, se
-      discordar da sugestão — "Rejeitado" nunca é automático). A nota em si fica como <strong>prévia interna da CAMF</strong>: a ATI só vê o
-      resultado (nota/status/comentário) depois que a meta for de fato devolvida. Exceção: a avaliação "Rejeitado" zera a nota de verdade na hora.</p>
-    <div class="form-actions">
-      <button type="submit" class="btn btn-primary btn-sm">Salvar revisão de critérios e dados</button>
-    </div>
+      salvam junto com o veredito, num botão só, lá embaixo no painel "Avaliação da CAMF" — o <strong>status chega pré-marcado com a sugestão
+      automática</strong> conforme você mexe acima (sem nenhum ajuste, "Validado"; qualquer ajuste, "Incompleto"; "Rejeitado" nunca é automático),
+      mas continua editável até o clique final. A nota em si fica como <strong>prévia interna da CAMF</strong>: a ATI só vê o resultado (nota/
+      status/comentário) depois que a meta for de fato devolvida. Exceção: a avaliação "Rejeitado" zera a nota de verdade na hora.</p>
   </div>
 </div>
-</form>
 
 <div class="panel">
   <div class="panel-head"><div><h3>Espaços participativos vinculados{% if espacos_trimestre_label %} — soma do {{ espacos_trimestre_label }}{% endif %}</h3></div></div>
@@ -134,22 +171,17 @@
 </details>
 
 <details class="panel">
-  <summary class="panel-head" style="cursor:pointer;"><div><h3>Histórico de revisão</h3><div class="nome-sql">quem salvou o quê, quando — rascunho colaborativo</div></div></summary>
+  <summary class="panel-head" style="cursor:pointer;"><div><h3>Histórico de revisão</h3><div class="nome-sql">marcos do relatório e tudo o que a CAMF revisou, com quem e quando — o preenchimento da ATI fica no <a href="{% url 'portal:revisao_individual' registro.pk %}">Registro da ATI</a></div></div></summary>
   <div class="panel-body pad">
     <table class="data">
       <thead><tr><th>Quando</th><th>Evento</th><th>Quem</th><th>Detalhe</th></tr></thead>
       <tbody>
         {% for h in historico %}
         <tr>
-          <td>{{ h.dt_evento|date:"d/m/Y H:i" }}</td>
-          <td>{{ h.get_tipo_evento_display }}</td>
-          <td>{{ h.usuario.get_username }}</td>
-          <td>
-            {% if h.tipo_evento == 'revisado' or h.tipo_evento == 'revisao_rascunho' %}
-              {{ h.get_status_anterior_display|default:"—" }} → {{ h.get_status_novo_display }}
-              {% if h.comentario %}<div class="sub">"{{ h.comentario }}"</div>{% endif %}
-            {% elif h.comentario %}<div class="sub">"{{ h.comentario }}"</div>{% endif %}
-          </td>
+          <td>{{ h.quando|date:"d/m/Y H:i" }}</td>
+          <td>{{ h.evento }}</td>
+          <td>{{ h.quem }}</td>
+          <td>{{ h.detalhe|truncatechars:120 }}{% if h.comentario %}<div class="sub">"{{ h.comentario }}"</div>{% endif %}</td>
         </tr>
         {% empty %}<tr class="empty-row"><td colspan="4">Sem histórico.</td></tr>{% endfor %}
       </tbody>
@@ -161,18 +193,21 @@
 <div class="revisao-col-lateral">
 
 <div class="panel">
-  <div class="panel-head"><div><h3>Notas (calculadas)</h3></div></div>
+  <div class="panel-head">
+    <div><h3>Notas (calculadas)</h3></div>
+    <span class="ao-vivo-badge" id="previa-ao-vivo-status"><span class="ponto"></span>ao vivo</span>
+  </div>
   <div class="panel-body pad">
-    <table class="data">
-      <tbody>
-        <tr><th>Nota de prazo</th><td>{{ notas.nota_prazo|default:"—" }}</td></tr>
-        <tr><th>Nota de qualidade</th><td>{{ notas.nota_qualidade|default:"—" }}</td></tr>
-        <tr><th>Nota de quantidade</th><td>{{ notas.nota_quantidade|default:"—" }}</td></tr>
-        <tr><th>Nota do item (com pesquisa)</th><td><strong>{{ notas.nota_item|default:"—" }}</strong></td></tr>
-        <tr><th>Nota do item (sem pesquisa)</th><td><strong>{{ notas.nota_item_sem_pesquisa|default:"—" }}</strong></td></tr>
-      </tbody>
-    </table>
-    <p class="field-hint">Prévia — já reflete os critérios recusados e a data/quantidade revisadas ao lado, mas é só pra conferência da CAMF: não
+    <div class="stats-notas">
+      <div class="stat-nota"><div class="rotulo">Prazo</div><div class="valor" id="previa-nota_prazo">{{ notas.nota_prazo|default:"—" }}</div></div>
+      <div class="stat-nota"><div class="rotulo">Qualidade</div><div class="valor" id="previa-nota_qualidade">{{ notas.nota_qualidade|default:"—" }}</div></div>
+      <div class="stat-nota"><div class="rotulo">Quantidade</div><div class="valor" id="previa-nota_quantidade">{{ notas.nota_quantidade|default:"—" }}</div></div>
+    </div>
+    <div class="notas-item-par">
+      <div class="nota-item-card"><div class="rotulo">Nota do item — com pesquisa</div><div class="valor" id="previa-nota_item">{{ notas.nota_item|default:"—" }}</div></div>
+      <div class="nota-item-card"><div class="rotulo">Nota do item — sem pesquisa</div><div class="valor" id="previa-nota_item_sem_pesquisa">{{ notas.nota_item_sem_pesquisa|default:"—" }}</div></div>
+    </div>
+    <p class="field-hint" style="margin-top:12px;">Prévia — já reflete os critérios recusados e a data/quantidade revisadas ao lado, mas é só pra conferência da CAMF: não
       é gravado no registro (a ATI continua vendo a nota que ela mesma declarou), exceto quando a avaliação é <strong>Rejeitado</strong>, que zera
       de verdade todas as notas enquanto estiver selecionado.</p>
   </div>
@@ -182,40 +217,125 @@
   <div class="panel-head"><div><h3>Avaliação da CAMF</h3></div></div>
   <div class="panel-body pad">
     {% if registro.status != 'pendente' %}
-    <p class="field-hint">Status atual: <strong>{{ registro.get_status_display }}</strong>{% if registro.comentario %} — último comentário: "{{ registro.comentario }}"{% endif %}</p>
+    <p class="field-hint">Status atual: <strong>{{ registro.get_status_display }}</strong>
+      {% if ja_devolvido %} — devolvido/visível pra ATI{% else %} — <strong>rascunho, ainda não devolvido</strong>{% endif %}
+      {% if registro.comentario %} — último comentário: "{{ registro.comentario }}"{% endif %}</p>
     {% endif %}
-    <form method="post" id="form-veredito">
-      {% csrf_token %}
-      <input type="hidden" name="acao" value="veredito">
-      <input type="hidden" name="dt_atualizacao_esperada" value="{{ dt_atualizacao_token }}">
-      <div class="field">
-        <label for="status">Avaliação sugerida</label>
-        <select id="status" name="status" required onchange="document.getElementById('aviso-rejeitado').hidden = (this.value !== 'rejeitado')">
-          <option value="">— escolha —</option>
-          {% for v, l in status_choices %}<option value="{{ v }}" {% if registro.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
-        </select>
-      </div>
-      <div class="field">
-        <label for="comentario">Comentário geral</label>
-        <textarea id="comentario" name="comentario" rows="4" placeholder="Visível para a ATI quando a meta for de fato devolvida.">{{ registro.comentario }}</textarea>
-      </div>
-      <div id="aviso-rejeitado" {% if registro.status != 'rejeitado' %}hidden{% endif %} class="field-hint" style="background:#FEE4E2;border:1px solid #FDA29B;border-radius:8px;padding:10px 12px;">
-        <strong>Rejeitado zera todas as notas</strong> enquanto estiver selecionado (caso drástico — registro
-        incoerente/sem condições de avaliação). Reversível: ao trocar pra outra avaliação, as notas voltam a ser
-        calculadas da evidência real.
-      </div>
-      <div class="field-hint" style="background:#FFF8F1;border:1px solid #FDBA74;border-radius:8px;padding:10px 12px;">
-        Se a avaliação for Incompleto/Rejeitado, a ATI só é avisada e a edição só reabre quando a
-        CAMF de fato devolver na aba <a href="{% url 'portal:revisao' %}?aba=pendentes">Revisão</a> — salvar aqui não devolve nada.
-      </div>
-      <div class="form-actions">
-        <a class="btn btn-ghost" href="{% url 'portal:revisao' %}">Voltar à lista</a>
-        <button type="submit" class="btn btn-primary" onclick="return document.getElementById('status').value !== 'rejeitado' || confirm('Rejeitado zera todas as notas deste registro enquanto estiver selecionado. Confirma?')">Salvar rascunho da revisão</button>
-      </div>
-    </form>
+    <div class="field">
+      <label for="status">Avaliação sugerida</label>
+      <select id="status" name="status" required form="form-revisao" onchange="document.getElementById('aviso-rejeitado').hidden = (this.value !== 'rejeitado'); window.__statusTocadoManualmente = true;">
+        <option value="">— escolha —</option>
+        {% for v, l in status_choices %}<option value="{{ v }}" {% if registro.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+      </select>
+      {% if legendas_revisao.status %}<div class="field-hint">{{ legendas_revisao.status }}</div>{% endif %}
+    </div>
+    <div class="field">
+      <label for="comentario">Comentário geral</label>
+      <textarea id="comentario" name="comentario" rows="4" form="form-revisao" placeholder="Visível para a ATI quando a meta for de fato devolvida.">{{ registro.comentario|default_if_none:"" }}</textarea>
+      {% if legendas_revisao.comentario %}<div class="field-hint">{{ legendas_revisao.comentario }}</div>{% endif %}
+    </div>
+    <div id="aviso-rejeitado" {% if registro.status != 'rejeitado' %}hidden{% endif %} class="field-hint" style="background:#FEE4E2;border:1px solid #FDA29B;border-radius:8px;padding:10px 12px;">
+      <strong>Rejeitado zera todas as notas</strong> enquanto estiver selecionado (caso drástico — registro
+      incoerente/sem condições de avaliação). Reversível: ao trocar pra outra avaliação, as notas voltam a ser
+      calculadas da evidência real.
+    </div>
+    <div class="field-hint" style="background:#FFF8F1;border:1px solid #FDBA74;border-radius:8px;padding:10px 12px;">
+      Salvar aqui NUNCA devolve nada pra ATI — fica rascunho interno, qualquer que seja a avaliação
+      (Validado/Incompleto/Rejeitado). A ATI só vê o resultado (e, se for Incompleto/Rejeitado, só
+      reabre a edição) quando a CAMF de fato devolver na aba
+      <a href="{% url 'portal:revisao' %}?aba=pendentes">Revisão</a>.
+    </div>
+    <div class="form-actions">
+      <a class="btn btn-ghost" href="{% url 'portal:revisao' %}">Voltar à lista</a>
+      <button type="submit" form="form-revisao" class="btn btn-primary" onclick="return document.getElementById('status').value !== 'rejeitado' || confirm('Rejeitado zera todas as notas deste registro enquanto estiver selecionado. Confirma?')">Salvar rascunho da revisão</button>
+    </div>
   </div>
 </div>
 
 </div>
 </div>
+</form>
+<script>
+  // Prévia de nota ao vivo (item 6, 27/10/2026) — recalcula sem salvar nem recarregar a página,
+  // a cada mudança de critério recusado, data revisada ou quantidade revisada. Item 7 (botão
+  // único, mesmo dia): o mesmo endpoint também devolve a sugestão de status, que pré-marca o
+  // <select> — mas só enquanto o analista não tiver escolhido manualmente (ver `onchange` do
+  // select, que marca `__statusTocadoManualmente`); depois disso, a sugestão para de sobrescrever.
+  (function () {
+    var url = '{% url "portal:revisao_previa_notas" registro.pk %}';
+    var status = document.getElementById('previa-ao-vivo-status');
+    var statusTexto = status ? status.querySelector('.ponto').nextSibling : null;
+    var selectStatus = document.getElementById('status');
+    var csrf = document.querySelector('[name=csrfmiddlewaretoken]');
+    var dtRevisada = document.getElementById('dt_entrega_revisada');
+    var qtdRevisada = document.getElementById('qtd_metas_aplicadas_revisada');
+    var checksRecusar = document.querySelectorAll('input[name^="recusar_criterio_"]');
+    if (!csrf || (!dtRevisada && !qtdRevisada && !checksRecusar.length)) { return; }
+
+    var timer = null;
+    function recalcular() {
+      var dados = new URLSearchParams();
+      if (dtRevisada) { dados.set('dt_entrega_revisada', dtRevisada.value); }
+      if (qtdRevisada) { dados.set('qtd_metas_aplicadas_revisada', qtdRevisada.value); }
+      checksRecusar.forEach(function (c) {
+        if (c.checked) { dados.set(c.name, '1'); }
+      });
+      if (statusTexto) { statusTexto.nodeValue = 'recalculando…'; }
+      fetch(url, {
+        method: 'POST', body: dados,
+        headers: { 'X-CSRFToken': csrf.value, 'X-Requested-With': 'XMLHttpRequest' },
+      }).then(function (r) { return r.json(); }).then(function (notas) {
+        Object.keys(notas).forEach(function (campo) {
+          var alvo = document.getElementById('previa-' + campo);
+          if (alvo) { alvo.textContent = notas[campo]; }
+        });
+        destacarFaixa('escala-prazo', notas.nota_prazo);
+        destacarFaixa('escala-quantidade', notas.nota_quantidade);
+        if (selectStatus && !window.__statusTocadoManualmente && notas.status_sugerido) {
+          selectStatus.value = notas.status_sugerido;
+        }
+        if (statusTexto) { statusTexto.nodeValue = 'ao vivo'; }
+      }).catch(function () {
+        if (statusTexto) { statusTexto.nodeValue = 'ao vivo'; }
+      });
+    }
+    // Escalas de prazo/quantidade (29/10/2026): destaca a faixa da nota que a prévia acabou de
+    // calcular — a régua mora no servidor (`_escala_prazo`/`_escala_quantidade`), aqui só a marca.
+    function destacarFaixa(id, nota) {
+      var caixa = document.getElementById(id);
+      if (!caixa) { return; }
+      var valor = parseFloat(nota);
+      caixa.querySelectorAll('li').forEach(function (li) {
+        li.classList.toggle('atual', !isNaN(valor) && parseFloat(li.dataset.nota) === valor);
+      });
+    }
+    function agendar() {
+      clearTimeout(timer);
+      timer = setTimeout(recalcular, 250);  // debounce — evita um fetch por tecla digitada
+    }
+    if (dtRevisada) { dtRevisada.addEventListener('input', agendar); }
+    if (qtdRevisada) { qtdRevisada.addEventListener('input', agendar); }
+    checksRecusar.forEach(function (c) { c.addEventListener('change', agendar); });
+
+    // "Rejeitado" é sempre escolha manual (nunca sugestão automática) — se a ficha já foi salva
+    // assim numa sessão anterior, trata como "já tocado" de cara, pra um recálculo ao carregar a
+    // página não sobrescrever silenciosamente a decisão de quem usou o sistema antes.
+    if (selectStatus && selectStatus.value === 'rejeitado') { window.__statusTocadoManualmente = true; }
+    recalcular();  // aplica a sugestão já na carga, inclusive numa ficha "pendente" (nunca avaliada)
+  })();
+</script>
+
+<script>
+  // Indicador de presença "Em preenchimento" (item 3b, 27/10/2026) — mesmo heartbeat do lado ATI.
+  (function () {
+    var form = document.getElementById('form-revisao');
+    var token = form.querySelector('[name=csrfmiddlewaretoken]').value;
+    var url = '{% url "portal:revisao_heartbeat" registro.pk %}';
+    setInterval(function () {
+      var dados = new FormData();
+      dados.append('csrfmiddlewaretoken', token);
+      fetch(url, {method: 'POST', body: dados, credentials: 'same-origin'});
+    }, 150000);
+  })();
+</script>
 {% endblock %}

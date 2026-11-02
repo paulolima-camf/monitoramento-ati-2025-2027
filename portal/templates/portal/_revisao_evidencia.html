@@ -1,6 +1,6 @@
 {% load portal_extras %}
 <details class="revisao-evidencia">
-  <summary>{{ ev.nome_arquivo }}{% if ev.descricao %} — {{ ev.descricao }}{% endif %}</summary>
+  <summary>{{ ev.nome_arquivo }}{% if ev.descricao %} — {{ ev.descricao }}{% endif %}{% if ev.anexado_por %} <span class="field-hint" style="display:inline;">· anexado por {{ ev.anexado_por }}</span>{% endif %}</summary>
   {% if ev.nome_arquivo|e_imagem %}
     <p class="field-hint"><a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener">Abrir em nova aba</a></p>
     <img src="{{ ev.arquivo.url }}" alt="{{ ev.nome_arquivo }}" class="revisao-evidencia-img">

@@ -27,6 +27,8 @@ só ficam liberadas para registro no último mês de cada trimestre (ver `metas_
 import re
 from datetime import date, timedelta
 
+from django.conf import settings
+
 from camf.models import meta_padrao_monitoramento, meta_prazo
 
 _RE_TRIMESTRE = re.compile(r'(\d+)\s*[ºo°]\s*trimestre\s+de\s+(\d{4})', re.IGNORECASE)
@@ -162,6 +164,30 @@ GAP_CICLO_LONGO = 3   # meses — a partir daqui a janela abre logo após a entr
                       # meses sem aparecer em lugar nenhum entre uma entrega e a próxima).
 
 
+# Entregas do catálogo já cumpridas no sistema legado, que não aparecem no sistema novo — nem no
+# Panorama, nem como "Em branco"/"Não entregue" no quadro do trimestre (decisão do João, 29/10/2026).
+# (grupo, código da meta, n_entrega). Padrão, meta 14 (reuniões para a manifestação técnica da EG
+# sobre divisão de recursos, 30/11/2026): já entregue e resolvida no legado. A meta 16 da R1/R2,
+# a mesma reunião, continua valendo.
+ENTREGAS_CUMPRIDAS_NO_LEGADO = {('padrao', '14', 1)}
+
+
+# Entregas que abrem ANTES do que a regra da janela daria (decisão do João, 29/10/2026): (grupo,
+# código da meta, n_entrega) -> (ano, mês) de abertura. R1/R2: metas 1 e 2 (entrega de 30/12/2026)
+# e 16 (30/11/2026) abriam só em novembro, início do trimestre deles; ficam abertas desde outubro.
+ABERTURA_ANTECIPADA = {
+    ('r1r2', '1', 2): (2026, 10),
+    ('r1r2', '2', 2): (2026, 10),
+    ('r1r2', '16', 1): (2026, 10),
+}
+
+
+def cumprida_no_legado(prazo):
+    """True se este `meta_prazo` está em `ENTREGAS_CUMPRIDAS_NO_LEGADO`."""
+    meta = prazo.meta_padrao_monitoramento
+    return (meta.grupo_plano_trabalho, meta.codigo, prazo.n_entrega) in ENTREGAS_CUMPRIDAS_NO_LEGADO
+
+
 def _janelas_todas_entregas(grupo):
     """[(meta_prazo, início_idx, fim_idx), ...] — a janela de TODAS as entregas datadas do grupo,
     sem filtrar por mês. Aplica a regra de janela (início do trimestre da entrega, sem sobrepor a
@@ -204,8 +230,14 @@ def _janelas_todas_entregas(grupo):
                 inicio_janela = prev_idx + 1
             else:
                 inicio_janela = max(tri_idx, prev_idx + 1)
-        resultado.append((p, inicio_janela, entrega_idx))
         prev_idx = entrega_idx
+        if cumprida_no_legado(p):
+            continue
+        meta = p.meta_padrao_monitoramento
+        abertura = ABERTURA_ANTECIPADA.get((meta.grupo_plano_trabalho, meta.codigo, p.n_entrega))
+        if abertura:
+            inicio_janela = min(inicio_janela, _idx(*abertura))
+        resultado.append((p, inicio_janela, entrega_idx))
     return resultado
 
 
@@ -249,10 +281,20 @@ def metas_do_mes_com_preview(ano, mes, regiao):
 # corte já foi de fato entregue por lá (confirmado inspecionando a planilha: toda linha até o 3º
 # Trimestre de 2026 já tem Data_de_Entrega preenchida, qualquer que seja o status), mas o carry-over
 # não tem como saber disso sem um `registro_entrega` aqui — sem o corte, aparecia "Atrasada desde"
-# pra entregas de 2025 que a ATI já cumpriu há muito tempo. Constante única e global por ora
-# (decisão do João: não travar o resto do plano nos casos meta a meta) — fácil de ajustar depois,
-# inclusive virar por grupo se precisar.
-INICIO_CARRYOVER = date(2026, 9, 1)
+# pra entregas de 2025 que a ATI já cumpriu há muito tempo.
+#
+# 23/10/2026, achado real do João testando o IBGP (r1r2): um corte único global, calibrado pelo
+# calendário do grupo PADRÃO (3º Trimestre = jul-set), excluía indevidamente a entrega de agosto da
+# meta 4 (r1r2) — para esse grupo, o trimestre é deslocado em 1 mês (3º Trimestre = ago-out), então
+# agosto já é o INÍCIO do ciclo que o corte deveria cobrir, não algo "antes" dele. Virou dict por
+# grupo, cada um com seu corte 1 mês antes do início do respectivo "3º Trimestre" — mesma lógica
+# relativa, só respeitando o calendário de cada grupo. Ajustável por grupo se precisar de novo.
+#
+# 29/10/2026, decisão do João: o 3º trimestre INTEIRO de cada grupo é avaliado pelo legado (padrão:
+# jul–set; R1/R2: ago–out, com outubro só como teste no sistema novo). O corte passou para o
+# primeiro mês do trimestre que vale aqui — assim uma ficha de teste de outubro da R1/R2, enviada
+# sem concluir, nunca vira "Atrasada desde outubro" no painel de novembro.
+INICIO_CARRYOVER = {'padrao': date(2026, 10, 1), 'r1r2': date(2026, 11, 1)}
 
 
 def prazos_vencidos(ano, mes, grupo):
@@ -262,12 +304,13 @@ def prazos_vencidos(ano, mes, grupo):
     cumprida só em novembro). Só a parte de DATA: quem chama (`relatorio_lista_view`) decide se cada
     uma é atrasada DE FATO, checando se já existe `registro_entrega` concluído pra aquele período
     específico — esta função não acessa `registro_entrega`, só o catálogo de datas, mesmo padrão de
-    `prazos_do_mes`. Sem limite de quantos meses atrás a partir do corte (`INICIO_CARRYOVER`): uma
-    pendência continua aparecendo até ser resolvida ("o sumiço é o bug" — ver Fase 4 do plano) —
-    mas nunca antes do corte, que é presumido coberto pelo legado."""
+    `prazos_do_mes`. Sem limite de quantos meses atrás a partir do corte (`INICIO_CARRYOVER`, por
+    grupo): uma pendência continua aparecendo até ser resolvida ("o sumiço é o bug" — ver Fase 4 do
+    plano) — mas nunca antes do corte do próprio grupo, que é presumido coberto pelo legado."""
     alvo = _idx(ano, mes)
+    corte = INICIO_CARRYOVER.get(grupo, date(2026, 10, 1))
     return [p for p, _ini, fim in _janelas_todas_entregas(grupo)
-            if fim < alvo and p.data_prevista >= INICIO_CARRYOVER]
+            if fim < alvo and p.data_prevista >= corte]
 
 
 def metas_do_mes(ano, mes, regiao):
@@ -362,6 +405,29 @@ def proxima_liberacao_sem_data(meta, ano, mes, grupo):
 
 MESES_JANELA_PREENCHIMENTO = 3   # quantos meses (incluindo o corrente) ficam disponíveis pra escolha
 
+# Primeiro mês do relatório mensal no sistema novo, por grupo (decisão do João, 29/10/2026): o que
+# vem antes foi avaliado pelo sistema legado e não pode ser aberto aqui — sem isso, a janela móvel
+# de 3 meses deixava setembro aberto em novembro. Padrão: outubro/2026 é o 1º mês do 4º trimestre.
+# R1/R2: o 3º trimestre deles (ago–out) é do legado; outubro/2026 fica aberto SÓ COMO TESTE — no
+# fim do teste, trocar para (2026, 11).
+PRIMEIRO_MES_SISTEMA = {'padrao': (2026, 10), 'r1r2': (2026, 10)}
+
+
+# Trimestres abertos no sistema novo SÓ COMO TESTE (29/10/2026): a avaliação oficial deles é pelo
+# legado e nada lançado aqui vale. R1/R2: 3º trimestre de 2026 (ago–out), com outubro aberto para
+# a ATI aprender a usar o sistema.
+TRIMESTRES_DE_TESTE = {('r1r2', '3º Trimestre de 2026')}
+
+
+def trimestre_de_teste(grupo, label):
+    return (grupo, label) in TRIMESTRES_DE_TESTE
+
+
+def mes_antes_do_sistema(ano, mes, grupo):
+    """True se (ano, mes) é anterior ao primeiro mês aberto no sistema novo para o grupo."""
+    primeiro = PRIMEIRO_MES_SISTEMA.get(grupo)
+    return bool(primeiro) and (ano, mes) < primeiro
+
 
 def meses_disponiveis(grupo):
     """Lista de meses (do mais recente ao mais antigo) que o catálogo cobre, ATÉ o mês corrente —
@@ -378,8 +444,13 @@ def meses_disponiveis(grupo):
     if not datas:
         return []
     hoje = _date.today()
-    fim = min(_idx_data(max(datas)), _idx(hoje.year, hoje.month))  # não passa do mês corrente
+    # Não passa do mês corrente. `MESES_FUTUROS_NO_SELETOR` (0 no oficial) existe só pra testar no
+    # ambiente de desenvolvimento como fica o mês seguinte (pedido do João, 29/10/2026).
+    adiante = getattr(settings, 'MESES_FUTUROS_NO_SELETOR', 0)
+    fim = min(_idx_data(max(datas)), _idx(hoje.year, hoje.month) + adiante)
     ini = max(_idx_data(min(datas)), fim - (MESES_JANELA_PREENCHIMENTO - 1))
+    if grupo in PRIMEIRO_MES_SISTEMA:
+        ini = max(ini, _idx(*PRIMEIRO_MES_SISTEMA[grupo]))
     itens = []
     for idx in range(fim, ini - 1, -1):
         ano, mes = idx // 12, idx % 12 + 1

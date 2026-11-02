@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import acesso, backup, espaco, preenchimento, relatorio, revisao, views
+from . import acesso, backup, espaco, preenchimento, relatorio, relatorio_pdf, revisao, views
 
 app_name = 'portal'
 urlpatterns = [
@@ -29,6 +29,8 @@ urlpatterns = [
     path('relatorio/novo/', relatorio.relatorio_novo_view, name='relatorio_novo'),
     path('relatorio/<int:pk>/', relatorio.relatorio_editar_view, name='relatorio_editar'),
     path('relatorio/<int:pk>/enviar/', relatorio.relatorio_enviar_view, name='relatorio_enviar'),
+    path('relatorio/<int:pk>/heartbeat/', relatorio.relatorio_heartbeat_view, name='relatorio_heartbeat'),
+    path('relatorio/pdf/', relatorio_pdf.relatorio_pdf_view, name='relatorio_pdf'),
 
     # Um grupo, uma URL, um template. As duas listagens são a mesma mecânica, mas assuntos
     # diferentes para a ATI — o que se PLANEJA (`ati_orc`) e o que se EXECUTA (`ati_acomp`).
@@ -54,6 +56,8 @@ urlpatterns = [
     path('revisao/', revisao.revisao_lista_view, name='revisao'),
     path('revisao/devolver/', revisao.revisao_devolver_view, name='revisao_devolver'),
     path('revisao/<int:pk>/', revisao.revisao_detalhe_view, name='revisao_detalhe'),
+    path('revisao/<int:pk>/previa-notas/', revisao.revisao_previa_notas_view, name='revisao_previa_notas'),
+    path('revisao/<int:pk>/heartbeat/', revisao.revisao_heartbeat_view, name='revisao_heartbeat'),
     path('revisao/<int:pk>/responder-acompanhamento/', revisao.revisao_responder_acomp_view,
         name='revisao_responder_acomp'),
     path('revisao/<int:pk>/individual/', revisao.revisao_individual_view, name='revisao_individual'),

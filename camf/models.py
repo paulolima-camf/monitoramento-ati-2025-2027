@@ -564,6 +564,15 @@ class registro_entrega(models.Model):
     qtd_metas_aplicadas_revisada = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True,
         verbose_name='Quantidade aplicada (revisada pela CAMF)',
         db_comment='Quando preenchida, substitui qtd_metas_aplicadas no cálculo de nota_quantidade.')
+    # --- Comentário de entregas/evidências da ATI (item 2/9, desenho confirmado 27/10/2026): campo
+    # único, livre, no fim da Seção 3 — serve três propósitos sem desenho bespoke pra nenhum deles:
+    # comentário geral sobre o que foi entregue, contestação da ATI quando a CAMF revisa
+    # dt_entrega/qtd_metas_aplicadas (item 8, valor revisado continua travado — isto é só o
+    # contraponto por escrito), e histórico entre devolutivas (resolvido pela trilha de auditoria
+    # por campo do item 3, sem versionamento próprio aqui). Editável enquanto rascunho, trava no
+    # envio — mesma regra dos demais campos.
+    comentario_entrega_ati = models.TextField(blank=True, null=True, verbose_name='Comentário sobre entregas e evidências',
+        db_comment='Comentário livre da ATI sobre o que foi entregue; também usado para contestar por escrito prazo/quantidade revisados pela CAMF.')
     # --- Snapshot pré-rejeição (achado 19/10/2026): "Rejeitado" zera nota_* na hora (ver item C),
     # mas enquanto a meta não for DEVOLVIDA (enviado_em ainda preenchido), isso é só rascunho
     # interno da CAMF — a ATI não pode ver o 0 ainda. Guarda aqui o valor de ANTES da rejeição,
@@ -584,8 +593,25 @@ class registro_entrega(models.Model):
     dt_atualizacao_monitoramento = models.DateTimeField(blank=True, null=True, verbose_name='Data de atualização (monitoramento)')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
+    # --- Indicador de presença "Em preenchimento" (item 3b, desenho confirmado 27/10/2026): marcado
+    # ao abrir a ficha (GET), atualizado por heartbeat JS a cada 2-3 min enquanto a aba fica aberta,
+    # tratado como expirado (ninguém editando) depois de ~10 min sem heartbeat — não depende de
+    # clicar em "Salvar". Vale pros dois lados (ATI em portal/relatorio.py, CAMF em
+    # portal/revisao.py), mesma tabela.
+    editando_por = models.ForeignKey(User, models.PROTECT, blank=True, null=True,
+        related_name='registros_em_preenchimento', verbose_name='Em preenchimento por')
+    editando_desde = models.DateTimeField(blank=True, null=True, verbose_name='Em preenchimento desde',
+        db_comment='Último heartbeat — expira sozinho depois de ~10 min sem atualização; a aplicação decide quando tratar como expirado, não há limpeza automática no banco.')
     def __str__(self):
         return f'{self.origem} - {self.meta_padrao_monitoramento} - {self.periodo_avaliatorio} ({self.status})'
+
+    @property
+    def entrega_antecipada(self):
+        """Concluída num mês ANTERIOR ao do vencimento da entrega (achado do João, 29/10/2026):
+        a janela permite, mas a ATI é avisada e a CAMF vê a marca na revisão. A nota conta no
+        trimestre do vencimento (`portal.revisao.filtro_do_trimestre`)."""
+        return bool(self.situacao_execucao == 'concluida' and self.dt_prevista and self.periodo_avaliatorio
+                    and str(self.dt_prevista)[:7] > self.periodo_avaliatorio)
     class Meta:
         managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Registro de entrega', 'Monitoramento - Registros de entrega'
         unique_together = (('id_externo', 'origem'),)
@@ -744,6 +770,41 @@ class registro_entrega_historico(models.Model):
         ordering = ['registro_entrega', 'dt_evento']
 
 
+ORIGEM_EDICAO_CHOICES = [
+    ('ati', 'ATI'),
+    ('camf', 'CAMF'),
+]
+
+
+class registro_entrega_edicao(models.Model):
+    """Trilha de auditoria por campo ("quem preencheu o quê" — item 3, desenho confirmado
+    27/10/2026). Diferente de `registro_entrega_historico` (só marcos de status), esta tabela
+    grava UMA LINHA POR CAMPO que mudou, a cada salvamento normal do formulário — sem botão por
+    campo, sem autosave. Serve os dois lados (ATI e CAMF) na mesma tabela; `origem` é o que
+    diferencia quem editou, não uma tabela separada por lado — mesma linha de raciocínio dos
+    campos `editando_por`/`editando_desde` em `registro_entrega` (item 3b).
+
+    Regra de visibilidade (aplicação, não banco): a ATI não pode ver linhas `origem='camf'`
+    enquanto a revisão daquele ciclo ainda for rascunho (mesma régua de `_oculta_status_da_ati`/
+    `_devolvida`) — a CAMF não tem equivalente, já vê a ficha da ATI inteira assim que enviada.
+
+    `valor_anterior`/`valor_novo` guardam a representação em texto do valor (serve pra campo de
+    texto, data, decimal ou escolha, sem precisar de uma coluna tipada por tipo de campo)."""
+    id = models.AutoField(primary_key=True)
+    registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
+    usuario = models.ForeignKey(User, models.PROTECT, verbose_name='Usuário')
+    campo = models.CharField(max_length=50, verbose_name='Campo alterado')
+    valor_anterior = models.TextField(blank=True, null=True, verbose_name='Valor anterior')
+    valor_novo = models.TextField(blank=True, null=True, verbose_name='Valor novo')
+    origem = models.CharField(max_length=4, choices=ORIGEM_EDICAO_CHOICES, verbose_name='Origem')
+    dt_edicao = models.DateTimeField(auto_now_add=True, verbose_name='Quando')
+    def __str__(self):
+        return f'{self.registro_entrega_id} - {self.campo} ({self.origem}) - {self.dt_edicao}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Edição de campo', 'Monitoramento - Edições de campo'
+        ordering = ['registro_entrega', 'dt_edicao']
+
+
 class registro_entrega_criterio_revisao(models.Model):
     """Fase 5, item B (per-critério, 17/10/2026) — a CAMF pode aceitar/recusar um critério de
     qualidade específico mesmo que a ATI tenha anexado evidência pra ele (ex.: evidência não
@@ -815,6 +876,41 @@ class meta_nao_entregue_desconsiderada(models.Model):
         managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Meta não entregue desconsiderada', 'Monitoramento - Metas não entregues desconsideradas'
         unique_together = (('meta_padrao_monitoramento', 'regiao', 'periodo_avaliatorio'),)
         ordering = ['-dt_criacao']
+
+
+class nota_pesquisa_satisfacao(models.Model):
+    """Nota da Pesquisa de Satisfação (item 11, 27/10/2026) — implementação manual: a pesquisa em
+    si não tem mecanismo estruturado no sistema, só a nota (0 a 10) que a CAMF digita depois de
+    apurá-la por fora. Contribui com peso 0,15 na "Nota Final com Pesquisa de Satisfação" do
+    Consolidado Trimestral — `camf.monitoramento_regras.pesos()` já reserva esses 0,15 em
+    `nota_item` (teto 8,5); a nota final completa = `resultado` ponderado do trimestre + média da
+    pesquisa × 0,15.
+
+    29/10/2026 (pedido do João, como no mockup do Consolidado): uma nota POR MÊS do trimestre (o
+    mês da aba da planilha da pesquisa), não uma nota do trimestre. A média do trimestre é calculada
+    só com os meses que têm nota — `nota` vazia = mês sem respostas, fora da média
+    (`portal.revisao._nota_pesquisa_do_trimestre`). `respostas_validas` é só informativo, para a
+    memória de cálculo. Chave: região × Plano de Trabalho (`tipo_plano`) × mês — a mesma
+    granularidade que o Consolidado usa pra agrupar."""
+    id = models.AutoField(primary_key=True)
+    regiao = models.ForeignKey(regiao, models.PROTECT, verbose_name='Região')
+    tipo_plano = models.CharField(max_length=25, choices=TIPO_PLANO_CHOICES, verbose_name='Plano de Trabalho')
+    mes = models.CharField(max_length=7, verbose_name='Mês',
+        db_comment='"AAAA-MM", um mês do trimestre — o mês da aba da planilha da pesquisa. O trimestre sai do calendário do grupo da região.')
+    nota = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True,
+                               verbose_name='Nota da Pesquisa de Satisfação (0 a 10)',
+                               db_comment='Vazia = mês sem respostas: fica fora da média do trimestre.')
+    respostas_validas = models.PositiveIntegerField(blank=True, null=True, verbose_name='Respostas válidas',
+        db_comment='Só informativo, para a memória de cálculo do Consolidado.')
+    usuario = models.ForeignKey(User, models.PROTECT, verbose_name='Preenchido por')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    dt_atualizacao = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f'{self.regiao} - {self.get_tipo_plano_display()} - {self.mes}: {self.nota}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Nota da Pesquisa de Satisfação', 'Monitoramento - Notas da Pesquisa de Satisfação'
+        unique_together = (('regiao', 'tipo_plano', 'mes'),)
+        ordering = ['regiao', 'mes', 'tipo_plano']
 
 
 ORIGEM_AVISO_CHOICES = [

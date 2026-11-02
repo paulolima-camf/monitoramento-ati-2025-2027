@@ -5,6 +5,11 @@
 
 {% block conteudo %}
 <p><a href="{% url 'portal:revisao' %}?aba=geral" class="field-hint">← Voltar à Revisão</a></p>
+<div class="btn-row" style="margin-bottom:14px;">
+  {% for r in regioes_pdf %}
+  <a class="btn btn-ghost btn-sm" href="{% url 'portal:relatorio_pdf' %}?mes={{ periodo }}&amp;regiao={{ r.id }}" target="_blank" rel="noopener">PDF do mês{% if regioes_pdf|length > 1 %} — {{ r.codigo }}{% endif %}</a>
+  {% endfor %}
+</div>
 
 <div class="panel">
   <div class="panel-head"><div><h3>Quadro Resumo</h3></div></div>

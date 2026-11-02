@@ -91,6 +91,25 @@ def _e_da_camf(user):
     return user.is_superuser or user.groups.filter(name='CAMF').exists()
 
 
+# Gestor da ATI (decisão do Paulo, 02/11/2026). Tem tudo o que o usuário de ATI tem e, só ele na
+# ATI, vê a Conferência e ENVIA o relatório mensal (inclusive a devolutiva) — os analistas
+# escrevem, a responsabilidade do envio é do gestor. Pode haver mais de um por ATI.
+#
+# É um grupo do Django, não coluna: o gestor fica em `ATI` + `Gestor ATI`, marcado no /admin/.
+# Cada conta de ATI tem uma instituição só, então o grupo não precisa dizer de qual ATI — o
+# vínculo `usuario_instituicao` já diz. O grupo é criado pelo `seed_grupos_permissoes`.
+GRUPO_GESTOR_ATI = 'Gestor ATI'
+
+
+def e_gestor(user):
+    """True = pode ver a Conferência e enviar relatório mensal. A CAMF sempre pode."""
+    return _e_da_camf(user) or user.groups.filter(name=GRUPO_GESTOR_ATI).exists()
+
+
+def msg_so_gestor(frase):
+    return f'{frase} Se você deveria ser gestor, peça à TI da CAMF ({settings.EMAIL_SUPORTE}).'
+
+
 def pode_editar_financeiro(user):
     """True = este usuário pode editar/excluir as tabelas financeiras pelo portal. A CAMF sempre
     pode; a ATI só quando a trava está liberada (`ATI_PODE_EDITAR_FINANCEIRO`)."""
@@ -235,7 +254,12 @@ def conferencia_view(request):
     `dt_criacao`/`dt_atualizacao` (todo model do projeto já tem) e `preenchido_por` do relatório
     mensal. **Nenhuma tabela mudou**: decisão do Paulo em 08/10/2026 de não acrescentar coluna de
     usuário em `espaco_participativo` (ela está no dump de produção) nem nas tabelas de orçamento
-    (contrato das 4 ATIs) — "quem" fica de fora, "o quê" e "quando" já respondem a pergunta."""
+    (contrato das 4 ATIs) — "quem" fica de fora, "o quê" e "quando" já respondem a pergunta.
+
+    Desde 02/11/2026 só o gestor da ATI (e a CAMF) entra aqui — ver `e_gestor`."""
+    if not e_gestor(request.user):
+        messages.error(request, msg_so_gestor('A Conferência é só do gestor da ATI.'))
+        return redirect('portal:dashboard')
     insts = instituicoes_do_usuario(request.user)
     planos_qs = plano.objects.filter(instituicao__in=insts).order_by('nome')
 
