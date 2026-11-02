@@ -40,12 +40,32 @@
     })();
   </script>
   <label class="menu-overlay" for="menu-toggle" aria-hidden="true"></label>
+  <script>
+    // Botão "voltar" da barra de cima (30/10/2026): volta para a página em que a pessoa estava.
+    // Só usa o histórico quando a página anterior é do próprio sistema — vindo de um link
+    // externo, do e-mail ou com a aba recém-aberta, `history.back()` tiraria a pessoa do portal.
+    // Nesses casos, e com JavaScript desligado, o link leva à Visão geral.
+    document.addEventListener('click', function (ev) {
+      var link = ev.target.closest && ev.target.closest('[data-voltar]');
+      if (!link) { return; }
+      var veioDoPortal = false;
+      try { veioDoPortal = new URL(document.referrer).origin === window.location.origin; } catch (e) { /* sem referrer */ }
+      if (veioDoPortal && window.history.length > 1) { ev.preventDefault(); window.history.back(); }
+    });
+  </script>
 
   <div class="app-shell">
     <aside class="sidebar">
-      <div class="brand">
-        <img class="brand-mark" src="{% static 'portal/camf-logo.png' %}" alt="CAMF" width="30" height="28">
-        <div class="brand-text">CAMF<small>Monitoramento das ATIs</small></div>
+      <div class="sidebar-head">
+        <div class="brand">
+          <img class="brand-mark" src="{% static 'portal/camf-logo.png' %}" alt="CAMF" width="30" height="28">
+          <div class="brand-text">CAMF<small>Monitoramento das ATIs</small></div>
+        </div>
+        <label class="menu-btn-side" for="menu-toggle" title="Recolher ou expandir a navegação">
+          <svg class="ic-recolher" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 7l-5 5 5 5"/><path d="M19 7l-5 5 5 5"/></svg>
+          <svg class="ic-expandir" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7l5 5-5 5"/><path d="M5 7l5 5-5 5"/></svg>
+          <svg class="ic-fechar" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </label>
       </div>
       <nav class="nav">
         <div class="nav-label">Painel</div>
@@ -73,12 +93,14 @@
     <div class="main-col">
       <header class="topbar">
 
-        <label class="menu-btn" for="menu-toggle" title="Recolher ou expandir a navegação">
-          <svg class="ic-recolher" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 7l-5 5 5 5"/><path d="M19 7l-5 5 5 5"/></svg>
-          <svg class="ic-expandir" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7l5 5-5 5"/><path d="M5 7l5 5-5 5"/></svg>
+        <label class="menu-btn" for="menu-toggle" title="Abrir a navegação">
           <svg class="ic-menu" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-          <svg class="ic-fechar" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </label>
+        {% if pagina_ativa != 'dashboard' %}
+        <a class="btn-voltar" href="{% url 'portal:dashboard' %}" title="Voltar para a página anterior" aria-label="Voltar para a página anterior" data-voltar>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/></svg>
+        </a>
+        {% endif %}
         <div>
           <div class="topbar-title">{% block titulo_pagina %}Visão geral{% endblock %}</div>
           {% block subtitulo_pagina %}{% if instituicao_atual %}<div class="topbar-sub">{{ instituicao_atual.nome }}</div>{% endif %}{% endblock %}

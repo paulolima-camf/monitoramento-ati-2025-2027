@@ -971,6 +971,8 @@ def revisao_relatorio_mes_view(request, instituicao_id, periodo):
     return render(request, 'portal/revisao_relatorio_mes.html', {
         'pagina_ativa': 'revisao',
         'instituicao': inst, 'periodo': periodo, 'registros': registros,
+        # Botão "PDF do mês" (30/10/2026), um por região da ATI — portal/relatorio_pdf.py.
+        'regioes_pdf': regiao.objects.filter(id__in=regioes_ids).order_by('codigo'),
     })
 
 

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import acesso, backup, espaco, preenchimento, relatorio, revisao, views
+from . import acesso, backup, espaco, preenchimento, relatorio, relatorio_pdf, revisao, views
 
 app_name = 'portal'
 urlpatterns = [
@@ -30,6 +30,7 @@ urlpatterns = [
     path('relatorio/<int:pk>/', relatorio.relatorio_editar_view, name='relatorio_editar'),
     path('relatorio/<int:pk>/enviar/', relatorio.relatorio_enviar_view, name='relatorio_enviar'),
     path('relatorio/<int:pk>/heartbeat/', relatorio.relatorio_heartbeat_view, name='relatorio_heartbeat'),
+    path('relatorio/pdf/', relatorio_pdf.relatorio_pdf_view, name='relatorio_pdf'),
 
     # Um grupo, uma URL, um template. As duas listagens são a mesma mecânica, mas assuntos
     # diferentes para a ATI — o que se PLANEJA (`ati_orc`) e o que se EXECUTA (`ati_acomp`).

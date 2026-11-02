@@ -56,13 +56,29 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
         <noscript><button type="submit" class="btn btn-ghost btn-sm">Ver</button></noscript>
       </form>
     </div>
-    {% if pode_registrar %}
     <div class="btn-row">
+      {% comment %}PDF do Relatório do Mês (30/10/2026): um por região, com os filtros da tela. Com
+      várias regiões e nenhuma escolhida, um botão por região (Guaicuy R4/R5); para a CAMF, que
+      enxerga as cinco, pede para escolher a região primeiro.{% endcomment %}
+      {% if regiao_sel or regioes|length == 1 %}
+      <a class="btn btn-ghost btn-sm" href="{% url 'portal:relatorio_pdf' %}?mes={{ mes_valor }}&amp;plano={{ plano_sel }}&amp;regiao={{ regiao_sel }}" target="_blank" rel="noopener">
+        <svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h6l4 4v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg>
+        Gerar PDF do mês</a>
+      {% elif regioes|length == 2 %}
+      {% for r in regioes %}
+      <a class="btn btn-ghost btn-sm" href="{% url 'portal:relatorio_pdf' %}?mes={{ mes_valor }}&amp;plano={{ plano_sel }}&amp;regiao={{ r.id }}" target="_blank" rel="noopener">
+        <svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h6l4 4v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg>
+        PDF do mês — {{ r.codigo }}</a>
+      {% endfor %}
+      {% elif regioes %}
+      <span class="field-hint">Escolha a região para gerar o PDF do mês.</span>
+      {% endif %}
+      {% if pode_registrar %}
       <a class="btn btn-primary btn-sm" href="{% url 'portal:relatorio_novo' %}">
         <svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
         Novo relatório</a>
+      {% endif %}
     </div>
-    {% endif %}
   </div>
 </div>
 

@@ -101,6 +101,7 @@ Os que existem para produzir o que é enviado às ATIs:
 | `gerar_diagrama_er` / `gerar_diagrama_drawio` | O diagrama do banco, em Mermaid ou `.drawio` |
 | `cadastrar_atis_2025_2027` | Cadastra as 4 ATIs e os 6 planos do ciclo (tem `--dry-run`) |
 | `popular_nacab_orc_v2` | Recarrega o `ati_orc` da NACAB a partir das planilhas oficiais |
+| `carregar_dump_ati --arquivo DUMP --ati NOME` | Troca o `ati_orc` da ATI pelo da seção "DADO DE <ATI>" de um dump do `gerar_dump_ati_com_dado`, **com os mesmos ids**. Não executa estrutura nem catálogo do arquivo. Sem `--aplicar` simula e desfaz |
 | `importar_espaco_participativo` | Importa a planilha de espaços participativos |
 
 Os de operação do servidor (21/10/2026):
@@ -159,6 +160,13 @@ python manage.py gerar_exemplos_orcamento --ati IBGP --saida "$D/IBGP_exemplos"
 > plano contra o banco, e conferir que o `exemplo_orc.sql` usa o bloco daquela ATI.
 
 ---
+
+## Branches
+
+- **`main` = produção.** O servidor só faz `pull` do `main`, e o `main` só recebe o que a equipe
+  aprovou. Antes de atualizar o servidor, leia o que vai entrar
+  (`git log --oneline HEAD..origin/main`).
+- **`João-Dev` = desenvolvimento.** O trabalho novo nasce ali e entra no `main` por merge aprovado.
 
 ## Convenções que não são óbvias
 

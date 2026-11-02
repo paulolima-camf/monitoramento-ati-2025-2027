@@ -482,40 +482,16 @@ def _nota_trimestre_ati(regioes_mostrar, trimestre_label, grupo, meses_trimestre
     return combinados, resultados, resultados_sem, atrasadas_combinadas, resultados_com_pesquisa
 
 
-@login_required(login_url='portal:login')
-def relatorio_lista_view(request):
-    """Relatório mensal: as metas do MÊS selecionado (padrão = mês corrente), separadas por Plano de
-    Trabalho (Anexo I.1 × Participação Informada), com quais já foram preenchidas. Filtro para ver
-    meses anteriores. Metas sem data fixa numa lista à parte. Calculado na hora — sem tabela nova."""
-    from datetime import date as _date
-    insts = instituicoes_do_usuario(request.user)
-    regioes = list(regiao.objects.filter(instituicao_regiao__instituicao__in=insts)
-                   .distinct().order_by('codigo'))
-    grupo = regioes[0].grupo_plano_trabalho if regioes else 'padrao'
+ORDEM_PLANOS = ['Anexo I.1', 'Participação Informada']
 
-    meses = cat.meses_disponiveis(grupo)
-    valores = [m['valor'] for m in meses]
-    hoje = _date.today()
-    sel = cat.parse_mes(request.GET.get('mes')) or (hoje.year, hoje.month)
-    mes_sel = cat.mes_valor(*sel)
-    if valores and mes_sel not in valores:      # mês fora do catálogo -> o mais recente
-        mes_sel = valores[0]
-        sel = cat.parse_mes(mes_sel)
-    ano, mes = sel
 
-    # Filtro de região (útil no Guaicuy, que tem R4 e R5). Vazio = todas as regiões da conta.
-    regiao_sel = request.GET.get('regiao') or ''
-    regioes_mostrar = regioes
-    if regiao_sel.isdigit():
-        regioes_mostrar = [r for r in regioes if r.id == int(regiao_sel)]
-
-    # Filtro de Plano de Trabalho (23/10/2026, pedido do João — já previsto no mockup "Panorama
-    # (ATI)" desde 17/10, nunca implementado: antes o panorama sempre mostrava as duas tabelas
-    # juntas, sem opção de olhar só uma). Vazio = ambos (comportamento de hoje, preservado).
-    PLANO_MAP = {'anexo_i1': 'Anexo I.1', 'pi': 'Participação Informada'}
-    plano_sel = request.GET.get('plano') or ''
-    if plano_sel not in PLANO_MAP:
-        plano_sel = ''
+def _painel_do_mes(insts, regioes_mostrar, ano, mes):
+    """As linhas da tabela do mês do panorama "Relatório mensal" — extraído de
+    `relatorio_lista_view` em 30/10/2026, SEM mudar a lógica, para o PDF do Relatório do Mês
+    (`portal/relatorio_pdf.py`) usar exatamente as mesmas metas, na mesma ordem, que a ATI vê na
+    tela. Devolve `feitos` (registro nativo por (região, meta)), `planos`/`sem_planos` (linhas
+    por Plano de Trabalho) e os contadores `total`/`feitas`."""
+    mes_sel = cat.mes_valor(ano, mes)
 
     # registro existente por (regiao_id, meta_id) neste mês — 24/10/2026, achado do João: quando
     # existe mais de um registro pro mesmo (região, meta, mês) — a ficha NATIVA (enviada no mês
@@ -572,7 +548,7 @@ def relatorio_lista_view(request):
         (item I, Fase 1c)."""
         return [f['rotulo'] for f in _campos_faltando(registro)] if registro else []
 
-    ORDEM = ['Anexo I.1', 'Participação Informada']
+    ORDEM = ORDEM_PLANOS
     planos = {k: [] for k in ORDEM}        # metas do mês, por plano
     sem_planos = {k: [] for k in ORDEM}    # metas sem data fixa, por plano
     total = feitas = 0
@@ -716,6 +692,48 @@ def relatorio_lista_view(request):
     # quando há mais de uma — ex. Guaicuy R4+R5).
     for nome in ORDEM:
         planos[nome].sort(key=lambda l: (_chave_codigo(l['meta'].codigo), l['regiao'].codigo))
+    return {'feitos': feitos, 'planos': planos, 'sem_planos': sem_planos,
+            'total': total, 'feitas': feitas}
+
+
+@login_required(login_url='portal:login')
+def relatorio_lista_view(request):
+    """Relatório mensal: as metas do MÊS selecionado (padrão = mês corrente), separadas por Plano de
+    Trabalho (Anexo I.1 × Participação Informada), com quais já foram preenchidas. Filtro para ver
+    meses anteriores. Metas sem data fixa numa lista à parte. Calculado na hora — sem tabela nova."""
+    from datetime import date as _date
+    insts = instituicoes_do_usuario(request.user)
+    regioes = list(regiao.objects.filter(instituicao_regiao__instituicao__in=insts)
+                   .distinct().order_by('codigo'))
+    grupo = regioes[0].grupo_plano_trabalho if regioes else 'padrao'
+
+    meses = cat.meses_disponiveis(grupo)
+    valores = [m['valor'] for m in meses]
+    hoje = _date.today()
+    sel = cat.parse_mes(request.GET.get('mes')) or (hoje.year, hoje.month)
+    mes_sel = cat.mes_valor(*sel)
+    if valores and mes_sel not in valores:      # mês fora do catálogo -> o mais recente
+        mes_sel = valores[0]
+        sel = cat.parse_mes(mes_sel)
+    ano, mes = sel
+
+    # Filtro de região (útil no Guaicuy, que tem R4 e R5). Vazio = todas as regiões da conta.
+    regiao_sel = request.GET.get('regiao') or ''
+    regioes_mostrar = regioes
+    if regiao_sel.isdigit():
+        regioes_mostrar = [r for r in regioes if r.id == int(regiao_sel)]
+
+    # Filtro de Plano de Trabalho (23/10/2026, pedido do João — já previsto no mockup "Panorama
+    # (ATI)" desde 17/10, nunca implementado: antes o panorama sempre mostrava as duas tabelas
+    # juntas, sem opção de olhar só uma). Vazio = ambos (comportamento de hoje, preservado).
+    PLANO_MAP = {'anexo_i1': 'Anexo I.1', 'pi': 'Participação Informada'}
+    plano_sel = request.GET.get('plano') or ''
+    if plano_sel not in PLANO_MAP:
+        plano_sel = ''
+
+    painel = _painel_do_mes(insts, regioes_mostrar, ano, mes)
+    feitos, planos, sem_planos = painel['feitos'], painel['planos'], painel['sem_planos']
+    total, feitas, ORDEM = painel['total'], painel['feitas'], ORDEM_PLANOS
 
     # Um bloco por plano, cada um com sua tabela do mês E o dropdown "sem data" logo abaixo —
     # filtrado pelo Plano de Trabalho escolhido, se houver (ver PLANO_MAP acima).

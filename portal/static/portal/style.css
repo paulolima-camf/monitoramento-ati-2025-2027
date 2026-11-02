@@ -416,7 +416,13 @@ table.data tbody tr.linha-indisponivel:hover { background: none; }
    porque recolher é ajuste de momento, não preferência.
 
    A caixa de seleção fica escondida por `clip-path`, e NÃO por `hidden` ou `display:none`, para
-   continuar focável por teclado e anunciável por leitor de tela. */
+   continuar focável por teclado e anunciável por leitor de tela.
+
+   30/10/2026 (pedido do Paulo): o `«`/`»` saiu da barra de cima e foi para DENTRO da sidebar, ao
+   lado da marca — o controle da navegação fica na própria navegação. Agora são DOIS rótulos para
+   o mesmo checkbox: `.menu-btn-side` (na sidebar: `«`/`»` no desktop, `✕` na gaveta do celular) e
+   `.menu-btn` (na barra de cima, SÓ no celular: o `☰` — com a gaveta fechada não há outro lugar
+   de onde abri-la). */
 .menu-toggle {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
   overflow: hidden; clip-path: inset(50%); border: 0;
@@ -436,18 +442,40 @@ table.data tbody tr.linha-indisponivel:hover { background: none; }
   transition: background .12s ease, color .12s ease;
 }
 .menu-btn:hover { background: var(--sidebar-hover); color: var(--sidebar-ink); }
-.menu-toggle:focus-visible ~ .app-shell .menu-btn { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* Os quatro ícones vivem no mesmo botão; o CSS escolhe qual aparece. Sem isto seria preciso JS
-   para trocar o glifo, e o botão é justamente o que não pode depender de JS. */
-.menu-btn .ic-menu, .menu-btn .ic-fechar, .menu-btn .ic-recolher, .menu-btn .ic-expandir { display: none; }
+/* Voltar (30/10/2026): ocupa o lugar onde o `«` ficava na barra de cima. Cor do CONTEÚDO, não da
+   sidebar — ele não controla a navegação lateral, e a aba escura era justamente o que fazia o
+   antigo `«` ser lido como "voltar" (achado do João, 17/10). */
+.btn-voltar {
+  display: inline-grid; place-items: center; width: 34px; height: 34px; flex: none; margin-right: 12px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface);
+  color: var(--muted); text-decoration: none; transition: background .12s ease, color .12s ease;
+}
+.btn-voltar:hover { background: var(--surface-2); color: var(--ink); }
+.btn-voltar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.menu-btn-side {
+  display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none; cursor: pointer;
+  border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--sidebar-ink-soft);
+  transition: background .12s ease, color .12s ease;
+}
+.menu-btn-side:hover { background: var(--sidebar-hover); color: var(--sidebar-ink); border-color: var(--sidebar-line); }
+.menu-toggle:focus-visible ~ .app-shell .menu-btn,
+.menu-toggle:focus-visible ~ .app-shell .menu-btn-side { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Os ícones vivem nos botões; o CSS escolhe qual aparece. Sem isto seria preciso JS para trocar o
+   glifo, e o botão é justamente o que não pode depender de JS. */
+.menu-btn .ic-menu, .menu-btn-side .ic-fechar, .menu-btn-side .ic-recolher, .menu-btn-side .ic-expandir { display: none; }
 .menu-overlay { display: none; }
 
 /* ---- desktop: trilha de ícones ---- */
 @media (min-width: 761px) {
-  .menu-btn .ic-recolher { display: block; }
-  .menu-toggle:checked ~ .app-shell .menu-btn .ic-recolher { display: none; }
-  .menu-toggle:checked ~ .app-shell .menu-btn .ic-expandir { display: block; }
+  .menu-btn { display: none; }
+  .menu-btn-side .ic-recolher { display: block; }
+  .menu-toggle:checked ~ .app-shell .menu-btn-side .ic-recolher { display: none; }
+  .menu-toggle:checked ~ .app-shell .menu-btn-side .ic-expandir { display: block; }
+  .menu-toggle:checked ~ .app-shell .sidebar-head { justify-content: center; }
 
   .menu-toggle:checked ~ .app-shell { grid-template-columns: 62px 1fr; }
   .menu-toggle:checked ~ .app-shell .sidebar { padding: 22px 8px; }
@@ -458,7 +486,8 @@ table.data tbody tr.linha-indisponivel:hover { background: none; }
   .menu-toggle:checked ~ .app-shell .nav-item { justify-content: center; padding: 10px 0; gap: 0; }
   /* A barra do item ativo é `inset` à esquerda; na trilha ela encostaria no ícone. */
   .menu-toggle:checked ~ .app-shell .nav-item.active { box-shadow: inset 0 0 0 1px var(--sidebar-active-line); }
-  /* Sem o rótulo, a marca não tem o que mostrar — some junto, e o `»` fica sendo a pista. */
+  /* Sem o rótulo, a marca não tem o que mostrar — some junto, e o `»` (no topo da trilha) fica
+     sendo a pista. */
   .menu-toggle:checked ~ .app-shell .brand { display: none; }
 }
 
@@ -467,8 +496,7 @@ table.data tbody tr.linha-indisponivel:hover { background: none; }
   .app-shell { grid-template-columns: 1fr; }
 
   .menu-btn .ic-menu { display: block; }
-  .menu-toggle:checked ~ .app-shell .menu-btn .ic-menu { display: none; }
-  .menu-toggle:checked ~ .app-shell .menu-btn .ic-fechar { display: block; }
+  .menu-btn-side .ic-fechar { display: block; }
 
   .sidebar {
     position: fixed; top: 0; bottom: 0; left: 0; width: 260px; z-index: 40;
