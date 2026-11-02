@@ -27,6 +27,7 @@ from django.test import Client
 from django.urls import reverse
 
 from portal.tabelas import TABELAS
+from portal.views import GRUPO_GESTOR_ATI, e_gestor
 
 # O que NUNCA pode aparecer no HTML entregue. `{#` é o caso real que aconteceu duas vezes; os
 # outros dois pegam tag e variável que não foram processadas (erro de digitação em `{% if %}`,
@@ -61,8 +62,11 @@ class Command(BaseCommand):
     def handle(self, *args, **opts):
         settings.ALLOWED_HOSTS = list(settings.ALLOWED_HOSTS) + ['testserver']
 
+        # De preferência um GESTOR: só ele abre a Conferência (02/11/2026). Sem gestor no banco,
+        # qualquer conta de ATI — e a Conferência é pulada abaixo, não contada como falha.
+        contas_ati = User.objects.filter(groups__name='ATI').order_by('username')
         ati = (User.objects.filter(username=opts['usuario']).first() if opts['usuario']
-               else User.objects.filter(groups__name='ATI').order_by('username').first())
+               else contas_ati.filter(groups__name=GRUPO_GESTOR_ATI).first() or contas_ati.first())
         if ati is None:
             self.stderr.write('Nenhum usuário do grupo "ATI" no banco — não há como renderizar '
                               'as telas como uma ATI vê.')
@@ -80,6 +84,9 @@ class Command(BaseCommand):
             c.force_login(user)
 
             enderecos = [(nome, reverse(f'portal:{nome}')) for nome in TELAS_FIXAS]
+            if not e_gestor(user):
+                enderecos = [e for e in enderecos if e[0] != 'conferencia']
+                self.stdout.write(f'  (conferencia pulada: {user.username} não é gestor da ATI)')
             if not user.is_staff:
                 enderecos += [(nome, reverse(f'portal:{nome}')) for nome in TELAS_SO_ATI]
             for slug, tabela in TABELAS.items():
