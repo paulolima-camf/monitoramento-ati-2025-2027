@@ -83,15 +83,17 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
 </div>
 
 <details class="panel">
-  <summary class="panel-head" style="cursor:pointer;"><div><h3>Ver nota do trimestre (autodeclarada) ▾</h3></div></summary>
+  <summary class="panel-head" style="cursor:pointer;"><div><h3>Ver nota do trimestre ▾</h3></div></summary>
   <div class="panel-body pad">
     {% if trimestre_de_teste %}
     <div class="aviso-provisorio"><strong>Período de teste.</strong> A avaliação oficial do {{ trimestre_label }} é feita pelo
       sistema legado. O que for lançado aqui serve só para conhecer o sistema: entregas e nota deste trimestre não valem.</div>
     {% endif %}
-    {% comment %}03/11/2026: o fechamento do trimestre ainda não existe no sistema — o texto não pode prometê-lo.{% endcomment %}
-    <p class="field-hint">{{ trimestre_label }} — nota <strong>autodeclarada por você</strong>, sujeita à revisão da CAMF. O fechamento do
-      trimestre pelo sistema ainda vai ser disponibilizado; por enquanto, a nota é calculada com as fichas enviadas e revisadas.</p>
+    {% comment %}03/11/2026 (João): o fechamento do trimestre ainda não existe — o texto não pode prometê-lo. E a
+    nota não é toda "autodeclarada": ficha já devolvida pela CAMF entra com a nota revisada (`notas_vigentes`).{% endcomment %}
+    <p class="field-hint">{{ trimestre_label }} — nota parcial. Nas metas já devolvidas pela CAMF (Validado, Incompleto ou Rejeitado),
+      vale a nota revisada por ela; nas que ainda aguardam a CAMF, é uma prévia calculada com o que você preencheu. O fechamento do
+      trimestre pelo sistema ainda vai ser disponibilizado.</p>
     {% for b in blocos_trimestre_view %}
     {% if b.linhas or b.atrasadas %}
     <h4 style="margin:16px 0 6px;">{{ b.rotulo }}</h4>
