@@ -89,8 +89,9 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
     <div class="aviso-provisorio"><strong>Período de teste.</strong> A avaliação oficial do {{ trimestre_label }} é feita pelo
       sistema legado. O que for lançado aqui serve só para conhecer o sistema: entregas e nota deste trimestre não valem.</div>
     {% endif %}
-    <p class="field-hint">{{ trimestre_label }} — nota <strong>autodeclarada por você</strong>, sujeita à revisão da CAMF. Fecha de verdade só quando o
-      Relatório Trimestral for enviado e aceito.</p>
+    {% comment %}03/11/2026: o fechamento do trimestre ainda não existe no sistema — o texto não pode prometê-lo.{% endcomment %}
+    <p class="field-hint">{{ trimestre_label }} — nota <strong>autodeclarada por você</strong>, sujeita à revisão da CAMF. O fechamento do
+      trimestre pelo sistema ainda vai ser disponibilizado; por enquanto, a nota é calculada com as fichas enviadas e revisadas.</p>
     {% for b in blocos_trimestre_view %}
     {% if b.linhas or b.atrasadas %}
     <h4 style="margin:16px 0 6px;">{{ b.rotulo }}</h4>
