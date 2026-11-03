@@ -768,16 +768,12 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
 .comentario-ati-entrega { margin-top: 12px; font-size: 13.5px; line-height: 1.5; color: var(--ink); }
 .comentario-anterior { margin-top: 6px; font-size: 13px; line-height: 1.5; color: var(--muted); }
 
-/* Faixa de resumo no topo da ficha e subtítulo de painel em português simples (visual do
-   lançamento, 03/11/2026) — o `.nome-sql` em fonte de código saiu das telas da ATI. */
-.faixa-ficha {
-  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 28px; margin-bottom: 16px;
-  padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2);
-}
-.faixa-ficha-meta { flex: 1 1 100%; font-size: 14.5px; font-weight: 600; color: var(--ink); }
-.faixa-ficha-item { font-size: 13.5px; color: var(--ink); }
-.faixa-ficha-item .rotulo { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 3px; }
+/* Subtítulo de painel em português simples (visual do lançamento, 03/11/2026) — o `.nome-sql` em
+   fonte de código saiu das telas da ATI. */
 .panel-subtitulo { margin-top: 4px; font-size: 12.5px; font-weight: 400; color: var(--muted); }
+
+/* Data/quantidade revisadas pela CAMF dentro do próprio campo da ficha (03/11/2026). */
+.campo-revisado-camf { margin-top: 4px; font-size: 12.5px; font-weight: 600; color: var(--accent-strong); }
 
 /* Destaque de campo faltante ao salvar rascunho (Fase 1c, item G, 15/10/2026) — antes só existia
    o aviso em texto no topo; agora o campo em si ganha borda de atenção, mesma cor do aviso âmbar

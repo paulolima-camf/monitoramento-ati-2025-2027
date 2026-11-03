@@ -19,22 +19,6 @@
 </div>
 {% endif %}
 
-{% comment %}Faixa de resumo (visual para o lançamento, 03/11/2026): quem abre a ficha vê de cara a
-meta, o mês, a execução, o vencimento e em que pé está o envio.{% endcomment %}
-{% if editando %}
-<div class="faixa-ficha">
-  <div class="faixa-ficha-meta">Meta {{ registro.meta_padrao_monitoramento.codigo }} — {{ registro.meta_padrao_monitoramento.descricao|truncatechars:110 }}</div>
-  <div class="faixa-ficha-item"><div class="rotulo">Mês do relatório</div><strong>{{ registro.periodo_avaliatorio|mes_valor_extenso }}</strong></div>
-  <div class="faixa-ficha-item"><div class="rotulo">Vencimento</div><strong>{{ registro.dt_prevista|date:"d/m/Y"|default:"Sem data prevista" }}</strong></div>
-  <div class="faixa-ficha-item"><div class="rotulo">Execução</div>{% if registro.situacao_execucao %}<span class="pill {{ registro.situacao_execucao|classe_execucao }}">{{ registro.get_situacao_execucao_display }}</span>{% else %}<span class="pill pill-muted">Não informada</span>{% endif %}</div>
-  <div class="faixa-ficha-item"><div class="rotulo">Envio</div>
-    {% if devolvida %}<span class="pill pill-warn">Devolvido pela CAMF{% if registro.complementacao_prazo %} — complementar até {{ registro.complementacao_prazo|date:"d/m" }}{% endif %}</span>
-    {% elif registro.enviado_em %}<span class="pill pill-accent">Enviado em {{ registro.enviado_em|date:"d/m/Y" }}</span>
-    {% else %}<span class="pill pill-muted">Rascunho</span>{% endif %}
-  </div>
-</div>
-{% endif %}
-
 <form method="post" id="form-relatorio">
   {% csrf_token %}
   {% if editando %}<input type="hidden" name="dt_atualizacao_esperada" value="{{ dt_atualizacao_token }}">{% endif %}
@@ -356,7 +340,15 @@ meta, o mês, a execução, o vencimento e em que pé está o envio.{% endcommen
     <div class="field field-wide" data-bloco="data_entrega">
       {% if registro.dt_prevista %}<div class="valor-fixo">Data prevista (cronograma): <strong>{{ registro.dt_prevista|date:"d/m/Y" }}</strong></div>{% endif %}
       <label for="dt_entrega">Data de entrega (real)</label>
+      {% comment %}Valor revisado pela CAMF (João, 03/11/2026): depois da devolutiva o campo mostra o que vale
+      para a nota; o declarado pela ATI segue gravado (e postado, no hidden) e aparece ao lado.{% endcomment %}
+      {% if revisao_camf_visivel and registro.dt_entrega_revisada %}
+      <input type="date" id="dt_entrega" value="{{ registro.dt_entrega_revisada|date:'Y-m-d' }}" disabled>
+      <input type="hidden" name="dt_entrega" form="form-relatorio" value="{{ dados.dt_entrega }}">
+      <div class="campo-revisado-camf">Considerada pela CAMF · declarada pela ATI: {{ registro.dt_entrega|date:"d/m/Y"|default:"—" }}</div>
+      {% else %}
       <input type="date" id="dt_entrega" name="dt_entrega" form="form-relatorio" value="{{ dados.dt_entrega }}" {% if devolucao_restrita %}disabled{% endif %}>
+      {% endif %}
       <div class="field-hint">A data real da entrega — é contra a data prevista que a nota de prazo é calculada.</div>
       {% if legendas_edicao.dt_entrega %}<div class="field-hint">{{ legendas_edicao.dt_entrega }}</div>{% endif %}
     </div>
@@ -404,10 +396,9 @@ meta, o mês, a execução, o vencimento e em que pé está o envio.{% endcommen
       <div class="anexo-slot" id="criterio-{{ info.criterio_qualidade.id }}">
         <div class="anexo-slot-info">{{ info.criterio_qualidade.nome }}
           {% if info.recusado %}<div class="anexo-slot-apoio"><strong>Recusado pela CAMF — corrija aqui.</strong></div>{% endif %}
+          {% comment %}"Texto de apoio a definir" saiu da tela (João, 03/11/2026): os textos entram depois.{% endcomment %}
           {% if info.texto_apoio %}
           <div class="anexo-slot-apoio">{{ info.texto_apoio }}</div>
-          {% else %}
-          <div class="anexo-slot-apoio anexo-slot-apoio-pendente">Texto de apoio a definir</div>
           {% endif %}
         </div>
         <div class="anexo-slot-arquivos">
@@ -507,7 +498,13 @@ meta, o mês, a execução, o vencimento e em que pé está o envio.{% endcommen
     <div class="field field-wide" data-bloco="quantidade">
       <div class="form-section-title">Quantidade</div>
       <label for="qtd_metas_aplicadas">Quantidade aplicada</label>
+      {% if revisao_camf_visivel and registro.qtd_metas_aplicadas_revisada is not None %}
+      <input type="text" inputmode="decimal" id="qtd_metas_aplicadas" value="{{ registro.qtd_metas_aplicadas_revisada|floatformat:'-2' }}" disabled>
+      <input type="hidden" name="qtd_metas_aplicadas" form="form-relatorio" value="{{ dados.qtd_metas_aplicadas }}">
+      <div class="campo-revisado-camf">Considerada pela CAMF · declarada pela ATI: {{ registro.qtd_metas_aplicadas|floatformat:'-2'|default:"—" }}</div>
+      {% else %}
       <input type="text" inputmode="decimal" id="qtd_metas_aplicadas" name="qtd_metas_aplicadas" form="form-relatorio" value="{{ dados.qtd_metas_aplicadas }}" {% if devolucao_restrita %}disabled{% endif %}>
+      {% endif %}
       <div class="field-hint">Só para metas quantitativas — define a nota de quantidade pela faixa da região. Use ponto ou vírgula para decimal.{% if permite_sem_demanda %} Dispensada se "Não houve demanda/ocorrência este mês" estiver marcado e aceito pela CAMF.{% endif %}</div>
       {% if legendas_edicao.qtd_metas_aplicadas %}<div class="field-hint">{{ legendas_edicao.qtd_metas_aplicadas }}</div>{% endif %}
     </div>

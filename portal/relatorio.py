@@ -1618,6 +1618,9 @@ def relatorio_editar_view(request, pk):
         # veredito só pode aparecer pra ATI depois que a meta for DEVOLVIDA de fato — antes disso
         # é rascunho interno da CAMF. O template antigo só checava `status == 'incompleto'`, sem
         # olhar `enviado_em` — vazava o comentário assim que a CAMF salvava qualquer rascunho.
+        # Data/quantidade revisadas pela CAMF aparecem nos próprios campos (03/11/2026) — mesma
+        # régua dos comentários por item: só depois da devolutiva.
+        'revisao_camf_visivel': not _oculta_status_da_ati(registro),
         'mostra_retorno_camf': (registro.status in ('incompleto', 'rejeitado')
                                 and registro.enviado_em is None and bool(registro.comentario)),
         'regioes': _regioes_da_conta(inst) if inst else regiao.objects.none(),

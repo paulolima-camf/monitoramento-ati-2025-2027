@@ -618,3 +618,19 @@ class SegundaRodadaDaComplementacao(CenarioDevolucao):
         r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
         self.assertContains(r, 'O que a ATI alterou desde a devolutiva de')
         self.assertContains(r, 'depois da complementação')
+
+    def test_ficha_mostra_quantidade_considerada_pela_camf(self):
+        """João, 03/11/2026: devolvida, a ficha mostrava a quantidade da ATI (280) e não a
+        considerada pela CAMF — agora o campo mostra a da CAMF, com a declarada ao lado; o valor da
+        ATI continua gravado (trilha)."""
+        reg = self._enviado()
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {
+            'status': 'incompleto', 'qtd_metas_aplicadas_revisada': '300'})
+        c.post(reverse('portal:revisao_devolver'), {
+            'periodo': '2026-09', 'devolver': [str(reg.pk)], 'prazo_dias': '10'})
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'value="300" disabled')
+        self.assertContains(r, 'Considerada pela CAMF · declarada pela ATI: 280')
+        reg.refresh_from_db()
+        self.assertEqual(reg.qtd_metas_aplicadas, Decimal('280'))
