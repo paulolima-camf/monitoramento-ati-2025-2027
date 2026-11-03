@@ -112,8 +112,11 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
               {% elif l.reg.status == 'rejeitado' %}<span class="pill pill-bad">Rejeitado</span>
               {% elif l.reg.enviado_em %}<span class="pill pill-accent" title="Enviado — aguardando revisão da CAMF.">Pendente</span>
               {% else %}<span class="pill pill-muted" title="Ainda não enviado.">Pendente</span>{% endif %}
+              {% if l.desconsiderada %}<div><span class="pill pill-muted" title="A CAMF tirou esta entrega da nota do trimestre.">Desconsiderada pela CAMF</span></div><div class="field-hint">{{ l.desconsideracao.justificativa }}</div>{% endif %}
             </td>
-            {% if l.nota_oculta_tambem %}
+            {% if l.desconsiderada %}
+            <td colspan="2"><span class="field-hint">fora da nota</span></td>
+            {% elif l.nota_oculta_tambem %}
             <td colspan="2"><span class="field-hint" title="Em revisão pela CAMF, ainda não devolvida.">em revisão</span></td>
             {% elif l.atrasada_demais %}
             <td colspan="2"><span class="pill pill-bad" title="Entregue após o prazo contratual">0 — após o prazo</span></td>
@@ -131,25 +134,32 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
             </td>
           </tr>
           {% else %}
-          {% if not l.disponivel %}
+          {% if not l.disponivel and not l.janela_aberta %}
           <tr class="linha-indisponivel">
           {% elif l.registro %}
-          <tr class="linha-clicavel{% if l.definitivo %} linha-alerta{% endif %}" tabindex="0" role="link" data-href="{% url 'portal:relatorio_editar' l.registro.pk %}" aria-label="Abrir meta {{ l.meta.codigo }}">
+          <tr class="linha-clicavel{% if l.definitivo and not l.desconsiderada %} linha-alerta{% endif %}" tabindex="0" role="link" data-href="{% url 'portal:relatorio_editar' l.registro.pk %}" aria-label="Abrir meta {{ l.meta.codigo }}">
           {% else %}
-          <tr class="linha-clicavel{% if l.definitivo %} linha-alerta{% endif %}" tabindex="0" role="link" data-href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ l.periodo }}&meta={{ l.meta.id }}" aria-label="Registrar meta {{ l.meta.codigo }}">
+          <tr class="linha-clicavel{% if l.definitivo and not l.desconsiderada %} linha-alerta{% endif %}" tabindex="0" role="link" data-href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ l.mes_registro|default:l.periodo }}&meta={{ l.meta.id }}" aria-label="Registrar meta {{ l.meta.codigo }}">
           {% endif %}
             <td title="{{ l.meta.descricao }}">{{ l.meta.codigo }}</td>
             <td>{{ l.data_prevista|date:"d/m/Y"|default:l.periodo }}</td>
             <td>
               {% if l.registro and l.registro.situacao_execucao %}{{ l.registro.get_situacao_execucao_display }}/{% endif %}
-              {% if not l.disponivel %}<span class="pill pill-muted" title="Prazo ainda não chegou — prévia informativa, ainda não dá pra preencher.">Disponível a partir de {{ l.data_prevista|date:"d/m/Y" }}</span>
+              {% if l.janela_aberta and l.registro %}<span class="pill pill-muted" title="O prazo ainda não chegou — a ficha já foi aberta e pode ser atualizada.">Vence em {{ l.data_prevista|date:"d/m" }} · registrada em {{ l.registro.periodo_avaliatorio|mes_valor_extenso }}</span>
+              {% elif l.janela_aberta %}<span class="pill pill-muted" title="O prazo ainda não chegou, mas a ficha já pode ser aberta neste mês.">Vence em {{ l.data_prevista|date:"d/m" }} · já pode registrar o andamento</span>
+              {% elif not l.disponivel %}<span class="pill pill-muted" title="Prazo ainda não chegou — prévia informativa, ainda não dá pra preencher.">Disponível a partir de {{ l.data_prevista|mes_extenso }}</span>
               {% elif l.situacao == 'nao_entregue' and l.definitivo %}<span class="pill pill-bad" title="Prazo contratual do trimestre já vencido — trava a nota em 0 pra sempre neste trimestre.">Não entregue</span>
               {% elif l.situacao == 'nao_entregue' %}<span class="pill pill-muted" title="Ainda não concluída — nota 0 por ora, mas vira nota real sozinha se for concluída antes do prazo contratual do trimestre.">Não entregue</span>
               {% else %}<span class="pill pill-muted" title="Mês já vencido e nenhum registro foi criado ainda — provisório, ainda dá tempo de preencher antes do prazo contratual do trimestre.">Em branco/Sem Registro</span>{% endif %}
             {% if l.observacao %}<div class="field-hint">{{ l.observacao }}</div>{% endif %}
+            {% if l.desconsiderada %}<div><span class="pill pill-muted" title="A CAMF tirou esta entrega da nota do trimestre.">Desconsiderada pela CAMF</span></div><div class="field-hint">{{ l.desconsideracao.justificativa }}</div>{% endif %}
             </td>
+            {% if l.desconsiderada %}
+            <td colspan="2"><span class="field-hint">fora da nota</span></td>
+            {% else %}
             <td>{{ l.nota_contribuicao|default_if_none:"—" }}</td>
             <td>{{ l.nota_contribuicao_sem_pesquisa|default_if_none:"—" }}</td>
+            {% endif %}
             <td>{{ l.peso }}</td>
             <td>—</td>
           </tr>

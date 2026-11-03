@@ -92,6 +92,16 @@
       </div>
     </div>
 
+    {% comment %}03/11/2026 (achado do João): o comentário da ATI sobre entregas e evidências — que também
+    é a contestação dela quando a CAMF revisa data/quantidade (item 8) — não aparecia em nenhuma tela da
+    CAMF, embora a ficha prometa à ATI que "a CAMF vê seu comentário na próxima revisão".{% endcomment %}
+    {% if registro.comentario_entrega_ati %}
+    <div class="comentario-ati-entrega{% if registro.dt_entrega_revisada or registro.qtd_metas_aplicadas_revisada %} aviso-correlacao{% endif %}">
+      <strong>{% if registro.dt_entrega_revisada or registro.qtd_metas_aplicadas_revisada %}Contestação da ATI{% else %}Comentário da ATI sobre a entrega{% endif %}</strong>
+      <div>{{ registro.comentario_entrega_ati|linebreaksbr }}</div>
+    </div>
+    {% endif %}
+
     <div class="form-grid" style="margin-top:16px;">
       <div class="campo-trio">
         <div class="field"><label>Data prevista da entrega</label><div class="valor-fixo">{{ registro.dt_prevista|date:"d/m/Y"|default:"sem data prevista" }}</div></div>
@@ -238,6 +248,26 @@
       <strong>Rejeitado zera todas as notas</strong> enquanto estiver selecionado (caso drástico — registro
       incoerente/sem condições de avaliação). Reversível: ao trocar pra outra avaliação, as notas voltam a ser
       calculadas da evidência real.
+    </div>
+    {% comment %}Desconsiderar na nota (03/11/2026): rascunho junto da revisão, vale ao devolver.{% endcomment %}
+    <div class="field">
+      {% if desconsideracao.confirmada_em %}
+      <label>Nota do trimestre</label>
+      <p class="field-hint"><span class="pill pill-muted">Desconsiderada</span> por {{ desconsideracao.confirmada_por.get_full_name|default:desconsideracao.confirmada_por.username }}
+        em {{ desconsideracao.confirmada_em|date:"d/m/Y" }} — "{{ desconsideracao.justificativa }}". Para voltar a contar, use "Reconsiderar" no
+        <a href="{% url 'portal:revisao_consolidado' %}?regiao={{ registro.regiao_id }}">Consolidado Trimestral</a>.</p>
+      {% else %}
+      <label><input type="checkbox" name="desconsiderar" value="1" form="form-revisao" {% if desconsideracao %}checked{% endif %}
+             onchange="document.getElementById('bloco-desconsiderar').hidden = !this.checked;">
+        Desconsiderar esta entrega na nota do trimestre</label>
+      <div id="bloco-desconsiderar" {% if not desconsideracao %}hidden{% endif %}>
+        <textarea name="justificativa_desconsiderar" rows="2" form="form-revisao" placeholder="Justificativa (obrigatória)">{{ desconsideracao.justificativa|default_if_none:"" }}</textarea>
+        <div class="field-hint">A ficha e a revisão ficam guardadas; só a nota sai da média do trimestre (nota e peso). Fica como rascunho e passa a valer
+          quando a revisão for devolvida à ATI (ou ao confirmar no Consolidado Trimestral).</div>
+        {% if aviso_par %}<div class="field-hint"><strong>Par com a meta {{ aviso_par }}:</strong> esta meta concluída e desconsiderada deixa de cobrar a
+          meta {{ aviso_par }} neste trimestre. Confira a {{ aviso_par }} também.</div>{% endif %}
+      </div>
+      {% endif %}
     </div>
     <div class="field-hint" style="background:#FFF8F1;border:1px solid #FDBA74;border-radius:8px;padding:10px 12px;">
       Salvar aqui NUNCA devolve nada pra ATI — fica rascunho interno, qualquer que seja a avaliação

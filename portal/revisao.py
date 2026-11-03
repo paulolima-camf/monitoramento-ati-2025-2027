@@ -374,6 +374,13 @@ def revisao_devolver_view(request):
                 comentario=f'Devolvida pela aba Revisão — prazo de complementação até {prazo:%d/%m/%Y}.')
             qtd += 1
             devolvidas.append(reg)
+        # 03/11/2026: desconsideração marcada na Avaliação da Meta passa a valer junto da devolução.
+        for reg in devolvidas:
+            rascunho = desconsideracao_da_ficha(reg)
+            if rascunho and not rascunho.confirmada_em:
+                rascunho.confirmada_em, rascunho.confirmada_por = timezone.now(), request.user
+                rascunho.registro_entrega = reg
+                rascunho.save(update_fields=['confirmada_em', 'confirmada_por', 'registro_entrega'])
     if qtd:
         messages.success(request, f'{qtd} meta(s) devolvida(s) pra ATI.')
         _avisar_ati_por_email(request, devolvidas)
@@ -749,6 +756,11 @@ def revisao_detalhe_view(request, pk):
         if novo_status not in STATUS_REVISAO_ESCOLHIVEIS:
             messages.error(request, 'Escolha um status de revisão válido.')
             return redirect('portal:revisao_detalhe', pk=pk)
+        desconsiderar = request.POST.get('desconsiderar') == '1'
+        justificativa_desc = (request.POST.get('justificativa_desconsiderar') or '').strip()
+        if desconsiderar and not justificativa_desc:
+            messages.error(request, 'Escreva a justificativa para desconsiderar esta meta na nota do trimestre.')
+            return redirect('portal:revisao_detalhe', pk=pk)
         status_anterior = reg.status
         comentario = (request.POST.get('comentario') or '').strip() or None
         # Trilha de auditoria por campo (item 3, 27/10/2026) — snapshot antes de mudar nada;
@@ -838,6 +850,16 @@ def revisao_detalhe_view(request, pk):
             _registrar_edicoes(reg, valores_antigos_camf, request.user, 'camf', campos_auditados_camf)
             _registrar_edicoes_avulsas(reg, itens_antes, _estado_revisao_por_item(reg, ids_criterios),
                                        request.user, 'camf')
+            # Desconsiderar na nota (03/11/2026): rascunho junto da revisão; a confirmada não se
+            # mexe daqui (só "Reconsiderar", no Consolidado).
+            existente = desconsideracao_da_ficha(reg)
+            if desconsiderar and not (existente and existente.confirmada_em):
+                meta_nao_entregue_desconsiderada.objects.update_or_create(
+                    meta_padrao_monitoramento=reg.meta_padrao_monitoramento, regiao=reg.regiao,
+                    periodo_avaliatorio=periodo_de_referencia(reg),
+                    defaults={'justificativa': justificativa_desc, 'usuario': request.user, 'registro_entrega': reg})
+            elif not desconsiderar and existente and not existente.confirmada_em:
+                existente.delete()
         messages.success(request, f'Rascunho da revisão salvo — avaliação: {reg.get_status_display()}. '
                                    'A devolução pra ATI — que faz este resultado valer pra ela — '
                                    'acontece na aba "Revisão".')
@@ -894,6 +916,8 @@ def revisao_detalhe_view(request, pk):
     return render(request, 'portal/revisao_detalhe.html', {
         'pagina_ativa': 'revisao',
         'antecipada': antecipada,
+        'desconsideracao': desconsideracao_da_ficha(reg),
+        'aviso_par': _avisos_par(reg.regiao.grupo_plano_trabalho).get(reg.meta_padrao_monitoramento_id),
         'registro': reg, 'instituicao': inst, 'notas': notas,
         'criterios_info': criterios_info, 'comentario_produto_principal': comentario_pp or '',
         'comentario_prazo': comentario_prazo or '', 'comentario_quantidade': comentario_quantidade or '',
@@ -1039,6 +1063,28 @@ def filtro_do_trimestre(periodos):
             | Q(dt_prevista__isnull=True, periodo_avaliatorio__in=periodos))
 
 
+def periodo_de_referencia(reg):
+    """Mês ('AAAA-MM') que identifica a entrega de uma ficha no trimestre: o do vencimento
+    (`dt_prevista`) quando a meta tem data; o do relatório quando não tem. Mesma régua de
+    `filtro_do_trimestre`, e chave do Desconsiderar (`meta_nao_entregue_desconsiderada`)."""
+    if reg.dt_prevista:
+        return cat.mes_valor(reg.dt_prevista.year, reg.dt_prevista.month)
+    return reg.periodo_avaliatorio
+
+
+def _desconsideracoes(regiao_obj, periodos):
+    """`{(meta_id, mês): meta_nao_entregue_desconsiderada}` do trimestre — rascunhos e confirmadas."""
+    return {(d.meta_padrao_monitoramento_id, d.periodo_avaliatorio): d
+            for d in meta_nao_entregue_desconsiderada.objects.filter(
+                regiao=regiao_obj, periodo_avaliatorio__in=periodos)}
+
+
+def desconsideracao_da_ficha(reg):
+    return meta_nao_entregue_desconsiderada.objects.filter(
+        meta_padrao_monitoramento=reg.meta_padrao_monitoramento, regiao=reg.regiao,
+        periodo_avaliatorio=periodo_de_referencia(reg)).first()
+
+
 def _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos):
     """Fase 6, itens C/E (16-17/10/2026, refinado 19/10, 22/10 e 23/10/2026): entregas DATADAS
     devidas em algum mês deste período, sem registro Concluído pra aquele mês específico. Dois
@@ -1084,9 +1130,14 @@ def _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos):
     limite_trimestre = cat.prazo_limite_ati(fim_periodo, grupo)
     hoje = timezone.now().date()
     trimestre_fechado = hoje > limite_trimestre
-    desconsideradas = set(meta_nao_entregue_desconsiderada.objects
-                          .filter(regiao=regiao_obj, periodo_avaliatorio__in=periodos)
-                          .values_list('meta_padrao_monitoramento_id', 'periodo_avaliatorio'))
+    # 03/11/2026: a linha desconsiderada continua na lista — `_notas_do_trimestre` marca e tira
+    # da média. Aqui só importa para o par 7 ↔ 17/14 (meta concluída desconsiderada não cobra a outra).
+    desconsideradas = {chave for chave, d in _desconsideracoes(regiao_obj, periodos).items() if d.confirmada_em}
+    # 03/11/2026 (achado do João): entrega de mês que ainda não chegou, mas cuja JANELA já está
+    # aberta no mês corrente — a tabela de fichas já deixa registrar ("Vence em 31/12"); o quadro
+    # não pode dizer "Disponível a partir de dezembro". Mesma régua: `cat.prazos_do_mes`.
+    mes_corrente = cat.mes_valor(hoje.year, hoje.month)
+    abertas_agora = {p.pk for p in cat.prazos_do_mes(hoje.year, hoje.month, grupo)}
     resultado = []
     for p_valor in periodos:
         ano, mes = cat.parse_mes(p_valor)
@@ -1132,8 +1183,6 @@ def _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos):
             if not mes_disponivel:
                 situacao = 'sem_registro'  # mês ainda nem começou — só prévia informativa
             elif trimestre_fechado:
-                if (meta.id, p_valor) in desconsideradas:
-                    continue
                 situacao = 'nao_entregue'
                 definitivo = True
             elif tem_rascunho_real:
@@ -1142,10 +1191,19 @@ def _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos):
                 situacao = 'sem_registro'
             registro_exibido = (_registro_carryover(registros_do_periodo)
                                 or (registros_do_periodo[0] if registros_do_periodo else None))
+            janela_aberta = not mes_disponivel and mp.pk in abertas_agora
+            if janela_aberta and registro_exibido is None:
+                # ficha da mesma entrega aberta num mês anterior da janela (ex. "Em andamento" em
+                # novembro para a entrega de 31/12) — a mais recente.
+                registro_exibido = (registro_entrega.objects
+                                    .filter(meta_padrao_monitoramento=meta, regiao=regiao_obj,
+                                            dt_prevista=mp.data_prevista, situacao_execucao__isnull=False)
+                                    .exclude(situacao_execucao='').order_by('-periodo_avaliatorio').first())
             resultado.append({'meta': meta, 'periodo': p_valor, 'situacao': situacao,
                               'definitivo': definitivo, 'registro': registro_exibido,
                               'disponivel': mes_disponivel or bool(registros_do_periodo),
-                              'data_prevista': mp.data_prevista})
+                              'data_prevista': mp.data_prevista,
+                              'janela_aberta': janela_aberta, 'mes_registro': mes_corrente if janela_aberta else None})
     resultado.extend(_pares_complementares_pendentes(regiao_obj, grupo, periodos, trimestre_fechado,
                                                      desconsideradas))
     return resultado
@@ -1169,10 +1227,12 @@ def _pares_complementares_pendentes(regiao_obj, grupo, periodos, trimestre_fecha
                        .values_list('n_entrega', 'rotulo'))
         for concluida, cobrada in ((base, comp), (comp, base)):
             for n, rotulo in sorted(rotulos.items()):
-                feita = (registro_entrega.objects
-                         .filter(meta_padrao_monitoramento=concluida, regiao=regiao_obj, n_entrega=n,
-                                 situacao_execucao='concluida', periodo_avaliatorio__in=periodos)
-                         .order_by('periodo_avaliatorio').first())
+                # 03/11/2026: concluída e desconsiderada pela CAMF não cobra a outra meta do par.
+                feita = next((r for r in registro_entrega.objects
+                              .filter(meta_padrao_monitoramento=concluida, regiao=regiao_obj, n_entrega=n,
+                                      situacao_execucao='concluida', periodo_avaliatorio__in=periodos)
+                              .order_by('periodo_avaliatorio')
+                              if (concluida.id, periodo_de_referencia(r)) not in desconsideradas), None)
                 if feita is None:
                     continue
                 fichas = list(registro_entrega.objects.filter(
@@ -1181,8 +1241,6 @@ def _pares_complementares_pendentes(regiao_obj, grupo, periodos, trimestre_fecha
                 if any(r.situacao_execucao == 'concluida' for r in fichas):
                     continue
                 periodo = feita.periodo_avaliatorio
-                if (cobrada.id, periodo) in desconsideradas:
-                    continue
                 if trimestre_fechado:
                     situacao, definitivo = 'nao_entregue', True
                 elif any(r.situacao_execucao for r in fichas):
@@ -1216,6 +1274,17 @@ def _notas_do_trimestre(regiao_obj, periodo_sel, grupo, periodos):
                 .filter(filtro_do_trimestre(periodos), regiao=regiao_obj, situacao_execucao='concluida')
                 .select_related('meta_padrao_monitoramento'))
     nao_entregues = _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos)
+    desconsideracoes = _desconsideracoes(regiao_obj, periodos)
+
+    def _marcar_desconsideracao(linha, chave, ficha):
+        """03/11/2026: `desconsideracao` (rascunho ou confirmada) vai para a tela da CAMF;
+        `desconsiderada` (só confirmada) tira a linha da média — nota e peso."""
+        d = desconsideracoes.get(chave)
+        linha['desc_meta_id'], linha['desc_periodo'], linha['desc_ficha'] = chave[0], chave[1], ficha
+        linha['desconsideracao'] = d
+        linha['desconsiderada'] = bool(d and d.confirmada_em)
+        if linha['desconsiderada']:
+            linha['nota_contribuicao'] = linha['nota_contribuicao_sem_pesquisa'] = None
 
     blocos = {'anexo_i1': [], 'participacao_informada': []}
     for reg in registros:
@@ -1225,6 +1294,7 @@ def _notas_do_trimestre(regiao_obj, periodo_sel, grupo, periodos):
                  'nota_contribuicao': Decimal('0') if atrasada_demais else reg.nota_item,
                  'nota_contribuicao_sem_pesquisa': Decimal('0') if atrasada_demais else reg.nota_item_sem_pesquisa,
                  '_ordem': (_chave_codigo(reg.meta_padrao_monitoramento.codigo), reg.dt_prevista or date.min)}
+        _marcar_desconsideracao(linha, (reg.meta_padrao_monitoramento_id, periodo_de_referencia(reg)), reg)
         blocos['participacao_informada' if _eh_pi(reg.meta_padrao_monitoramento) else 'anexo_i1'].append(linha)
     for ne in nao_entregues:
         # 23/10/2026, corrigido no mesmo dia: só 'nao_entregue' (rascunho existe mas não concluiu,
@@ -1236,8 +1306,10 @@ def _notas_do_trimestre(regiao_obj, periodo_sel, grupo, periodos):
                  'meta': ne['meta'], 'periodo': ne['periodo'], 'regiao': regiao_obj, 'registro': ne['registro'],
                  'peso': ne['meta'].peso, 'disponivel': ne['disponivel'], 'data_prevista': ne['data_prevista'],
                  'observacao': ne.get('observacao', ''),
+                 'janela_aberta': ne.get('janela_aberta', False), 'mes_registro': ne.get('mes_registro'),
                  'nota_contribuicao': nota, 'nota_contribuicao_sem_pesquisa': nota,
                  '_ordem': (_chave_codigo(ne['meta'].codigo), ne['data_prevista'] or date.min)}
+        _marcar_desconsideracao(linha, (ne['meta'].id, ne['periodo']), ne['registro'])
         blocos['participacao_informada' if _eh_pi(ne['meta']) else 'anexo_i1'].append(linha)
 
     for linhas in blocos.values():
@@ -1303,29 +1375,49 @@ def _entregas_atrasadas_fora_do_trimestre(regiao_obj, grupo, periodos):
 
 @login_required(login_url='portal:login')
 def revisao_desconsiderar_view(request):
-    """Fase 6, item F (16-17/10/2026) — a CAMF pode tirar uma meta "Não Entregue" (sintética, sem
-    `registro_entrega`) do cálculo do trimestre, com justificativa obrigatória e auditável.
-    Efeito: a meta sai INTEIRAMENTE do cálculo (nem o peso entra no denominador), não só o 0 é
-    "perdoado". Acessível a partir do Consolidado Trimestral, onde a linha aparece."""
+    """Desconsiderar na nota (Fase 6, item F; geral desde 03/11/2026, decisão do João) — a CAMF
+    tira uma entrega do cálculo do trimestre, com justificativa obrigatória: a meta sai INTEIRA
+    da média (nem o peso entra). Vale para qualquer linha, com ou sem ficha. `acao`:
+    'rascunho' (grava, ainda conta), 'confirmar' (passa a valer e a ATI vê), 'cancelar' (apaga o
+    rascunho) e 'reconsiderar' (apaga a confirmada, a linha volta a contar). Pela Avaliação da
+    Meta o rascunho nasce junto da revisão e é confirmado na devolução (`revisao_devolver_view`)."""
     _exigir_staff(request)
     if request.method != 'POST':
         return redirect('portal:revisao_consolidado')
     regiao_sel_id = request.POST.get('regiao')
     periodo_sel = request.POST.get('periodo')
-    meta_id = request.POST.get('meta_id')
     periodo_meta = request.POST.get('periodo_meta')
-    justificativa = (request.POST.get('justificativa') or '').strip()
+    acao = request.POST.get('acao') or 'rascunho'
     volta = f"{reverse('portal:revisao_consolidado')}?regiao={regiao_sel_id}&periodo={periodo_sel}"
-    if not justificativa:
-        messages.error(request, 'Escreva uma justificativa antes de desconsiderar.')
-        return redirect(volta)
     reg_obj = get_object_or_404(regiao, pk=regiao_sel_id)
     from camf.models import meta_padrao_monitoramento
-    meta_obj = get_object_or_404(meta_padrao_monitoramento, pk=meta_id)
-    meta_nao_entregue_desconsiderada.objects.update_or_create(
-        meta_padrao_monitoramento=meta_obj, regiao=reg_obj, periodo_avaliatorio=periodo_meta,
-        defaults={'justificativa': justificativa, 'usuario': request.user})
-    messages.success(request, f'Meta {meta_obj.codigo} ({periodo_meta}) desconsiderada do cálculo deste trimestre.')
+    meta_obj = get_object_or_404(meta_padrao_monitoramento, pk=request.POST.get('meta_id'))
+    chave = {'meta_padrao_monitoramento': meta_obj, 'regiao': reg_obj, 'periodo_avaliatorio': periodo_meta}
+    existente = meta_nao_entregue_desconsiderada.objects.filter(**chave).first()
+    rotulo = f'Meta {meta_obj.codigo} ({periodo_meta})'
+
+    if acao == 'rascunho':
+        justificativa = (request.POST.get('justificativa') or '').strip()
+        if not justificativa:
+            messages.error(request, 'Escreva uma justificativa antes de desconsiderar.')
+            return redirect(volta)
+        ficha = registro_entrega.objects.filter(
+            pk=request.POST.get('registro_id') or None, regiao=reg_obj, meta_padrao_monitoramento=meta_obj).first()
+        meta_nao_entregue_desconsiderada.objects.update_or_create(
+            **chave, defaults={'justificativa': justificativa, 'usuario': request.user,
+                               'registro_entrega': ficha or (existente.registro_entrega if existente else None)})
+        if existente and existente.confirmada_em:
+            messages.success(request, f'{rotulo}: justificativa atualizada.')
+        else:
+            messages.success(request, f'{rotulo}: desconsideração salva como rascunho — ainda conta na nota. '
+                                      'Confirme para passar a valer.')
+    elif acao == 'confirmar' and existente and not existente.confirmada_em:
+        existente.confirmada_em, existente.confirmada_por = timezone.now(), request.user
+        existente.save(update_fields=['confirmada_em', 'confirmada_por'])
+        messages.success(request, f'{rotulo} desconsiderada da nota deste trimestre.')
+    elif acao in ('cancelar', 'reconsiderar') and existente:
+        existente.delete()
+        messages.success(request, f'{rotulo}: volta a contar na nota deste trimestre.')
     return redirect(volta)
 
 
@@ -1463,4 +1555,12 @@ def revisao_consolidado_view(request):
         'trimestre_de_teste': bool(periodo_sel) and cat.trimestre_de_teste(grupo, periodo_sel),
         'blocos_view': blocos_view,
         'trimestre_fim': trimestre_fim, 'prazo_limite_ati': prazo_limite,
+        'avisos_par': _avisos_par(grupo) if reg_obj else {},
     })
+
+
+def _avisos_par(grupo):
+    """`{meta_id: código da outra meta do par 7 ↔ 17/14}` — alerta da CAMF ao desconsiderar
+    (pedido do João, 03/11/2026): concluída e desconsiderada, a meta deixa de cobrar a outra."""
+    from portal.relatorio import _avisos_sem_data
+    return {mid: a['par'] for mid, a in _avisos_sem_data(grupo).items() if a['par']}

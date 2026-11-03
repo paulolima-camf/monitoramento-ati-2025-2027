@@ -23,6 +23,7 @@ Meta. Espera `registro` no contexto, com `registro.espacos_mes` já calculado pe
         <label>Necessita acompanhamento da CAMF</label>
         <div class="valor-fixo">{% if registro.necessita_acomp_camf %}Sim — {{ registro.acomp_camf_descricao|default:"(sem descrição)" }}{% else %}Não{% endif %}</div>
       </div>
+      <div class="field field-wide"><label>Comentário sobre entregas e evidências</label><div class="valor-fixo">{{ registro.comentario_entrega_ati|default:"—"|linebreaksbr }}</div></div>
     </div>
   </div>
 </div>

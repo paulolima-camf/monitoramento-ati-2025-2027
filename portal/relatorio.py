@@ -421,7 +421,7 @@ def _nota_trimestre_ati(regioes_mostrar, trimestre_label, grupo, meses_trimestre
             # snapshot de ANTES da rejeição (nota_item_pre_rejeicao e companhia) tanto na linha
             # quanto na soma do trimestre abaixo, não o 0 oficial — senão a nota do trimestre
             # inteiro já cairia antes da CAMF decidir de fato devolver.
-            if oculto and reg.status == 'rejeitado':
+            if oculto and reg.status == 'rejeitado' and not linha['desconsiderada']:
                 linha['nota_contribuicao'] = reg.nota_item_pre_rejeicao
                 linha['nota_contribuicao_sem_pesquisa'] = reg.nota_item_sem_pesquisa_pre_rejeicao
             linha['nota_oculta_tambem'] = oculto and reg.status == 'rejeitado' and reg.nota_item_pre_rejeicao is None
@@ -663,7 +663,11 @@ def _painel_do_mes(insts, regioes_mostrar, ano, mes):
             periodo_original = cat.mes_valor(p.data_prevista.year, p.data_prevista.month)
             registros_periodo = list(_registros_da_conta(insts).filter(
                 meta_padrao_monitoramento=meta, regiao=reg, periodo_avaliatorio=periodo_original))
-            if not any(r.enviado_em and r.situacao_execucao for r in registros_periodo):
+            # 03/11/2026, achado do João (teste da NACAB): a condição aceitava ficha enviada como
+            # CONCLUÍDA — outubro concluído no prazo e enviado em novembro aparecia em novembro como
+            # "Concluída (atrasada desde outubro)". Só gera a linha a ficha enviada SEM concluir.
+            if not any(r.enviado_em and r.situacao_execucao and r.situacao_execucao != 'concluida'
+                       for r in registros_periodo):
                 continue  # nada enviado reconhecendo a pendência ainda — não é "atrasada" no painel
             # 24/10/2026, correção do João: resolver (Execução=Concluída) NÃO tira a linha do
             # painel — "o sumiço é o bug" vale aqui também, não só no quadro "Ver nota do
@@ -769,10 +773,17 @@ def relatorio_lista_view(request):
     while (ano_t, mes_t) <= (tri_fim.year, tri_fim.month):
         meses_trimestre.append(cat.mes_valor(ano_t, mes_t))
         ano_t, mes_t = (ano_t + 1, 1) if mes_t == 12 else (ano_t, mes_t + 1)
-    from portal.revisao import filtro_do_trimestre
-    notas_tri = list(_registros_da_conta(insts).filter(
+    from portal.revisao import filtro_do_trimestre, periodo_de_referencia
+    from camf.models import meta_nao_entregue_desconsiderada
+    # 03/11/2026: entrega desconsiderada (confirmada) pela CAMF sai também desta média.
+    desconsideradas = set(meta_nao_entregue_desconsiderada.objects
+                          .filter(regiao__in=regioes_mostrar, periodo_avaliatorio__in=meses_trimestre,
+                                  confirmada_em__isnull=False)
+                          .values_list('regiao_id', 'meta_padrao_monitoramento_id', 'periodo_avaliatorio'))
+    notas_tri = [r.nota_item for r in _registros_da_conta(insts).filter(
         filtro_do_trimestre(meses_trimestre), regiao__in=regioes_mostrar,
-        situacao_execucao='concluida', nota_item__isnull=False).values_list('nota_item', flat=True))
+        situacao_execucao='concluida', nota_item__isnull=False)
+        if (r.regiao_id, r.meta_padrao_monitoramento_id, periodo_de_referencia(r)) not in desconsideradas]
     nota_media_trimestre = round(sum(notas_tri) / len(notas_tri), 2) if notas_tri else None
 
     # Fase 6, item H (19/10/2026): "Ver nota do trimestre" — síntese autodeclarada do trimestre

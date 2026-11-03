@@ -176,6 +176,8 @@ a { color: inherit; }
 .field label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); margin-bottom: 6px; letter-spacing: .01em; }
 .field input, .field select, .field textarea { width: 100%; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-family: inherit; font-size: 14.5px; }
 .field textarea { min-height: 64px; resize: vertical; line-height: 1.45; }
+/* Orientação do campo (placeholder), como no modelo da Irla: cinza e itálico, some ao digitar. */
+.field textarea::placeholder { color: var(--muted); font-style: italic; opacity: 1; }
 .field-hint { font-size: 12px; color: var(--muted); margin-top: 5px; }
 /* Rodapé com o e-mail de suporte em todas as telas (pedido do João, 29/10/2026: canal das ATIs
    para sugestões e avisos de erro no lançamento). */
@@ -759,6 +761,10 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
   margin: 8px 0; padding: 10px 12px; border-radius: var(--radius-sm);
   background: var(--accent-soft); color: var(--accent-strong); font-size: 13px; line-height: 1.5;
 }
+
+/* Comentário da ATI sobre a entrega, na Avaliação da Meta (03/11/2026). Com data/quantidade
+   revisada pela CAMF vira "Contestação da ATI" e ganha também `.aviso-correlacao`. */
+.comentario-ati-entrega { margin-top: 12px; font-size: 13.5px; line-height: 1.5; color: var(--ink); }
 
 /* Destaque de campo faltante ao salvar rascunho (Fase 1c, item G, 15/10/2026) — antes só existia
    o aviso em texto no topo; agora o campo em si ganha borda de atenção, mesma cor do aviso âmbar

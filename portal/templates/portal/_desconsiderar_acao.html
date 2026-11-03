@@ -1,0 +1,43 @@
+{% load portal_extras %}
+{% comment %}
+Desconsiderar na nota (03/11/2026) — última coluna do Consolidado, para qualquer linha do trimestre
+(com ou sem ficha). Rascunho -> Confirmar (passa a valer, a ATI vê) ou Cancelar; confirmada ->
+Reconsiderar. Espera `l` (linha de `_notas_do_trimestre`) e `pode` (False para linha de prévia).
+{% endcomment %}
+{% with d=l.desconsideracao par=avisos_par|get_item:l.desc_meta_id %}
+{% if d.confirmada_em %}
+<div class="field-hint" title="{{ d.justificativa }}">Desconsiderada por {{ d.confirmada_por.get_full_name|default:d.confirmada_por.username }} em {{ d.confirmada_em|date:"d/m/Y" }}</div>
+<form method="post" action="{% url 'portal:revisao_desconsiderar' %}" class="inline-form"
+      onsubmit="return confirm('Reconsiderar? A meta volta a contar na nota do trimestre.')">
+  {% csrf_token %}
+  <input type="hidden" name="regiao" value="{{ regiao_sel.id }}"><input type="hidden" name="periodo" value="{{ periodo_sel }}">
+  <input type="hidden" name="meta_id" value="{{ l.desc_meta_id }}"><input type="hidden" name="periodo_meta" value="{{ l.desc_periodo }}">
+  <button type="submit" name="acao" value="reconsiderar" class="btn btn-ghost btn-sm">Reconsiderar</button>
+</form>
+{% elif d %}
+<span class="pill pill-warn" title="Rascunho — ainda conta na nota.">Desconsiderar · rascunho</span>
+<div class="field-hint">{{ d.justificativa }}</div>
+{% if par %}<div class="field-hint"><strong>Par com a meta {{ par }}:</strong> confirmada, esta meta deixa de cobrar a meta {{ par }} neste trimestre. Confira a {{ par }} também.</div>{% endif %}
+<form method="post" action="{% url 'portal:revisao_desconsiderar' %}" class="inline-form"
+      onsubmit="return confirm('Desconsiderar esta meta na nota do trimestre? Ela sai da média (nota e peso) e a ATI passa a ver a marcação com a justificativa.{% if par %} Atenção: ela faz par com a meta {{ par }}, que deixa de ser cobrada por ela.{% endif %}')">
+  {% csrf_token %}
+  <input type="hidden" name="regiao" value="{{ regiao_sel.id }}"><input type="hidden" name="periodo" value="{{ periodo_sel }}">
+  <input type="hidden" name="meta_id" value="{{ l.desc_meta_id }}"><input type="hidden" name="periodo_meta" value="{{ l.desc_periodo }}">
+  <button type="submit" name="acao" value="confirmar" class="btn btn-primary btn-sm">Confirmar</button>
+  <button type="submit" name="acao" value="cancelar" class="btn btn-ghost btn-sm" formnovalidate onclick="this.form.onsubmit = null;">Cancelar</button>
+</form>
+{% elif pode %}
+<details>
+  <summary class="field-hint" style="cursor:pointer;">Desconsiderar</summary>
+  <form method="post" action="{% url 'portal:revisao_desconsiderar' %}" class="inline-form" style="margin-top:6px;">
+    {% csrf_token %}
+    <input type="hidden" name="regiao" value="{{ regiao_sel.id }}"><input type="hidden" name="periodo" value="{{ periodo_sel }}">
+    <input type="hidden" name="meta_id" value="{{ l.desc_meta_id }}"><input type="hidden" name="periodo_meta" value="{{ l.desc_periodo }}">
+    {% if l.desc_ficha %}<input type="hidden" name="registro_id" value="{{ l.desc_ficha.pk }}">{% endif %}
+    {% if par %}<div class="field-hint"><strong>Par com a meta {{ par }}:</strong> se esta meta estiver concluída, desconsiderá-la deixa de cobrar a meta {{ par }} neste trimestre.</div>{% endif %}
+    <textarea name="justificativa" rows="2" style="width:220px;" placeholder="Justificativa (obrigatória)" required></textarea>
+    <button type="submit" name="acao" value="rascunho" class="btn btn-ghost btn-sm">Salvar rascunho</button>
+  </form>
+</details>
+{% endif %}
+{% endwith %}

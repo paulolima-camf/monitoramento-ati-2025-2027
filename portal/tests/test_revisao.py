@@ -994,11 +994,52 @@ class MetasNaoEntreguesFase6(MonitoramentoBase):
             dt_entrega='2026-02-20', nota_item=Decimal('9.00'))
         self.assertEqual(_metas_nao_entregues(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1), [])
 
-    def test_desconsiderada_sai_da_lista(self):
-        meta_nao_entregue_desconsiderada.objects.create(
-            meta_padrao_monitoramento=self.meta_pad, regiao=self.r3, periodo_avaliatorio='2026-02',
-            justificativa='Reunião externa adiada por força maior.', usuario=self.user_camf)
-        self.assertEqual(_metas_nao_entregues(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1), [])
+    def _desconsiderar(self, confirmada=True, periodo='2026-02'):
+        return meta_nao_entregue_desconsiderada.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, regiao=self.r3, periodo_avaliatorio=periodo,
+            justificativa='Reunião externa adiada por força maior.', usuario=self.user_camf,
+            confirmada_em=timezone.now() if confirmada else None,
+            confirmada_por=self.user_camf if confirmada else None)
+
+    def test_desconsiderada_fica_visivel_e_sai_da_media(self):
+        """03/11/2026: a linha continua no quadro, marcada, e sai da média (nota e peso)."""
+        self._desconsiderar()
+        blocos, resultados, resultados_sem = _notas_do_trimestre(
+            self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
+        linha = blocos['anexo_i1'][0]
+        self.assertTrue(linha['desconsiderada'])
+        self.assertIsNone(linha['nota_contribuicao'])
+        self.assertIsNone(resultados['anexo_i1'])
+        self.assertIsNone(resultados_sem['anexo_i1'])
+
+    def test_rascunho_de_desconsiderar_ainda_conta(self):
+        self._desconsiderar(confirmada=False)
+        blocos, resultados, _ = _notas_do_trimestre(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
+        self.assertFalse(blocos['anexo_i1'][0]['desconsiderada'])
+        self.assertIsNotNone(blocos['anexo_i1'][0]['desconsideracao'])
+        self.assertEqual(resultados['anexo_i1'], 0)
+
+    def test_ficha_concluida_desconsiderada_sai_da_media(self):
+        """Vale também para ficha concluída (03/11/2026): a ficha fica, a nota sai."""
+        registro_entrega.objects.create(
+            id_externo='ne-desc', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-02', dt_prevista='2026-02-15',
+            situacao_execucao='concluida', dt_entrega='2026-02-10', nota_item=Decimal('9.00'))
+        _, resultados, _ = _notas_do_trimestre(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
+        self.assertEqual(resultados['anexo_i1'], Decimal('9.00'))
+        self._desconsiderar()
+        blocos, resultados, _ = _notas_do_trimestre(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
+        self.assertEqual([l['tipo'] for l in blocos['anexo_i1']], ['registro'])
+        self.assertIsNone(resultados['anexo_i1'])
+
+    def test_meta_mensal_desconsidera_so_a_entrega_do_mes(self):
+        """Decisão do João (03/11/2026): numa meta mensal, vale só para a entrega daquele mês."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-03-15')
+        self._desconsiderar(periodo='2026-02')
+        blocos, _, _ = _notas_do_trimestre(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
+        self.assertEqual([(l['periodo'], l['desconsiderada']) for l in blocos['anexo_i1']],
+                         [('2026-02', True), ('2026-03', False)])
 
     def test_nao_entregue_entra_na_agregacao_com_nota_zero(self):
         blocos, resultados, _ = _notas_do_trimestre(self.r3, '1º Trimestre de 2026', 'padrao', self.PERIODOS_Q1)
@@ -1112,26 +1153,130 @@ class MetasNaoEntreguesFase6(MonitoramentoBase):
         self.assertEqual(len(atrasadas_q3['anexo_i1']), 1)
         self.assertEqual(atrasadas_q3['anexo_i1'][0]['motivo'], 'de_trimestre_anterior')
 
-    def test_view_consolidado_mostra_nao_entregue_e_desconsiderar_remove(self):
+    def test_consolidado_rascunho_confirmar_e_reconsiderar(self):
+        """03/11/2026: rascunho (ainda conta) -> Confirmar (sai da nota) -> Reconsiderar (volta)."""
         c = self.entrar(self.user_camf)
-        r = c.get(reverse('portal:revisao_consolidado'),
-                 {'regiao': self.r3.id, 'periodo': '1º Trimestre de 2026'})
+        url = reverse('portal:revisao_consolidado')
+        filtro = {'regiao': self.r3.id, 'periodo': '1º Trimestre de 2026'}
+        r = c.get(url, filtro)
         self.assertContains(r, 'Não entregue')
         self.assertContains(r, 'Desconsiderar')
 
-        r2 = c.post(reverse('portal:revisao_desconsiderar'), {
-            'regiao': self.r3.id, 'periodo': '1º Trimestre de 2026',
-            'meta_id': self.meta_pad.id, 'periodo_meta': '2026-02',
-            'justificativa': 'Reunião externa adiada por força maior.'})
-        self.assertRedirects(
-            r2, f"{reverse('portal:revisao_consolidado')}?regiao={self.r3.id}&periodo=1º Trimestre de 2026")
-        self.assertTrue(meta_nao_entregue_desconsiderada.objects.filter(
-            meta_padrao_monitoramento=self.meta_pad, regiao=self.r3, periodo_avaliatorio='2026-02').exists())
+        base = {**filtro, 'meta_id': self.meta_pad.id, 'periodo_meta': '2026-02'}
+        r2 = c.post(reverse('portal:revisao_desconsiderar'),
+                    {**base, 'acao': 'rascunho', 'justificativa': 'Reunião externa adiada por força maior.'})
+        self.assertRedirects(r2, f"{url}?regiao={self.r3.id}&periodo=1º Trimestre de 2026")
+        d = meta_nao_entregue_desconsiderada.objects.get(
+            meta_padrao_monitoramento=self.meta_pad, regiao=self.r3, periodo_avaliatorio='2026-02')
+        self.assertIsNone(d.confirmada_em)
+        r3 = c.get(url, filtro)
+        self.assertContains(r3, 'Desconsiderar · rascunho')
+        self.assertEqual({b['rotulo']: b for b in r3.context['blocos_view']}['Anexo I.1']['resultado'], 0)
 
-        r3 = c.get(reverse('portal:revisao_consolidado'),
-                  {'regiao': self.r3.id, 'periodo': '1º Trimestre de 2026'})
-        blocos = {b['rotulo']: b for b in r3.context['blocos_view']}
-        self.assertEqual(len(blocos['Anexo I.1']['linhas']), 0)
+        c.post(reverse('portal:revisao_desconsiderar'), {**base, 'acao': 'confirmar'})
+        d.refresh_from_db()
+        self.assertEqual(d.confirmada_por, self.user_camf)
+        r4 = c.get(url, filtro)
+        blocos = {b['rotulo']: b for b in r4.context['blocos_view']}
+        self.assertEqual(len(blocos['Anexo I.1']['linhas']), 1)   # continua visível
+        self.assertIsNone(blocos['Anexo I.1']['resultado'])
+        self.assertContains(r4, 'Reconsiderar')
+
+        c.post(reverse('portal:revisao_desconsiderar'), {**base, 'acao': 'reconsiderar'})
+        self.assertFalse(meta_nao_entregue_desconsiderada.objects.exists())
+
+    def test_desconsiderar_sem_justificativa_e_recusado(self):
+        r = self.entrar(self.user_camf).post(reverse('portal:revisao_desconsiderar'), {
+            'regiao': self.r3.id, 'periodo': '1º Trimestre de 2026', 'meta_id': self.meta_pad.id,
+            'periodo_meta': '2026-02', 'acao': 'rascunho', 'justificativa': '  '}, follow=True)
+        self.assertContains(r, 'Escreva uma justificativa')
+        self.assertFalse(meta_nao_entregue_desconsiderada.objects.exists())
+
+
+class ComentarioDaAtiNaRevisao(MonitoramentoBase):
+    """Achado do João, 03/11/2026: o comentário da ATI sobre entregas e evidências (e contestação
+    da data/quantidade revisada) não aparecia em nenhuma tela da CAMF."""
+
+    def setUp(self):
+        super().setUp()
+        self.reg = registro_entrega.objects.create(
+            id_externo='com1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-10', dt_prevista='2026-10-10', n_entrega=1,
+            situacao_execucao='concluida', dt_entrega='2026-10-05', enviado_em=timezone.now(),
+            comentario_entrega_ati='Anexei a ata assinada da reunião.')
+
+    def test_avaliacao_da_meta_mostra_o_comentario(self):
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[self.reg.pk]))
+        self.assertContains(r, 'Comentário da ATI sobre a entrega')
+        self.assertContains(r, 'Anexei a ata assinada da reunião.')
+
+    def test_com_data_revisada_vira_contestacao(self):
+        self.reg.dt_entrega_revisada = '2026-10-20'
+        self.reg.save()
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[self.reg.pk]))
+        self.assertContains(r, 'Contestação da ATI')
+        self.assertNotContains(r, 'Comentário da ATI sobre a entrega')
+
+    def test_registro_da_ati_mostra_o_comentario(self):
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_individual', args=[self.reg.pk]))
+        self.assertContains(r, 'Comentário sobre entregas e evidências')
+        self.assertContains(r, 'Anexei a ata assinada da reunião.')
+
+
+class DesconsiderarNaAvaliacaoDaMeta(MonitoramentoBase):
+    """03/11/2026: na Avaliação da Meta, o desconsiderar nasce como rascunho junto da revisão e
+    passa a valer na devolução à ATI; a ATI só vê depois de confirmado."""
+
+    def setUp(self):
+        super().setUp()
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-10-10')
+        self.reg = registro_entrega.objects.create(
+            id_externo='desc1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-10', dt_prevista='2026-10-10', n_entrega=1,
+            situacao_execucao='concluida', dt_entrega='2026-10-05', nota_item=Decimal('8.00'),
+            enviado_em=timezone.now())
+
+    def _salvar_revisao(self, **extra):
+        return self.entrar(self.user_camf).post(
+            reverse('portal:revisao_detalhe', args=[self.reg.pk]),
+            {'status': 'validado', 'comentario': '', **extra}, follow=True)
+
+    def test_rascunho_na_revisao_e_confirmado_na_devolucao(self):
+        self._salvar_revisao(desconsiderar='1', justificativa_desconsiderar='Ficha de teste da ATI.')
+        d = meta_nao_entregue_desconsiderada.objects.get()
+        self.assertEqual((d.registro_entrega, d.periodo_avaliatorio, d.confirmada_em),
+                         (self.reg, '2026-10', None))
+        self.entrar(self.user_camf).post(reverse('portal:revisao_devolver'), {
+            'periodo': '2026-10', 'devolver': [str(self.reg.pk)]})
+        d.refresh_from_db()
+        self.assertIsNotNone(d.confirmada_em)
+        self.assertEqual(d.confirmada_por, self.user_camf)
+
+    def test_desmarcar_apaga_o_rascunho(self):
+        self._salvar_revisao(desconsiderar='1', justificativa_desconsiderar='Ficha de teste da ATI.')
+        self._salvar_revisao()
+        self.assertFalse(meta_nao_entregue_desconsiderada.objects.exists())
+
+    def test_sem_justificativa_nao_salva_nada(self):
+        r = self._salvar_revisao(desconsiderar='1', justificativa_desconsiderar='')
+        self.assertContains(r, 'Escreva a justificativa para desconsiderar')
+        self.assertFalse(meta_nao_entregue_desconsiderada.objects.exists())
+        self.reg.refresh_from_db()
+        self.assertEqual(self.reg.status, 'pendente')
+
+    def test_ati_so_ve_depois_de_confirmada(self):
+        d = meta_nao_entregue_desconsiderada.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, regiao=self.r3, periodo_avaliatorio='2026-10',
+            justificativa='Ficha de teste da ATI.', usuario=self.user_camf, registro_entrega=self.reg)
+        c = self.entrar(self.user_nacab)
+        r = c.get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        self.assertNotContains(r, 'Desconsiderada pela CAMF')
+        d.confirmada_em, d.confirmada_por = timezone.now(), self.user_camf
+        d.save()
+        r = c.get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        self.assertContains(r, 'Desconsiderada pela CAMF')
+        self.assertContains(r, 'Ficha de teste da ATI.')
 
 
 class EntregaConcluidaAntesDoVencimento(MonitoramentoBase):
@@ -1304,6 +1449,18 @@ class ParMeta7Complementar(MonitoramentoBase):
     def test_caminho_inverso_17_concluida_cobra_a_7(self):
         self._ficha(self.meta17, 1)
         self.assertEqual([l['meta'].codigo for l in self._pendentes()], ['7'])
+
+    def test_meta_7_desconsiderada_nao_cobra_a_17(self):
+        """Decisão do João (03/11/2026): concluída e desconsiderada, a meta deixa de cobrar a outra
+        do par; enquanto for rascunho, ainda cobra."""
+        self._ficha(self.meta_pad, 2)
+        d = meta_nao_entregue_desconsiderada.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, regiao=self.r3, periodo_avaliatorio='2026-10',
+            justificativa='Processo de teste.', usuario=self.user_camf)
+        self.assertEqual([l['meta'].codigo for l in self._pendentes()], ['17'])
+        d.confirmada_em = timezone.now()
+        d.save()
+        self.assertEqual(self._pendentes(), [])
 
     def test_17_em_andamento_vira_nao_entregue_provisorio(self):
         self._ficha(self.meta_pad, 2)

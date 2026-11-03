@@ -244,31 +244,32 @@
           {% endif %}
         </div>
 
+        {% comment %}Placeholders (03/11/2026): orientações de cada campo do modelo de relatório mensal da Irla —
+        aparecem com o campo vazio, somem ao digitar e voltam se for apagado.{% endcomment %}
         <div class="field field-wide" data-bloco="metodologia">
           <label for="metodologia">Metodologia</label>
-          <textarea id="metodologia" name="metodologia">{{ dados.metodologia }}</textarea>
-          <div class="field-hint">Como as atividades (agendas e internas) contribuem para concluir a meta.</div>
+          <textarea id="metodologia" name="metodologia" rows="4" placeholder="Descrever a metodologia adotada para execução da meta, indicando como a estratégia foi construída, quais etapas foram realizadas, quais sujeitos participaram e como as atividades foram organizadas.">{{ dados.metodologia }}</textarea>
           {% if legendas_edicao.metodologia %}<div class="field-hint">{{ legendas_edicao.metodologia }}</div>{% endif %}
         </div>
         <div class="field field-wide" data-bloco="desafios">
           <label for="desafios">Desafios e dificuldades</label>
-          <textarea id="desafios" name="desafios">{{ dados.desafios }}</textarea>
+          <textarea id="desafios" name="desafios" rows="4" placeholder="Registrar os obstáculos encontrados na execução, diferenciando dificuldades internas da ATI, dificuldades territoriais e fatores externos relacionados a outros atores ou ao próprio processo reparatório. Informar objetivamente se a dificuldade encontrada afetou prazo, quantidade, qualidade, abrangência, participação ou outro aspecto da meta.">{{ dados.desafios }}</textarea>
           {% if legendas_edicao.desafios %}<div class="field-hint">{{ legendas_edicao.desafios }}</div>{% endif %}
         </div>
         <div class="field field-wide" data-bloco="estrategias">
           <label for="estrategias">Estratégias adotadas</label>
-          <textarea id="estrategias" name="estrategias">{{ dados.estrategias }}</textarea>
+          <textarea id="estrategias" name="estrategias" rows="4" placeholder="Registrar quais medidas foram adotadas para enfrentar as dificuldades identificadas, indicando se foram suficientes, parcialmente suficientes ou se permanecem pendências.">{{ dados.estrategias }}</textarea>
           {% if legendas_edicao.estrategias %}<div class="field-hint">{{ legendas_edicao.estrategias }}</div>{% endif %}
         </div>
         <div class="field field-wide" data-bloco="proximos_passos">
           <label for="proximos_passos">Próximos passos</label>
-          <textarea id="proximos_passos" name="proximos_passos">{{ dados.proximos_passos }}</textarea>
+          <textarea id="proximos_passos" name="proximos_passos" rows="4" placeholder="Informar as atividades previstas para o mês seguinte e as principais ações necessárias para assegurar o cumprimento da meta dentro do prazo.">{{ dados.proximos_passos }}</textarea>
           {% if legendas_edicao.proximos_passos %}<div class="field-hint">{{ legendas_edicao.proximos_passos }}</div>{% endif %}
         </div>
 
         <div class="field field-wide" data-bloco="acomp_camf">
           <label class="chk"><input type="checkbox" name="necessita_acomp_camf" {% if dados.necessita_acomp_camf %}checked{% endif %}> Necessita acompanhamento da CAMF</label>
-          <textarea id="acomp_camf_descricao" name="acomp_camf_descricao" placeholder="Descrever o acompanhamento necessário">{{ dados.acomp_camf_descricao }}</textarea>
+          <textarea id="acomp_camf_descricao" name="acomp_camf_descricao" rows="4" placeholder="Indicar expressamente se há alguma questão que demande ciência, orientação, articulação ou providência da CAMF, evitando que situações relevantes fiquem apenas dispersas no texto do relatório.">{{ dados.acomp_camf_descricao }}</textarea>
         </div>
       </div>
   </div>
