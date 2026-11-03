@@ -762,9 +762,11 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
   background: var(--accent-soft); color: var(--accent-strong); font-size: 13px; line-height: 1.5;
 }
 
-/* Comentário da ATI sobre a entrega, na Avaliação da Meta (03/11/2026). Com data/quantidade
-   revisada pela CAMF vira "Contestação da ATI" e ganha também `.aviso-correlacao`. */
+/* Comentário da ATI sobre a entrega, na Avaliação da Meta (03/11/2026). Depois de uma devolutiva
+   o comentário é desta complementação e ganha também `.aviso-correlacao`. Os de rodadas
+   anteriores aparecem abaixo, discretos, como referência (também na ficha da ATI). */
 .comentario-ati-entrega { margin-top: 12px; font-size: 13.5px; line-height: 1.5; color: var(--ink); }
+.comentario-anterior { margin-top: 6px; font-size: 13px; line-height: 1.5; color: var(--muted); }
 
 /* Destaque de campo faltante ao salvar rascunho (Fase 1c, item G, 15/10/2026) — antes só existia
    o aviso em texto no topo; agora o campo em si ganha borda de atenção, mesma cor do aviso âmbar

@@ -362,6 +362,14 @@ def revisao_devolver_view(request):
             prazo = min(hoje + timedelta(days=n_dias), limite_legal)
             reg.complementacao_prazo = prazo
             reg.enviado_em = None
+            # 03/11/2026 (pedido do João): na complementação o comentário sobre a entrega volta
+            # limpo, para a ATI escrever o desta rodada; o anterior fica como referência — vai pra
+            # trilha de edições (`_comentarios_anteriores`), sem coluna nova.
+            if reg.comentario_entrega_ati:
+                registro_entrega_edicao.objects.create(
+                    registro_entrega=reg, usuario=request.user, campo='comentario_entrega_ati',
+                    origem='camf', valor_anterior=reg.comentario_entrega_ati, valor_novo=None)
+                reg.comentario_entrega_ati = None
             # US-5.2/5.3 (20/10/2026): é na devolução que a revisão da CAMF vira oficial — a
             # prévia de `revisar_dados` (critérios recusados, data/quantidade revisadas) passa a
             # ser a nota gravada, e é ela que volta para a ATI. "Rejeitado" já está zerado.
@@ -648,11 +656,29 @@ def notas_vigentes(reg):
     - qualquer outro caso: a nota com as revisões da CAMF aplicadas. Sem revisão nenhuma, isso dá
       exatamente o mesmo que `calcular_notas`, então serve também ao rascunho normal da ATI."""
     from camf import monitoramento_regras as regras
-    if _oculta_status_da_ati(reg) and reg.complementacao_prazo is None:
+    # "Nunca devolvida" era `complementacao_prazo is None` — deixou de servir em 03/11/2026, quando o
+    # reenvio da ATI passou a encerrar o prazo de complementação (ver `relatorio_enviar_view`).
+    if _oculta_status_da_ati(reg) and not _qtd_devolutivas(reg):
         return regras.calcular_notas(reg)
     if reg.status == 'rejeitado':
         return dict(NOTAS_ZERADAS)
-    return _notas_revisadas(reg, regras)
+    return _notas_revisadas(reg, regras, recusados_ids=_recusas_vigentes(reg))
+
+
+def _recusas_vigentes(reg):
+    """Critérios recusados pela CAMF que ainda valem para a nota da ATI. Achado do João, 03/11/2026:
+    na complementação, a ATI anexava nova evidência ao critério recusado e a nota do trimestre não
+    mudava — a recusa continuava tirando o critério da conta. A recusa perde o efeito quando há
+    evidência daquele critério anexada DEPOIS dela; se a CAMF salvar a revisão de novo com o
+    critério ainda recusado, `dt_atualizacao` avança e a recusa volta a valer."""
+    vigentes = set()
+    for recusa in registro_entrega_criterio_revisao.objects.filter(registro_entrega=reg, aceito=False):
+        nova = registro_entrega_evidencia.objects.filter(
+            registro_entrega=reg, tipo='criterio', criterio_qualidade_meta_id=recusa.criterio_qualidade_meta_id,
+            dt_criacao__gt=recusa.dt_atualizacao).exists()
+        if not nova:
+            vigentes.add(recusa.criterio_qualidade_meta_id)
+    return vigentes
 
 
 def _oculta_status_da_ati(reg):
@@ -688,6 +714,12 @@ def _qtd_devolutivas(reg):
     reincidência. Sem schema novo — reaproveita `registro_entrega_historico`."""
     return registro_entrega_historico.objects.filter(
         registro_entrega=reg, tipo_evento='revisado').count()
+
+
+def _ultima_devolucao(reg):
+    """Quando a CAMF devolveu esta ficha pela última vez (evento 'revisado'), ou None."""
+    return (registro_entrega_historico.objects.filter(registro_entrega=reg, tipo_evento='revisado')
+            .order_by('-dt_evento').values_list('dt_evento', flat=True).first())
 
 
 def _devolutivas_por_pk(regs):
@@ -874,9 +906,17 @@ def revisao_detalhe_view(request, pk):
     evidencias = list(registro_entrega_evidencia.objects.filter(registro_entrega=reg))
     from portal.relatorio import _anexado_por
     anexado_por = _anexado_por(reg)
+    # Achado do João, 03/11/2026: na segunda rodada (depois da complementação) nada mostrava o que a
+    # ATI mudou — arquivo novo ganha "novo", e um painel lista as edições desde a última devolutiva.
+    ultima_devolucao = _ultima_devolucao(reg)
     for e in evidencias:
         e.nome_arquivo = e.nome_exibicao
         e.anexado_por = anexado_por.get(e.id)
+        e.nova = bool(ultima_devolucao and e.dt_criacao > ultima_devolucao)
+    from portal.relatorio import _comentarios_anteriores, _historico_edicoes
+    alteracoes_ati = ([e for e in _historico_edicoes(reg) if e.origem == 'ati' and e.dt_edicao > ultima_devolucao]
+                      if ultima_devolucao else [])
+    recusas_vigentes = _recusas_vigentes(reg)
     comentarios_criterio = {
         c.criterio_qualidade_meta_id: c.comentario
         for c in registro_entrega_comentario_item.objects.filter(registro_entrega=reg, tipo='criterio')}
@@ -891,6 +931,7 @@ def revisao_detalhe_view(request, pk):
         info.evidencias = [e for e in evidencias
                            if e.tipo == 'criterio' and e.criterio_qualidade_meta_id == info.criterio_qualidade_id]
         info.recusado = info.criterio_qualidade_id in recusados_ids
+        info.nova_apos_recusa = info.recusado and info.criterio_qualidade_id not in recusas_vigentes
         info.comentario_item = comentarios_criterio.get(info.criterio_qualidade_id, '')
 
     historico = _historico_revisao(reg)
@@ -937,6 +978,8 @@ def revisao_detalhe_view(request, pk):
         'ja_devolvido': not _oculta_status_da_ati(reg),
         'qtd_devolutivas': _qtd_devolutivas(reg),
         'quem_esta_editando': quem_esta_editando,
+        'ultima_devolucao': ultima_devolucao, 'alteracoes_ati': alteracoes_ati,
+        'comentarios_anteriores': _comentarios_anteriores(reg),
     })
 
 

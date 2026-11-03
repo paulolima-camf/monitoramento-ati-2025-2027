@@ -499,11 +499,15 @@
     {% endif %}
 
     <div class="field field-wide" id="bloco-comentario-entrega">
-      <div class="form-section-title">Comentário sobre entregas e evidências</div>
+      <div class="form-section-title">Comentário sobre a entrega</div>
       <label for="comentario_entrega_ati">Comentário (opcional)</label>
       <textarea id="comentario_entrega_ati" name="comentario_entrega_ati" form="form-relatorio" {% if not pode_editar %}disabled{% endif %}>{{ dados.comentario_entrega_ati }}</textarea>
       <div class="field-hint">Observações sobre o que foi entregue neste mês{% if registro.dt_entrega_revisada or registro.qtd_metas_aplicadas_revisada %}, ou contraponto à data/quantidade revisada pela CAMF abaixo — o valor revisado continua valendo, mas a CAMF vê seu comentário na próxima revisão{% endif %}.</div>
       {% if legendas_edicao.comentario_entrega_ati %}<div class="field-hint">{{ legendas_edicao.comentario_entrega_ati }}</div>{% endif %}
+      {% comment %}03/11/2026: a cada devolutiva o campo volta limpo; o que a ATI escreveu antes fica aqui só como referência.{% endcomment %}
+      {% for c in comentarios_anteriores %}
+      <div class="comentario-anterior"><span class="field-hint">Comentário enviado antes da devolutiva de {{ c.dt_edicao|date:"d/m/Y" }} (referência):</span> {{ c.valor_anterior|linebreaksbr }}</div>
+      {% endfor %}
     </div>
 
   </div>

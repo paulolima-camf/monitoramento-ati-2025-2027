@@ -247,10 +247,23 @@ def _avisos_sem_data(grupo):
     return avisos
 
 
+def _comentarios_anteriores(registro):
+    """Comentários da ATI sobre a entrega arquivados em devolutivas anteriores (03/11/2026): a
+    devolução limpa o campo e grava o texto na trilha como edição `origem='camf'` (ver
+    `portal.revisao.revisao_devolver_view`). Do mais antigo pro mais recente."""
+    return list(registro_entrega_edicao.objects
+                .filter(registro_entrega=registro, campo='comentario_entrega_ati', origem='camf',
+                        valor_novo__isnull=True)
+                .exclude(valor_anterior__isnull=True).exclude(valor_anterior='')
+                .order_by('dt_edicao', 'id'))
+
+
 def _exibir_edicao(edicao):
     """(rótulo do campo, valor anterior, valor novo) como a tela mostra — a tabela guarda o nome
     da coluna e o valor cru (`situacao_execucao`, `concluida`, `True`, `2026-09-10`). Anexos
     (`campo='evidencia:<id>'`, ver `_registrar_evidencia`) já guardam o texto pronto."""
+    if edicao.campo == 'comentario_entrega_ati' and edicao.origem == 'camf':
+        return 'Comentário sobre a entrega (arquivado na devolutiva)', edicao.valor_anterior, None
     if edicao.campo.startswith('evidencia:'):
         return 'Evidência', edicao.valor_anterior, edicao.valor_novo
     if edicao.campo.startswith('criterio:'):
@@ -849,9 +862,22 @@ def relatorio_enviar_view(request, pk):
         faltando = _campos_faltando(registro)
         with transaction.atomic():
             registro.enviado_em = timezone.now()
-            registro.save(update_fields=['enviado_em'])
+            status_anterior = registro.status
+            if registro.complementacao_prazo:
+                # Reenvio depois da complementação (achado do João, 03/11/2026): o prazo continuava
+                # gravado e a ficha nunca voltava a aparecer para uma nova devolutiva. O reenvio
+                # encerra a complementação e abre uma nova revisão — o veredito anterior fica no
+                # histórico, e as revisões da CAMF (data, quantidade, critérios) seguem na ficha.
+                registro.complementacao_prazo = None
+                registro.status = 'pendente'
+                _regravar_notas(registro, salvar=False)
+                registro.save()
+            else:
+                registro.save(update_fields=['enviado_em'])
             registro_entrega_historico.objects.create(
-                registro_entrega=registro, tipo_evento='enviado', usuario=request.user)
+                registro_entrega=registro, tipo_evento='enviado', usuario=request.user,
+                status_anterior=status_anterior if registro.status != status_anterior else None,
+                status_novo=registro.status if registro.status != status_anterior else None)
         if faltando:
             messages.warning(request, 'Relatório enviado — a edição fica travada até a CAMF '
                              'revisar. Enviado como incompleto (faltava: '
@@ -1581,6 +1607,7 @@ def relatorio_editar_view(request, pk):
         'quem_esta_editando': quem_esta_editando,
         'prazo_sugerido': prazo_sugerido,
         'exec_sugerido': exec_sugerido,
+        'comentarios_anteriores': _comentarios_anteriores(registro),
         'vence_neste_mes': vence_neste_mes,
         'aviso_sem_data': _avisos_sem_data(registro.regiao.grupo_plano_trabalho).get(
             registro.meta_padrao_monitoramento_id),

@@ -1210,16 +1210,18 @@ class ComentarioDaAtiNaRevisao(MonitoramentoBase):
         self.assertContains(r, 'Comentário da ATI sobre a entrega')
         self.assertContains(r, 'Anexei a ata assinada da reunião.')
 
-    def test_com_data_revisada_vira_contestacao(self):
+    def test_nome_unico_mesmo_com_data_revisada(self):
+        """Pedido do João, 03/11/2026: sempre "Comentário da ATI sobre a entrega" — sem
+        "Contestação"; o destaque vem de ser comentário novo depois de uma devolutiva."""
         self.reg.dt_entrega_revisada = '2026-10-20'
         self.reg.save()
         r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[self.reg.pk]))
-        self.assertContains(r, 'Contestação da ATI')
-        self.assertNotContains(r, 'Comentário da ATI sobre a entrega')
+        self.assertContains(r, 'Comentário da ATI sobre a entrega')
+        self.assertNotContains(r, 'Contestação da ATI')
 
     def test_registro_da_ati_mostra_o_comentario(self):
         r = self.entrar(self.user_camf).get(reverse('portal:revisao_individual', args=[self.reg.pk]))
-        self.assertContains(r, 'Comentário sobre entregas e evidências')
+        self.assertContains(r, 'Comentário da ATI sobre a entrega')
         self.assertContains(r, 'Anexei a ata assinada da reunião.')
 
 

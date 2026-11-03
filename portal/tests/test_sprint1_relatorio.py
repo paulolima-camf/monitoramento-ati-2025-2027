@@ -552,3 +552,69 @@ class PreviaDePdf(MonitoramentoBase):
     def test_resto_do_sistema_continua_deny(self):
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'))
         self.assertEqual(r['X-Frame-Options'], 'DENY')
+
+
+class SegundaRodadaDaComplementacao(CenarioDevolucao):
+    """Achados do João no teste de 03/11/2026: depois da complementação a ficha não voltava para
+    uma nova devolutiva, nada mostrava o que a ATI mudou, a evidência nova no critério recusado
+    não mexia na nota e o comentário sobre a entrega vinha com o texto da rodada anterior."""
+
+    def _reenviar(self, reg):
+        self.entrar(self.user_nacab).post(reverse('portal:relatorio_enviar', args=[reg.pk]))
+        reg.refresh_from_db()
+        return reg
+
+    def test_reenvio_abre_nova_revisao_e_permite_segunda_devolutiva(self):
+        from camf.models import registro_entrega_historico
+        reg = self._recusar_criterio_e_devolver(self._enviado())
+        self.assertIsNotNone(reg.complementacao_prazo)
+        reg = self._reenviar(reg)
+        self.assertIsNotNone(reg.enviado_em)
+        self.assertIsNone(reg.complementacao_prazo)
+        self.assertEqual(reg.status, 'pendente')
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'status': 'validado'})
+        c.post(reverse('portal:revisao_devolver'), {
+            'periodo': '2026-09', 'devolver': [str(reg.pk)], 'prazo_dias': '10'})
+        self.assertEqual(registro_entrega_historico.objects.filter(
+            registro_entrega=reg, tipo_evento='revisado').count(), 2)
+
+    def test_devolutiva_arquiva_o_comentario_e_o_campo_volta_limpo(self):
+        reg = self._recusar_criterio_e_devolver(self._enviado(comentario_entrega_ati='Primeira versão.'))
+        self.assertIsNone(reg.comentario_entrega_ati)
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, '(referência):</span> Primeira versão.')
+        reg.comentario_entrega_ati = 'Anexei a lista que faltava.'
+        reg.save()
+        reg = self._reenviar(reg)
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertContains(r, 'Anexei a lista que faltava.')
+        self.assertContains(r, 'Comentário anterior, até a devolutiva de')
+
+    def test_evidencia_nova_no_criterio_recusado_volta_a_contar(self):
+        from camf.models import registro_entrega_criterio_revisao
+        from portal.revisao import notas_vigentes
+        reg = self._recusar_criterio_e_devolver(self._enviado())
+        self.assertEqual(notas_vigentes(reg)['nota_qualidade'], Decimal('0'))
+        registro_entrega_criterio_revisao.objects.filter(registro_entrega=reg).update(
+            dt_atualizacao=timezone.now() - timedelta(minutes=5))
+        registro_entrega_evidencia.objects.create(
+            registro_entrega=reg, tipo='criterio', criterio_qualidade_meta=self.criterio,
+            arquivo='atis/monitoramento/nova.pdf')
+        self.assertEqual(notas_vigentes(reg)['nota_qualidade'], Decimal('10'))
+        reg = self._reenviar(reg)
+        self.assertEqual(reg.nota_qualidade, Decimal('10'))
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertContains(r, 'evidência nova depois da recusa')
+        self.assertContains(r, '<span class="pill pill-accent">novo</span> nova.pdf')
+
+    def test_painel_do_que_a_ati_alterou_desde_a_devolutiva(self):
+        from camf.models import registro_entrega_edicao
+        reg = self._recusar_criterio_e_devolver(self._enviado())
+        registro_entrega_edicao.objects.create(
+            registro_entrega=reg, usuario=self.user_nacab, campo='metodologia', origem='ati',
+            valor_anterior='antes', valor_novo='depois da complementação')
+        reg = self._reenviar(reg)
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertContains(r, 'O que a ATI alterou desde a devolutiva de')
+        self.assertContains(r, 'depois da complementação')
