@@ -1,4 +1,5 @@
 {% extends 'portal/_base_app.html' %}
+{% load portal_extras %}
 {% block titulo %}Relatório mensal{% endblock %}
 {% block titulo_pagina %}{% if editando %}Relatório — {{ registro.meta_padrao_monitoramento.codigo }} · {{ registro.regiao.codigo }}{% else %}Novo relatório mensal{% endif %}{% endblock %}
 {% block subtitulo_pagina %}{% if instituicao_atual %}{{ instituicao_atual.nome }}{% endif %}{% endblock %}
@@ -18,6 +19,22 @@
 </div>
 {% endif %}
 
+{% comment %}Faixa de resumo (visual para o lançamento, 03/11/2026): quem abre a ficha vê de cara a
+meta, o mês, a execução, o vencimento e em que pé está o envio.{% endcomment %}
+{% if editando %}
+<div class="faixa-ficha">
+  <div class="faixa-ficha-meta">Meta {{ registro.meta_padrao_monitoramento.codigo }} — {{ registro.meta_padrao_monitoramento.descricao|truncatechars:110 }}</div>
+  <div class="faixa-ficha-item"><div class="rotulo">Mês do relatório</div><strong>{{ registro.periodo_avaliatorio|mes_valor_extenso }}</strong></div>
+  <div class="faixa-ficha-item"><div class="rotulo">Vencimento</div><strong>{{ registro.dt_prevista|date:"d/m/Y"|default:"Sem data prevista" }}</strong></div>
+  <div class="faixa-ficha-item"><div class="rotulo">Execução</div>{% if registro.situacao_execucao %}<span class="pill {{ registro.situacao_execucao|classe_execucao }}">{{ registro.get_situacao_execucao_display }}</span>{% else %}<span class="pill pill-muted">Não informada</span>{% endif %}</div>
+  <div class="faixa-ficha-item"><div class="rotulo">Envio</div>
+    {% if devolvida %}<span class="pill pill-warn">Devolvido pela CAMF{% if registro.complementacao_prazo %} — complementar até {{ registro.complementacao_prazo|date:"d/m" }}{% endif %}</span>
+    {% elif registro.enviado_em %}<span class="pill pill-accent">Enviado em {{ registro.enviado_em|date:"d/m/Y" }}</span>
+    {% else %}<span class="pill pill-muted">Rascunho</span>{% endif %}
+  </div>
+</div>
+{% endif %}
+
 <form method="post" id="form-relatorio">
   {% csrf_token %}
   {% if editando %}<input type="hidden" name="dt_atualizacao_esperada" value="{{ dt_atualizacao_token }}">{% endif %}
@@ -28,7 +45,7 @@
       <div class="form-grid">
         {% if editando %}
         <div class="field"><label>Região</label><div class="valor-fixo">{{ registro.regiao.codigo }}</div></div>
-        <div class="field"><label>Mês do relatório</label><div class="valor-fixo">{{ registro.periodo_avaliatorio }}</div><input type="hidden" id="periodo_avaliatorio" name="periodo_avaliatorio" value="{{ dados.periodo_avaliatorio }}"></div>
+        <div class="field"><label>Mês do relatório</label><div class="valor-fixo">{{ registro.periodo_avaliatorio|mes_valor_extenso }}</div><input type="hidden" id="periodo_avaliatorio" name="periodo_avaliatorio" value="{{ dados.periodo_avaliatorio }}"></div>
         <input type="hidden" id="meta-atual" value="{{ registro.meta_padrao_monitoramento_id }}">
         {% else %}
         <div class="campo-trio">
@@ -326,7 +343,7 @@
      precisam do próprio <form multipart>). -->
 {% if editando %}
 <div class="panel" data-bloco="documentacao" id="bloco-entrega-evidencias">
-  <div class="panel-head"><div><h3>3. Entrega e evidências</h3><div class="nome-sql">produto principal · critérios de qualidade · quantidade</div></div></div>
+  <div class="panel-head"><div><h3>3. Entrega e evidências</h3><div class="panel-subtitulo">Data da entrega, produto principal, critérios de qualidade e quantidade</div></div></div>
   <div class="panel-body pad">
 
     {% if registro.complementacao_prazo and not registro.enviado_em %}
@@ -548,7 +565,7 @@
 {% if editando %}
 <div class="panel" data-bloco="avaliacao">
   <div class="panel-head">
-    <div><h3>{% if devolvida %}Nota prévia da CAMF{% else %}Notas (prévia){% endif %}</h3><div class="nome-sql">ver explicação/monitoramento.md</div></div>
+    <div><h3>{% if devolvida %}Nota prévia da CAMF{% else %}Notas (prévia){% endif %}</h3></div>
     <!-- "Status da Revisão" (item 13, 27/10/2026, pedido do João no lugar da prévia de status
          autodeclarada, descartada): cinza em rascunho (nada enviado ainda), laranja quando
          enviado mas ainda sem devolutiva (continua "Pendente" pra ATI até lá), e o status real da
@@ -588,15 +605,16 @@
   </div>
 </div>
 
-<div class="panel" data-bloco="avaliacao">
-  <div class="panel-head"><div><h3>4. Resumo do preenchimento</h3></div></div>
+{% comment %}Recolhido por padrão (03/11/2026): repete o que já está na ficha e alongava a página.{% endcomment %}
+<details class="panel" data-bloco="avaliacao">
+  <summary class="panel-head" style="cursor:pointer;"><div><h3>4. Resumo do preenchimento ▾</h3><div class="panel-subtitulo">Tudo o que foi registrado nesta meta, num lugar só</div></div></summary>
   <div class="panel-body pad">
     <!-- Ordem e agrupamento seguem a Identificação (bloco 1), confirmado com o João em 07/10/2026:
          mesmos trios de campo, não mais uma lista vertical longa. -->
     <div class="form-grid">
       <div class="campo-trio">
         <div class="field"><label>Região</label><div class="valor-fixo">{{ registro.regiao.codigo }}</div></div>
-        <div class="field"><label>Mês do relatório</label><div class="valor-fixo">{{ registro.periodo_avaliatorio }}</div></div>
+        <div class="field"><label>Mês do relatório</label><div class="valor-fixo">{{ registro.periodo_avaliatorio|mes_valor_extenso }}</div></div>
         <div class="field"><label>ID Atividade</label><div class="valor-fixo">{{ atividade_principal_atual.codigo|default:"—" }}</div></div>
       </div>
       <div class="campo-trio">
@@ -665,10 +683,10 @@
       CAMF — não representam validação final.
     </div>
   </div>
-</div>
+</details>
 
 <details class="panel">
-  <summary class="panel-head" style="cursor:pointer;"><div><h3>Edições de campo</h3><div class="nome-sql">quem preencheu o quê, campo a campo</div></div></summary>
+  <summary class="panel-head" style="cursor:pointer;"><div><h3>Edições de campo ▾</h3><div class="panel-subtitulo">Quem preencheu o quê, campo a campo</div></div></summary>
   <div class="panel-body pad">
     <table class="data">
       <thead><tr><th>Quando</th><th>Campo</th><th>Quem</th><th>De → Para</th></tr></thead>
