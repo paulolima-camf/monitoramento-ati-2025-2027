@@ -23,6 +23,115 @@
   {% csrf_token %}
   {% if editando %}<input type="hidden" name="dt_atualizacao_esperada" value="{{ dt_atualizacao_token }}">{% endif %}
 <fieldset class="fieldset-limpo" {% if devolucao_restrita %}disabled{% endif %}>
+{% if editando %}
+{% comment %}Topo da ficha no desenho aprovado ("Ficha da Meta — proposta 03/11", 04/11/2026): a Identificação
+reúne o que era o painel "Contexto da Entrega". Os campos da criação aparecem travados — a ficha não muda de
+meta, mês ou região depois de criada. Ids de JS preservados: meta-atual, periodo_avaliatorio, ativ-id,
+ativ-principal, sec-dd*, meta-desc, entrega-rotulo-edit.{% endcomment %}
+<div class="panel panel-com-dropdown" id="bloco-contexto-entrega">
+  <div class="panel-head"><div><h3>1. Identificação</h3><div class="panel-subtitulo">Preenchida pelo sistema a partir do Plano de Trabalho e do cronograma</div></div></div>
+  <div class="panel-body pad">
+    <input type="hidden" id="periodo_avaliatorio" name="periodo_avaliatorio" value="{{ dados.periodo_avaliatorio }}">
+    <input type="hidden" id="meta-atual" value="{{ registro.meta_padrao_monitoramento_id }}">
+    <div class="campos-travados">
+      <div class="campo-travado"><div class="rotulo-mini">Região<svg class="cadeado" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><div class="campo-travado-valor">{{ registro.regiao.codigo }}</div></div>
+      <div class="campo-travado"><div class="rotulo-mini">Plano de Trabalho<svg class="cadeado" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><div class="campo-travado-valor">{% if registro.meta_padrao_monitoramento.codigo|slice:":2"|upper == "PI" %}Participação Informada{% else %}Anexo I.1{% endif %}</div></div>
+      <div class="campo-travado"><div class="rotulo-mini">Mês do relatório<svg class="cadeado" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><div class="campo-travado-valor">{{ registro.periodo_avaliatorio|mes_valor_extenso }}</div></div>
+      <div class="campo-travado"><div class="rotulo-mini">ID Atividade<svg class="cadeado" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><div class="campo-travado-valor"><span id="ativ-id">{% if atividade_principal_atual %}{{ atividade_principal_atual.codigo }}{% else %}—{% endif %}</span></div></div>
+      <div class="campo-travado"><div class="rotulo-mini">ID Meta<svg class="cadeado" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><div class="campo-travado-valor">{{ registro.meta_padrao_monitoramento.codigo }}</div></div>
+    </div>
+    <div class="field-hint" style="margin:6px 0 14px;">Definidos ao criar a ficha e travados desde então. Para registrar outra meta ou outro mês, use o botão <strong>Buscar ou registrar meta</strong>, no Relatório mensal.</div>
+
+    <div class="meta-topo">
+      <div class="meta-topo-principal">
+        <div class="meta-id">Meta {{ registro.meta_padrao_monitoramento.codigo }}</div>
+        <div class="meta-desc" id="meta-desc">{{ descricao_meta_exibida }}</div>
+        <div class="meta-ativ">
+          <div><div class="rotulo-mini">ID Atividade</div><div class="valor-fixo">{% if atividade_principal_atual %}{{ atividade_principal_atual.codigo }}{% else %}—{% endif %}</div></div>
+          <div><div class="rotulo-mini">Atividade do Plano</div><div class="valor-fixo" id="ativ-principal">{% if atividade_principal_atual %}{{ atividade_principal_atual.descricao }}{% else %}—{% endif %}</div>
+            <div class="auto-plano">✓ vinda do Plano de Trabalho aprovado</div></div>
+          <div class="meta-outras">
+            <div class="rotulo-linha">
+              <span class="campo-rotulo">Outras atividades <span class="field-hint" style="display:inline;">(opcional)</span></span>
+              <details class="info-outras">
+                <summary aria-label="O que é o campo Outras atividades">i</summary>
+                <div class="info-pop" role="note"><strong>Outras atividades</strong>
+                  <p>Campo opcional. Marque outras atividades do seu Plano de Trabalho que também contribuíram para esta meta no mês.</p>
+                  <p>A informação ajuda a CAMF a entender como as atividades se relacionam com a entrega. Não muda a nota da meta nem gera nova cobrança.</p></div>
+              </details>
+            </div>
+            <div class="multi-dd" id="sec-dd">
+              <button type="button" class="multi-dd-botao" id="sec-dd-botao" aria-expanded="false">Nenhuma selecionada</button>
+              <div class="multi-dd-painel" id="sec-dd-painel" hidden>
+                {% if editando %}{% for a in secundarias_opcoes %}
+                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
+                {% empty %}<div class="vazio">Nenhuma atividade finalística no plano.</div>{% endfor %}
+                {% if secundarias_outro_plano_opcoes %}
+                <div class="dd-grupo-titulo">{{ outro_plano_nome }}</div>
+                {% for a in secundarias_outro_plano_opcoes %}
+                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
+                {% endfor %}
+                {% endif %}
+                {% endif %}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="caixa-prazo{% if not registro.dt_prevista %} caixa-prazo-sem{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+        <div>
+          <div class="rotulo-mini">Prazo</div>
+          {% if registro.dt_prevista %}<div class="caixa-prazo-data">{{ registro.dt_prevista|date:"d/m/Y" }}</div>
+          {% else %}<div class="caixa-prazo-data">Sem data prevista</div><div class="caixa-prazo-nota">depende de cronograma externo</div>{% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="painel-entrega-extra">
+      {% if entrega_info.rotulos_opcoes %}
+      {% if pode_editar %}
+      <label for="entrega-rotulo-edit">Qual processo decisório está sendo relatado?</label>
+      <select name="entrega_rotulo" id="entrega-rotulo-edit" form="form-relatorio" required>
+        <option value="">— escolha —</option>
+        {% for op in entrega_info.rotulos_opcoes %}
+        <option value="{{ op.n }}" {% if op.n == entrega_info.n_atual %}selected{% endif %}>{{ op.rotulo }}</option>
+        {% endfor %}
+      </select>
+      <div class="aviso-correlacao" id="aviso-espelho-edit"></div>
+      {{ entrega_info.avisos_espelho|json_script:"avisos-espelho-edit" }}
+      {{ entrega_info.descricoes_dinamicas|json_script:"descricoes-dinamicas-edit" }}
+      <script>
+        (function () {
+          var sel = document.getElementById('entrega-rotulo-edit');
+          var aviso = document.getElementById('aviso-espelho-edit');
+          var avisos = JSON.parse(document.getElementById('avisos-espelho-edit').textContent);
+          var descricoes = JSON.parse(document.getElementById('descricoes-dinamicas-edit').textContent);
+          var campoMeta = document.getElementById('meta-desc');
+          var descricaoOficial = '{{ registro.meta_padrao_monitoramento.descricao|escapejs }}';
+          function atualizar() {
+            aviso.textContent = avisos[sel.value] || '';
+            aviso.hidden = !avisos[sel.value];
+            if (campoMeta) { campoMeta.textContent = descricoes[sel.value] || descricaoOficial; }
+          }
+          sel.addEventListener('change', atualizar);
+          atualizar();
+        })();
+      </script>
+      {% else %}
+      {% for op in entrega_info.rotulos_opcoes %}{% if op.n == entrega_info.n_atual %}
+      <div class="valor-fixo">Processo decisório: {{ op.rotulo }}</div>
+      {% endif %}{% endfor %}
+      {% endif %}
+      {% endif %}
+      {% if entrega_info.nota_redundancia %}<div class="field-hint">{{ entrega_info.nota_redundancia }}</div>{% endif %}
+      {% if entrega_info.origem %}<div class="field-hint aviso-correlacao contexto-origem">{{ entrega_info.origem }}</div>{% endif %}
+      {% if entrega_info.resposta_acomp %}<div class="aviso-correlacao">{{ entrega_info.resposta_acomp }}</div>{% endif %}
+      {% if entrega_info.periodicidade == 'ultimo_mes_trimestre' %}<div class="field-hint">Só pode ser registrada no último mês do trimestre.</div>{% endif %}
+    </div>
+  </div>
+</div>
+{% else %}
 <div class="panel panel-com-dropdown">
   <div class="panel-head"><div><h3>1. Identificação</h3></div></div>
   <div class="panel-body pad">
@@ -77,11 +186,11 @@
             {% endif %}
           </div>
           <div class="field">
-            <label>Atividade Plano</label>
+            <label>Atividade do Plano</label>
             <div class="valor-fixo" id="ativ-principal">{% if atividade_principal_atual %}{{ atividade_principal_atual.descricao }}{% else %}—{% endif %}</div>
           </div>
           <div class="field">
-            <label>Outras Atividades</label>
+            <label>Outras atividades</label>
             <div class="multi-dd" id="sec-dd">
               <button type="button" class="multi-dd-botao" id="sec-dd-botao" aria-expanded="false">Nenhuma selecionada</button>
               <div class="multi-dd-painel" id="sec-dd-painel" hidden>
@@ -121,62 +230,6 @@
       </div>
   </div>
 </div>
-
-{% if editando %}
-{% if entrega_info.rotulos_opcoes or entrega_info.nota_redundancia or entrega_info.periodicidade or registro.dt_prevista or entrega_info.origem or entrega_info.resposta_acomp %}
-<div class="panel" id="bloco-contexto-entrega">
-  <div class="panel-head"><div><h3>Contexto da Entrega</h3></div></div>
-  <div class="panel-body pad">
-    <div class="painel-entrega">
-      {% if registro.dt_prevista %}
-      <div class="contexto-data-prevista">Data prevista: <strong>{{ registro.dt_prevista|date:"d/m/Y" }}</strong></div>
-      {% else %}
-      <div class="contexto-data-prevista contexto-data-prevista-ausente">Sem data prevista cadastrada — depende de cronograma externo (ver nota da Nota de Prazo na Seção 3).</div>
-      {% endif %}
-      {% if entrega_info.rotulos_opcoes %}
-      {% if pode_editar %}
-      <label for="entrega-rotulo-edit">Qual processo decisório está sendo relatado?</label>
-      <select name="entrega_rotulo" id="entrega-rotulo-edit" form="form-relatorio" required>
-        <option value="">— escolha —</option>
-        {% for op in entrega_info.rotulos_opcoes %}
-        <option value="{{ op.n }}" {% if op.n == entrega_info.n_atual %}selected{% endif %}>{{ op.rotulo }}</option>
-        {% endfor %}
-      </select>
-      <div class="aviso-correlacao" id="aviso-espelho-edit"></div>
-      {{ entrega_info.avisos_espelho|json_script:"avisos-espelho-edit" }}
-      {{ entrega_info.descricoes_dinamicas|json_script:"descricoes-dinamicas-edit" }}
-      <script>
-        (function () {
-          var sel = document.getElementById('entrega-rotulo-edit');
-          var aviso = document.getElementById('aviso-espelho-edit');
-          var avisos = JSON.parse(document.getElementById('avisos-espelho-edit').textContent);
-          var descricoes = JSON.parse(document.getElementById('descricoes-dinamicas-edit').textContent);
-          var campoMeta = document.getElementById('meta-desc');
-          var descricaoOficial = '{{ registro.meta_padrao_monitoramento.descricao|escapejs }}';
-          function atualizar() {
-            aviso.textContent = avisos[sel.value] || '';
-            aviso.hidden = !avisos[sel.value];
-            if (campoMeta) { campoMeta.textContent = descricoes[sel.value] || descricaoOficial; }
-          }
-          sel.addEventListener('change', atualizar);
-          atualizar();
-        })();
-      </script>
-      {% else %}
-      {% for op in entrega_info.rotulos_opcoes %}{% if op.n == entrega_info.n_atual %}
-      <div class="valor-fixo">Processo decisório: {{ op.rotulo }}</div>
-      {% endif %}{% endfor %}
-      {% endif %}
-      {% endif %}
-      {% if entrega_info.nota_redundancia %}<div class="field-hint">{{ entrega_info.nota_redundancia }}</div>{% endif %}
-      {% if entrega_info.origem %}<div class="field-hint aviso-correlacao contexto-origem">{{ entrega_info.origem }}</div>{% endif %}
-      {% if entrega_info.resposta_acomp %}<div class="aviso-correlacao">{{ entrega_info.resposta_acomp }}</div>{% endif %}
-      {% if entrega_info.periodicidade == 'ultimo_mes_trimestre' %}<div class="field-hint">Só pode ser registrada no último mês do trimestre.</div>{% endif %}
-    </div>
-  </div>
-</div>
-{% endif %}
-{% else %}
 <div class="panel" id="bloco-contexto-entrega" hidden>
   <div class="panel-head"><div><h3>Contexto da Entrega</h3></div></div>
   <div class="panel-body pad">
@@ -615,8 +668,8 @@
         <div class="field"><label>ID Atividade</label><div class="valor-fixo">{{ atividade_principal_atual.codigo|default:"—" }}</div></div>
       </div>
       <div class="campo-trio">
-        <div class="field"><label>Atividade Plano</label><div class="valor-fixo">{{ atividade_principal_atual.descricao|default:"—" }}</div></div>
-        <div class="field"><label>Outras Atividades</label><div class="valor-fixo">{% for a in secundarias_selecionadas %}{{ a.codigo }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</div></div>
+        <div class="field"><label>Atividade do Plano</label><div class="valor-fixo">{{ atividade_principal_atual.descricao|default:"—" }}</div></div>
+        <div class="field"><label>Outras atividades</label><div class="valor-fixo">{% for a in secundarias_selecionadas %}{{ a.codigo }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</div></div>
         <div class="field"><label>ID Meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.codigo }}</div></div>
       </div>
       <div class="field field-wide"><label>Descrição da meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.descricao }}</div></div>
