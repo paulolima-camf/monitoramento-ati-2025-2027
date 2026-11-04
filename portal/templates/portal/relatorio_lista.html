@@ -356,6 +356,17 @@ form="form-lote"); a barra aparece quando há seleção, e o diálogo mostra o r
   document.querySelectorAll('tr.linha-clicavel').forEach(function (tr) {
     tr.addEventListener('click', function (ev) {
       if (ev.target.closest('a, button, form')) { return; }
+      // Coluna de seleção do envio em lote (04/11/2026): marcar a caixinha não abre a ficha; clicar
+      // na célula em volta dela também marca/desmarca, pra dar um alvo maior.
+      var celSel = ev.target.closest('td.col-sel');
+      if (celSel) {
+        var caixa = celSel.querySelector('input.sel-lote');
+        if (caixa && ev.target !== caixa) {
+          caixa.checked = !caixa.checked;
+          caixa.dispatchEvent(new Event('change'));
+        }
+        return;
+      }
       window.location = tr.dataset.href;
     });
     tr.addEventListener('keydown', function (ev) {

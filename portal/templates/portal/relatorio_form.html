@@ -752,7 +752,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
 
 {% if not editando %}
 <div class="form-actions">
-  <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}{% if dados.periodo_avaliatorio %}?mes={{ dados.periodo_avaliatorio }}{% endif %}">Voltar ao panorama</a>
+  <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}{% if dados.periodo_avaliatorio %}?mes={{ dados.periodo_avaliatorio }}{% endif %}">Voltar ao relatório mensal</a>
   <!-- "Continuar" só quando Concluída está selecionada (é quando tem mais coisa — entrega,
        anexos, nota — pra continuar preenchendo); nas outras situações é só "Salvar" mesmo,
        não tem bloco 3 nenhum esperando. Texto trocado ao vivo pelo script de visibilidade. -->
@@ -931,7 +931,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
      continuar acessível quando a ATI corrige um "Concluída" marcado por engano — senão ela fica
      sem botão de salvar pra gravar a correção. -->
 <div class="form-actions">
-  <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}?mes={{ registro.periodo_avaliatorio }}">Voltar ao panorama</a>
+  <a class="btn btn-ghost" href="{% url 'portal:relatorio' %}?mes={{ registro.periodo_avaliatorio }}">Voltar ao relatório mensal</a>
   {% if pode_editar %}
   <button type="submit" form="form-relatorio" class="btn btn-secondary">Salvar rascunho</button>
   {% if devolvida and e_gestor %}
