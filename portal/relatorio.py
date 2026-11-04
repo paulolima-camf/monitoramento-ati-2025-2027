@@ -881,6 +881,10 @@ def relatorio_lista_view(request):
         'trimestre_inicio': tri_inicio,
         'pct_hoje': _pct_no_intervalo(timezone.now().date(), tri_inicio, prazo_limite),
         'pct_fim': _pct_no_intervalo(tri_fim, tri_inicio, prazo_limite),
+        # perto das pontas, o rótulo "Hoje" encosta na borda em vez de centralizar (senão é cortado)
+        'hoje_borda': ('ini' if float(_pct_no_intervalo(timezone.now().date(), tri_inicio, prazo_limite)) < 8
+                       else 'fim' if float(_pct_no_intervalo(timezone.now().date(), tri_inicio, prazo_limite)) > 92
+                       else ''),
         # 04/11/2026: o resumo do quadro da nota avisa quantas fichas estão em complementação.
         'em_complementacao': sum(1 for b in blocos_trimestre_view for l in b['linhas']
                                  if l.get('complementacao_prazo')),

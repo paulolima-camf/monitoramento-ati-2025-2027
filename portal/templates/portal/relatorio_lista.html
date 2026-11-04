@@ -45,7 +45,7 @@ cartão de preenchimento do mês (enviadas / em rascunho / sem registro).{% endc
       <div class="trilho-feito" style="width:{{ pct_hoje }}%;"></div>
       <div class="trilho-envio" style="left:{{ pct_fim }}%;"></div>
       <div class="marco ini" style="left:0;"><i></i><span>Início<br><b>{{ trimestre_inicio|date:"d/m" }}</b></span></div>
-      <div class="marco hoje" style="left:{{ pct_hoje }}%;"><i></i><span>Hoje<br><b>{% now "d/m" %}</b></span></div>
+      <div class="marco hoje{% if hoje_borda %} perto-{{ hoje_borda }}{% endif %}" style="left:{{ pct_hoje }}%;"><span>Hoje · <b>{% now "d/m" %}</b></span><i></i></div>
       <div class="marco" style="left:{{ pct_fim }}%;"><i></i><span>Fim do trimestre<br><b>{{ trimestre_fim|date:"d/m" }}</b></span></div>
       <div class="marco final" style="left:100%;"><i></i><span>Prazo final de envio<br><b>{{ prazo_limite_ati|date:"d/m/Y" }}</b></span></div>
     </div>
