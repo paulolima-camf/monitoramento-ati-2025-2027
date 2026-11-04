@@ -99,7 +99,7 @@ class NotaDaCamfVoltaParaAti(CenarioDevolucao):
     def test_comentario_da_camf_fica_em_bloco_dedicado_nao_inline(self):
         """Item 2/9 (27/10/2026): comentário da CAMF por item (produto principal, critério, prazo,
         quantidade) deixa de ficar espremido na mesma linha do anexo — vira bloco próprio
-        (`.aviso-correlacao`), full-width, logo abaixo do slot/campo correspondente."""
+        (desde 04/11/2026, dentro do próprio cartão do item, `.camf-no-cartao`)."""
         from camf.models import registro_entrega_comentario_item
         reg = self._recusar_criterio_e_devolver(self._enviado())
         registro_entrega_comentario_item.objects.create(
@@ -107,9 +107,9 @@ class NotaDaCamfVoltaParaAti(CenarioDevolucao):
             comentario='Material ok, mas falta a assinatura na última página.',
             usuario=self.user_camf)
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
-        self.assertContains(r, '<div class="aviso-correlacao"><strong>Comentário da CAMF — '
-                               'produto principal:</strong> Material ok, mas falta a assinatura '
-                               'na última página.</div>')
+        self.assertContains(r, '<div class="camf-no-cartao"><span class="rotulo-mini">Comentário da CAMF — '
+                               'produto principal</span><div>Material ok, mas falta a assinatura '
+                               'na última página.</div></div>')
 
     def test_data_revisada_pela_camf_entra_na_nota_devolvida(self):
         reg = self._enviado()

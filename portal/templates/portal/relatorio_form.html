@@ -409,22 +409,25 @@ ativ-principal, sec-dd*, meta-desc, entrega-rotulo-edit.{% endcomment %}
     <div class="aviso-correlacao"><strong>Comentário da CAMF — prazo:</strong> {{ comentario_prazo_camf }}</div>
     {% endif %}
 
-    <div class="anexo-slot" id="produto-principal">
+    {% comment %}Seção 3 em cartões (desenho aprovado, 04/11/2026): cada exigência com etiqueta de situação, um
+    arquivo por linha com a descrição à vista, a área de anexar embaixo e o comentário da CAMF dentro.{% endcomment %}
+    <div class="anexo-slot evid-card" id="produto-principal">
+      <div class="evid-etiqueta">{% if evidencias_produto_principal %}<span class="pill pill-good">Anexado</span>{% else %}<span class="pill pill-warn">Falta evidência</span>{% endif %}</div>
       <div class="anexo-slot-info">Produto principal
         {% if registro.meta_padrao_monitoramento.produto_principal %}<div class="anexo-slot-apoio">Esperado: {{ registro.meta_padrao_monitoramento.produto_principal }}</div>{% endif %}
         {% if permite_sem_demanda %}<div class="anexo-slot-apoio">Dispensado se "Não houve demanda/ocorrência este mês" (abaixo) estiver marcado e aceito pela CAMF.</div>{% endif %}
       </div>
       <div class="anexo-slot-arquivos">
         {% for ev in evidencias_produto_principal %}
-        <span class="chip">
-          <a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener" title="{{ ev.descricao|default:'' }}{% if ev.anexado_por %} — anexado por {{ ev.anexado_por }}{% endif %}">{{ ev.nome_arquivo }}</a>
+        <div class="arquivo-linha">
+          <div class="arquivo-info"><a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener">{{ ev.nome_arquivo }}</a>{% if ev.descricao %}<div class="arquivo-desc">{{ ev.descricao }}</div>{% endif %}{% if ev.anexado_por %}<div class="arquivo-meta">Anexado por {{ ev.anexado_por }}</div>{% endif %}</div>
           {% if pode_editar and not devolucao_restrita %}
           <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
             {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
-            <button type="submit" aria-label="Remover">✕</button>
+            <button type="submit" aria-label="Remover {{ ev.nome_arquivo }}">Remover</button>
           </form>
           {% endif %}
-        </span>
+        </div>
         {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
       </div>
       {% if pode_editar and not devolucao_restrita %}
@@ -433,22 +436,22 @@ ativ-principal, sec-dd*, meta-desc, entrega-rotulo-edit.{% endcomment %}
         <input type="hidden" name="acao" value="evidencia">
         <input type="hidden" name="tipo" value="produto_principal">
         <input type="file" name="arquivo" required multiple class="anexo-slot-arquivo">
-        <button type="button" class="anexo-desc-toggle">+ descrição</button>
-        <input type="text" name="descricao" maxlength="200" placeholder="Descrição (opcional)" class="anexo-desc-input" hidden>
+        <input type="text" name="descricao" maxlength="200" placeholder="Descrição do arquivo (opcional): o que ele mostra" class="anexo-desc-input" aria-label="Descrição do arquivo">
         <button type="submit" class="btn btn-secondary btn-sm">Anexar</button>
       </form>
       {% endif %}
+      {% if comentario_produto_principal_camf %}
+      <div class="camf-no-cartao"><span class="rotulo-mini">Comentário da CAMF — produto principal</span><div>{{ comentario_produto_principal_camf }}</div></div>
+      {% endif %}
     </div>
-    {% if comentario_produto_principal_camf %}
-    <div class="aviso-correlacao"><strong>Comentário da CAMF — produto principal:</strong> {{ comentario_produto_principal_camf }}</div>
-    {% endif %}
 
     <div data-bloco="criterios_qualidade">
       {% if permite_sem_demanda %}<p class="field-hint">Os critérios abaixo ficam dispensados se "Não houve demanda/ocorrência este mês" (perto de "Outros documentos") estiver marcado e aceito pela CAMF.</p>{% endif %}
       {% for info in criterios_info %}
-      <div class="anexo-slot" id="criterio-{{ info.criterio_qualidade.id }}">
+      <div class="anexo-slot evid-card{% if info.recusado %} evid-recusado{% endif %}" id="criterio-{{ info.criterio_qualidade.id }}">
+        <div class="evid-etiqueta">{% if info.recusado %}<span class="pill pill-bad">Recusado pela CAMF</span>{% elif info.evidencias %}<span class="pill pill-good">Anexado</span>{% else %}<span class="pill pill-warn">Falta evidência</span>{% endif %}</div>
         <div class="anexo-slot-info">{{ info.criterio_qualidade.nome }}
-          {% if info.recusado %}<div class="anexo-slot-apoio"><strong>Recusado pela CAMF — corrija aqui.</strong></div>{% endif %}
+          {% if info.recusado %}<div class="anexo-slot-apoio"><strong>Corrija aqui: anexe uma evidência nova para este critério.</strong></div>{% endif %}
           {% comment %}"Texto de apoio a definir" saiu da tela (João, 03/11/2026): os textos entram depois.{% endcomment %}
           {% if info.texto_apoio %}
           <div class="anexo-slot-apoio">{{ info.texto_apoio }}</div>
@@ -456,15 +459,15 @@ ativ-principal, sec-dd*, meta-desc, entrega-rotulo-edit.{% endcomment %}
         </div>
         <div class="anexo-slot-arquivos">
           {% for ev in info.evidencias %}
-          <span class="chip">
-            <a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener" title="{{ ev.descricao|default:'' }}{% if ev.anexado_por %} — anexado por {{ ev.anexado_por }}{% endif %}">{{ ev.nome_arquivo }}</a>
+          <div class="arquivo-linha">
+            <div class="arquivo-info"><a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener">{{ ev.nome_arquivo }}</a>{% if ev.descricao %}<div class="arquivo-desc">{{ ev.descricao }}</div>{% endif %}{% if ev.anexado_por %}<div class="arquivo-meta">Anexado por {{ ev.anexado_por }}</div>{% endif %}</div>
             {% if info.editavel %}
             <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
               {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
-              <button type="submit" aria-label="Remover">✕</button>
+              <button type="submit" aria-label="Remover {{ ev.nome_arquivo }}">Remover</button>
             </form>
             {% endif %}
-          </span>
+          </div>
           {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
         </div>
         {% if info.editavel %}
@@ -474,8 +477,7 @@ ativ-principal, sec-dd*, meta-desc, entrega-rotulo-edit.{% endcomment %}
           <input type="hidden" name="tipo" value="criterio">
           <input type="hidden" name="criterio" value="{{ info.criterio_qualidade.id }}">
           <input type="file" name="arquivo" required multiple class="anexo-slot-arquivo">
-          <button type="button" class="anexo-desc-toggle">+ descrição</button>
-          <input type="text" name="descricao" maxlength="200" placeholder="Descrição (opcional)" class="anexo-desc-input" hidden>
+          <input type="text" name="descricao" maxlength="200" placeholder="Descrição do arquivo (opcional): o que ele mostra" class="anexo-desc-input" aria-label="Descrição do arquivo">
           <button type="submit" class="btn btn-secondary btn-sm">Anexar</button>
         </form>
         {% if not info.evidencias and evidencias_produto_principal %}
@@ -487,10 +489,10 @@ ativ-principal, sec-dd*, meta-desc, entrega-rotulo-edit.{% endcomment %}
         </form>
         {% endif %}
         {% endif %}
+        {% if info.comentario_camf %}
+        <div class="camf-no-cartao"><span class="rotulo-mini">Comentário da CAMF — este critério</span><div>{{ info.comentario_camf }}</div></div>
+        {% endif %}
       </div>
-      {% if info.comentario_camf %}
-      <div class="aviso-correlacao"><strong>Comentário da CAMF — {{ info.criterio_qualidade.nome }}:</strong> {{ info.comentario_camf }}</div>
-      {% endif %}
       {% empty %}<p class="field-hint">Esta meta não exige critério de qualidade.</p>{% endfor %}
     </div>
 
@@ -510,19 +512,19 @@ ativ-principal, sec-dd*, meta-desc, entrega-rotulo-edit.{% endcomment %}
     </div>
     {% endif %}
 
-    <div class="anexo-slot" id="outros-documentos">
-      <div class="anexo-slot-info">Outros documentos</div>
+    <div class="anexo-slot evid-card" id="outros-documentos">
+      <div class="anexo-slot-info">Outros documentos<div class="anexo-slot-apoio">Qualquer outro arquivo que ajude a CAMF a avaliar a entrega.</div></div>
       <div class="anexo-slot-arquivos">
         {% for ev in evidencias_outras %}
-        <span class="chip">
-          <a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener" title="{{ ev.descricao|default:'' }}{% if ev.anexado_por %} — anexado por {{ ev.anexado_por }}{% endif %}">{{ ev.get_tipo_display }}: {{ ev.nome_arquivo }}</a>
+        <div class="arquivo-linha">
+          <div class="arquivo-info"><a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener">{{ ev.get_tipo_display }}: {{ ev.nome_arquivo }}</a>{% if ev.descricao %}<div class="arquivo-desc">{{ ev.descricao }}</div>{% endif %}{% if ev.anexado_por %}<div class="arquivo-meta">Anexado por {{ ev.anexado_por }}</div>{% endif %}</div>
           {% if pode_editar and not devolucao_restrita %}
           <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
             {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
-            <button type="submit" aria-label="Remover">✕</button>
+            <button type="submit" aria-label="Remover {{ ev.nome_arquivo }}">Remover</button>
           </form>
           {% endif %}
-        </span>
+        </div>
         {% empty %}<span class="anexo-slot-vazio">nenhum documento extra</span>{% endfor %}
       </div>
       {% if pode_editar and not devolucao_restrita %}
@@ -535,8 +537,7 @@ ativ-principal, sec-dd*, meta-desc, entrega-rotulo-edit.{% endcomment %}
           {% if permite_sem_demanda %}<option value="declaracao_sem_demanda">Declaração de sem demanda</option>{% endif %}
         </select>
         <input type="file" name="arquivo" required multiple class="anexo-slot-arquivo">
-        <button type="button" class="anexo-desc-toggle">+ descrição</button>
-        <input type="text" name="descricao" maxlength="200" placeholder="Descrição (opcional)" class="anexo-desc-input" hidden>
+        <input type="text" name="descricao" maxlength="200" placeholder="Descrição do arquivo (opcional): o que ele mostra" class="anexo-desc-input" aria-label="Descrição do arquivo">
         <button type="submit" class="btn btn-secondary btn-sm">Anexar</button>
       </form>
       {% endif %}
