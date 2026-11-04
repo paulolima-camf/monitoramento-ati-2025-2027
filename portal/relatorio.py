@@ -1039,6 +1039,25 @@ def _secundarias_map(regioes, inst):
     return mapa
 
 
+def _topo_pre_criacao(regioes, dados):
+    """04/11/2026 (achado do João): ao clicar numa meta ainda sem ficha, a criação abria com o layout
+    antigo e o novo só aparecia depois de salvar. Com região, mês e meta já vindos da linha, a criação
+    mostra o mesmo topo da ficha existente (campos travados, descrição, atividade, prazo). None quando
+    falta algum dos três — aí vale a página de busca/registro com os seletores."""
+    reg = regioes.filter(id=dados.get('regiao')).first() if dados.get('regiao') else None
+    meta = (meta_padrao_monitoramento.objects.filter(id=dados.get('meta_padrao_monitoramento')).first()
+            if dados.get('meta_padrao_monitoramento') else None)
+    mes = cat.parse_mes(dados.get('periodo_avaliatorio') or '')
+    if not (reg and meta and mes):
+        return None
+    prazos = [p for p in cat.prazos_do_mes(mes[0], mes[1], reg.grupo_plano_trabalho)
+              if p.meta_padrao_monitoramento_id == meta.id and p.data_prevista]
+    return {'regiao': reg, 'meta': meta, 'mes_display': cat.mes_display(*mes),
+            'plano': 'Participação Informada' if meta.codigo.upper().startswith('PI') else 'Anexo I.1',
+            'atividade': cat_ativ.atividade_principal(meta, reg),
+            'prazo': min((p.data_prevista for p in prazos), default=None)}
+
+
 @login_required(login_url='portal:login')
 def relatorio_novo_view(request):
     insts = instituicoes_do_usuario(request.user)
@@ -1271,6 +1290,7 @@ def relatorio_novo_view(request):
 
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': False, 'erros': erros, 'dados': dados,
+        'topo_pre': _topo_pre_criacao(regioes, dados) if request.method == 'GET' else None,
         'hoje_iso': timezone.now().date().isoformat(),
         'referente_mes_original': referente_mes_original,
         'regioes': regioes,

@@ -674,3 +674,19 @@ class AvaliacaoConcluida(CenarioDevolucao):
         reg = self._devolver(self._enviado(), 'incompleto', '10', qtd_metas_aplicadas_revisada='120')
         self.assertIsNone(reg.enviado_em)
         self.assertIsNotNone(reg.complementacao_prazo)
+
+
+class TopoNaCriacaoPelaLinha(MonitoramentoBase):
+    """Achado do João, 04/11/2026: ao clicar numa meta sem ficha, a criação abria com o layout antigo."""
+
+    def test_link_da_linha_abre_com_o_topo_novo(self):
+        meta_prazo.objects.create(meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        url = reverse('portal:relatorio_novo') + f'?regiao={self.r3.id}&mes=2026-09&meta={self.meta_pad.id}'
+        r = self.entrar(self.user_nacab).get(url)
+        self.assertContains(r, 'id="topo-pre-criacao"')
+        self.assertContains(r, '15/09/2026')
+
+    def test_sem_os_tres_dados_fica_a_busca_com_seletores(self):
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_novo'))
+        self.assertNotContains(r, 'id="topo-pre-criacao"')
+        self.assertContains(r, 'id="plano-tipo"')

@@ -142,6 +142,142 @@ ativ-principal, sec-dd*, meta-desc, entrega-rotulo-edit.{% endcomment %}
     </div>
   </div>
 </div>
+{% elif topo_pre %}
+{% comment %}Criação vinda da linha da meta (04/11/2026): mesmo topo da ficha existente. O painel antigo, com os
+seletores já preenchidos pelo link, continua no formulário, escondido — os scripts e o salvamento seguem iguais.{% endcomment %}
+<div class="panel" id="topo-pre-criacao">
+  <div class="panel-head"><div><h3>1. Identificação</h3><div class="panel-subtitulo">Preenchida pelo sistema a partir do Plano de Trabalho e do cronograma</div></div><span class="pill pill-muted">Nova ficha</span></div>
+  <div class="panel-body pad">
+    <div class="campos-travados">
+      <div class="campo-travado"><div class="rotulo-mini">Região<svg class="cadeado" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><div class="campo-travado-valor">{{ topo_pre.regiao.codigo }}</div></div>
+      <div class="campo-travado"><div class="rotulo-mini">Plano de Trabalho<svg class="cadeado" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><div class="campo-travado-valor">{{ topo_pre.plano }}</div></div>
+      <div class="campo-travado"><div class="rotulo-mini">Mês do relatório<svg class="cadeado" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><div class="campo-travado-valor">{{ topo_pre.mes_display }}</div></div>
+      <div class="campo-travado"><div class="rotulo-mini">ID Atividade<svg class="cadeado" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><div class="campo-travado-valor">{{ topo_pre.atividade.codigo|default:"—" }}</div></div>
+      <div class="campo-travado"><div class="rotulo-mini">ID Meta<svg class="cadeado" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><div class="campo-travado-valor">{{ topo_pre.meta.codigo }}</div></div>
+    </div>
+    <div class="field-hint" style="margin:6px 0 14px;">Definidos pela meta que você abriu no Relatório mensal. Para registrar outra meta ou outro mês, use o botão <strong>Buscar ou registrar meta</strong>.</div>
+    <div class="meta-topo">
+      <div class="meta-topo-principal">
+        <div class="meta-id">Meta {{ topo_pre.meta.codigo }}</div>
+        <div class="meta-desc">{{ topo_pre.meta.descricao }}</div>
+        <div class="meta-ativ">
+          <div><div class="rotulo-mini">ID Atividade</div><div class="valor-fixo">{{ topo_pre.atividade.codigo|default:"—" }}</div></div>
+          <div><div class="rotulo-mini">Atividade do Plano</div><div class="valor-fixo">{{ topo_pre.atividade.descricao|default:"—" }}</div>
+            {% if topo_pre.atividade %}<div class="auto-plano">✓ vinda do Plano de Trabalho aprovado</div>{% endif %}</div>
+          <div class="meta-outras"><div class="field-hint" style="margin:0;">Outras atividades: você marca depois de continuar, se houver.</div></div>
+        </div>
+      </div>
+      <div class="caixa-prazo{% if not topo_pre.prazo %} caixa-prazo-sem{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+        <div>
+          <div class="rotulo-mini">Prazo</div>
+          {% if topo_pre.prazo %}<div class="caixa-prazo-data">{{ topo_pre.prazo|date:"d/m/Y" }}</div>
+          {% else %}<div class="caixa-prazo-data">Sem data prevista</div><div class="caixa-prazo-nota">depende de cronograma externo</div>{% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div hidden>
+<div class="panel panel-com-dropdown">
+  <div class="panel-head"><div><h3>1. Identificação</h3></div></div>
+  <div class="panel-body pad">
+      <div class="form-grid">
+        {% if editando %}
+        <div class="field"><label>Região</label><div class="valor-fixo">{{ registro.regiao.codigo }}</div></div>
+        <div class="field"><label>Mês do relatório</label><div class="valor-fixo">{{ registro.periodo_avaliatorio|mes_valor_extenso }}</div><input type="hidden" id="periodo_avaliatorio" name="periodo_avaliatorio" value="{{ dados.periodo_avaliatorio }}"></div>
+        <input type="hidden" id="meta-atual" value="{{ registro.meta_padrao_monitoramento_id }}">
+        {% else %}
+        <div class="campo-trio">
+          <div class="field">
+            <label for="plano-tipo">Plano de Trabalho</label>
+            <select id="plano-tipo">
+              {% for t in tipos_plano %}<option value="{{ t.value }}">{{ t.label }}</option>{% endfor %}
+            </select>
+            <div class="field-hint">Separa atividades e metas por plano (evita código repetido entre planos).</div>
+          </div>
+          <div class="field">
+            <label for="regiao">Região</label>
+            <select id="regiao" name="regiao" required>
+              <option value="">— escolha —</option>
+              {% for r in regioes %}<option value="{{ r.id }}" {% if dados.regiao == r.id %}selected{% endif %}>{{ r.codigo }} — {{ r.nome }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            {% if referente_mes_original %}
+            <label>Mês do relatório</label>
+            <div class="valor-fixo contexto-data-prevista">Referente a <strong>{{ referente_mes_original }}</strong></div>
+            <input type="hidden" id="periodo_avaliatorio" name="periodo_avaliatorio" value="{{ dados.periodo_avaliatorio }}">
+            <input type="hidden" name="atrasada" value="1">
+            <div class="field-hint">Pendência atrasada — grava no mês original da obrigação, não no mês de hoje.</div>
+            {% else %}
+            <label for="periodo_avaliatorio">Mês do relatório</label>
+            <select id="periodo_avaliatorio" name="periodo_avaliatorio" required>
+              <option value="">— escolha —</option>
+              {% for m in meses %}<option value="{{ m.valor }}" {% if dados.periodo_avaliatorio == m.valor %}selected{% endif %}>{{ m.display }}</option>{% endfor %}
+            </select>
+            <div class="field-hint">Só as metas relevantes ao mês.</div>
+            {% endif %}
+          </div>
+        </div>
+        {% endif %}
+
+        <div class="campo-trio">
+          <div class="field">
+            <label {% if not editando %}for="ativ-id-sel"{% endif %}>ID Atividade</label>
+            {% if editando %}
+            <div class="valor-fixo" id="ativ-id">{% if atividade_principal_atual %}{{ atividade_principal_atual.codigo }}{% else %}—{% endif %}</div>
+            {% else %}
+            <select id="ativ-id-sel"><option value="">— escolha —</option></select>
+            <div class="field-hint">Escolher aqui filtra as metas ligadas a essa atividade.</div>
+            {% endif %}
+          </div>
+          <div class="field">
+            <label>Atividade do Plano</label>
+            <div class="valor-fixo" id="ativ-principal">{% if atividade_principal_atual %}{{ atividade_principal_atual.descricao }}{% else %}—{% endif %}</div>
+          </div>
+          <div class="field">
+            <label>Outras atividades</label>
+            <div class="multi-dd" id="sec-dd">
+              <button type="button" class="multi-dd-botao" id="sec-dd-botao" aria-expanded="false">Nenhuma selecionada</button>
+              <div class="multi-dd-painel" id="sec-dd-painel" hidden>
+                {% if editando %}{% for a in secundarias_opcoes %}
+                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
+                {% empty %}<div class="vazio">Nenhuma atividade finalística no plano.</div>{% endfor %}
+                {% if secundarias_outro_plano_opcoes %}
+                <div class="dd-grupo-titulo">{{ outro_plano_nome }}</div>
+                {% for a in secundarias_outro_plano_opcoes %}
+                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
+                {% endfor %}
+                {% endif %}
+                {% endif %}
+              </div>
+            </div>
+            <div class="field-hint">Clique e marque outras atividades finalísticas — do mesmo plano ou do outro plano desta região.</div>
+          </div>
+        </div>
+
+        {% if editando %}
+        <div class="field"><label>ID Meta</label><div class="valor-fixo">{{ registro.meta_padrao_monitoramento.codigo }}</div></div>
+        <div class="field"><label>Descrição da meta</label><div class="valor-fixo" id="meta-desc">{{ descricao_meta_exibida }}</div></div>
+        {% else %}
+        <div class="field">
+          <label for="meta_padrao_monitoramento">ID Meta</label>
+          <select id="meta_padrao_monitoramento" name="meta_padrao_monitoramento" required>
+            <option value="">— escolha —</option>
+            {% for m in metas_padrao %}<option value="{{ m.id }}" data-grupo="{{ m.grupo_plano_trabalho }}" {% if dados.meta_padrao_monitoramento == m.id %}selected{% endif %}>{{ m.codigo }}</option>{% endfor %}
+          </select>
+          <div class="field-hint" id="entrega-ref"></div>
+        </div>
+        <div class="field">
+          <label>Descrição da meta</label>
+          <div class="valor-fixo" id="meta-desc">—</div>
+        </div>
+        {% endif %}
+      </div>
+  </div>
+</div>
+</div>
 {% else %}
 <div class="panel panel-com-dropdown">
   <div class="panel-head"><div><h3>1. Identificação</h3></div></div>
