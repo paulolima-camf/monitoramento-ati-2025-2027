@@ -1040,3 +1040,15 @@ details.info-outras > summary::-webkit-details-marker { display: none; }
 .evid-card .anexo-desc-input { flex: 1 1 220px; min-width: 0; font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
 .camf-no-cartao { margin: 0 16px 12px; padding: 9px 12px; background: var(--warn-soft); border: 1px solid #E9CF97; border-radius: var(--radius); font-size: 13px; line-height: 1.5; color: var(--ink); }
 .camf-no-cartao .rotulo-mini { display: block; margin-bottom: 3px; color: var(--warn); }
+/* Notas (prévia) compacta */
+.nota-faixa { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px 24px; align-items: center; padding: 14px 18px; border-radius: var(--radius); background: var(--sidebar-b); color: #fff; }
+.nota-faixa-item { display: flex; gap: 26px; }
+.nota-faixa-n { font-size: 28px; font-weight: 800; line-height: 1; font-variant-numeric: lining-nums tabular-nums; }
+.nota-faixa-r { font-size: 11px; color: #C9D6DC; margin-top: 5px; text-transform: uppercase; letter-spacing: .04em; }
+.nota-faixa-comp { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.nota-faixa-comp div { background: rgba(255, 255, 255, .1); border-radius: var(--radius); padding: 6px 12px; font-size: 12.5px; color: #E2EBF0; font-variant-numeric: tabular-nums; }
+.nota-faixa-comp b { color: #fff; font-size: 14px; margin-left: 4px; }
+details.como-calcula { margin-top: 8px; font-size: 12.5px; color: var(--ink-soft); }
+details.como-calcula summary { cursor: pointer; color: var(--accent-strong); font-weight: 600; padding: 4px 0; }
+details.como-calcula ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }
+@media (max-width: 760px) { .nota-faixa { grid-template-columns: 1fr; } .nota-faixa-comp { justify-content: flex-start; } }

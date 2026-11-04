@@ -639,20 +639,32 @@ ativ-principal, sec-dd*, meta-desc, entrega-rotulo-edit.{% endcomment %}
       Sem cálculo de nota — declaração de "sem demanda" marcada. A CAMF decide na revisão se
       aceita (nota fica fora do cálculo do mês) ou se a ATI precisa enviar normalmente.
     </div>
+    {% comment %}Notas (prévia) compacta (desenho aprovado, 04/11/2026): as duas notas do item em destaque e os três
+    componentes ao lado, numa faixa só; o cálculo fica em "Como é calculada?". Ids do JS ao vivo preservados.{% endcomment %}
     <div id="tabela-notas" {% if registro.sem_demanda_no_mes %}hidden{% endif %}>
-      <div class="stats-notas">
-        <div class="stat-nota"><div class="rotulo">Prazo</div><div class="valor" id="nota-prazo-valor">{{ notas.nota_prazo|default:"—" }}</div><div class="field-hint" id="nota-prazo-faixa"></div></div>
-        <div class="stat-nota"><div class="rotulo">Qualidade</div><div class="valor" id="nota-qualidade-valor">{{ notas.nota_qualidade|default:"—" }}</div><div class="field-hint">100%=10 · 50%+=7 · abaixo=4 · nenhum=0</div></div>
-        <div class="stat-nota"><div class="rotulo">Quantidade</div><div class="valor" id="nota-quantidade-valor">{{ notas.nota_quantidade|default:"—" }}</div><div class="field-hint" id="nota-quantidade-faixa"></div></div>
-      </div>
-      <div class="notas-item-par">
-        <div class="nota-item-card"><div class="rotulo">Nota do item — com pesquisa</div><div class="valor" id="nota-item-valor">{{ notas.nota_item|default:"—" }}</div><div class="teto" id="composicao-cp"></div></div>
-        <div class="nota-item-card"><div class="rotulo">Nota do item — sem pesquisa</div><div class="valor" id="nota-item-sp-valor">{{ notas.nota_item_sem_pesquisa|default:"—" }}</div><div class="teto" id="composicao-sp"></div></div>
+      <div class="nota-faixa">
+        <div class="nota-faixa-item">
+          <div><div class="nota-faixa-n" id="nota-item-valor">{{ notas.nota_item|default:"—" }}</div><div class="nota-faixa-r">com pesquisa · teto 8,5</div></div>
+          <div><div class="nota-faixa-n" id="nota-item-sp-valor">{{ notas.nota_item_sem_pesquisa|default:"—" }}</div><div class="nota-faixa-r">sem pesquisa · teto 10</div></div>
+        </div>
+        <div class="nota-faixa-comp">
+          <div>Prazo <b id="nota-prazo-valor">{{ notas.nota_prazo|default:"—" }}</b></div>
+          <div>Qualidade <b id="nota-qualidade-valor">{{ notas.nota_qualidade|default:"—" }}</b></div>
+          <div>Quantidade <b id="nota-quantidade-valor">{{ notas.nota_quantidade|default:"—" }}</b></div>
+        </div>
       </div>
     </div>
-    <p class="field-hint" id="legenda-notas" style="margin-top:10px;" {% if registro.sem_demanda_no_mes %}hidden{% endif %}>A de prazo e a de quantidade atualizam ao digitar (prévia, sem salvar);
-      a de qualidade só atualiza depois de anexar um arquivo — e as notas do item, que somam as
-      três, acompanham a mais lenta das duas. Tudo é recalculado de verdade ao salvar.</p>
+    <details class="como-calcula" id="legenda-notas" {% if registro.sem_demanda_no_mes %}hidden{% endif %}>
+      <summary>Como é calculada?</summary>
+      <ul>
+        <li>Prazo: 10 até a data prevista; 9, 8 e 7 até 10, 20 e 30 dias de atraso; 6 depois disso, dentro do trimestre. <span id="nota-prazo-faixa"></span></li>
+        <li>Qualidade: todos os critérios com evidência = 10; metade ou mais = 7; menos da metade = 4; nenhum = 0.</li>
+        <li>Quantidade: pela faixa da região no Dicionário de Metas. <span id="nota-quantidade-faixa"></span></li>
+        <li>Nota do item com pesquisa: <span id="composicao-cp"></span></li>
+        <li>Nota do item sem pesquisa: <span id="composicao-sp"></span></li>
+        <li>Prazo e quantidade atualizam ao digitar; a qualidade, ao anexar um arquivo. Tudo é recalculado ao salvar.</li>
+      </ul>
+    </details>
   </div>
 </div>
 
