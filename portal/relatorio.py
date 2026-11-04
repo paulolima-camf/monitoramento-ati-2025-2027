@@ -1702,6 +1702,7 @@ def relatorio_editar_view(request, pk):
         'devolucao_restrita': criterios_editaveis is not None,
         'devolvida': _devolvida(registro),
         'motivos_nota_camf': _motivos_nota_camf(registro, criterios_info) if _devolvida(registro) else [],
+        **_avaliacao_concluida(registro, criterios_info),
         # Achado 19/10/2026: igual ao "Ver nota do trimestre" (item H), o comentário geral do
         # veredito só pode aparecer pra ATI depois que a meta for DEVOLVIDA de fato — antes disso
         # é rascunho interno da CAMF. O template antigo só checava `status == 'incompleto'`, sem
@@ -1958,6 +1959,21 @@ def _motivos_nota_camf(registro, criterios_info):
     if registro.qtd_metas_aplicadas_revisada is not None:
         motivos.append(f'Quantidade considerada pela CAMF: {registro.qtd_metas_aplicadas_revisada}')
     return motivos
+
+
+def _avaliacao_concluida(registro, criterios_info):
+    """Faixa "Avaliação concluída" na ficha da ATI (04/11/2026, mockup aprovado): Validada (devolvida como
+    Validado) ou Incompleto/Rejeitado sem complementação (devolvida com 0 dias). Junto vai o comentário
+    geral da CAMF — que antes a ATI não via numa validação — e o que pesou na nota."""
+    from portal.revisao import _encerrada_sem_complementacao, _ultima_devolucao, _validado_devolvido
+    if registro.status == 'validado' and _validado_devolvido(registro):
+        resultado = 'validada'
+    elif _encerrada_sem_complementacao(registro):
+        resultado = registro.status
+    else:
+        return {'avaliacao_concluida': None}
+    return {'avaliacao_concluida': resultado, 'avaliacao_concluida_em': _ultima_devolucao(registro),
+            'motivos_conclusao': [] if resultado == 'validada' else _motivos_nota_camf(registro, criterios_info)}
 
 
 def _limpar_conteudo_preenchido(registro):

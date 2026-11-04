@@ -19,6 +19,17 @@
 </div>
 {% endif %}
 
+{% comment %}Avaliação concluída (04/11/2026, desenho aprovado): Validada, ou Incompleto/Rejeitado sem
+complementação (devolução com 0 dias). A ficha não recebe mais alterações.{% endcomment %}
+{% if avaliacao_concluida %}
+<div class="faixa-conclusao faixa-conclusao-{{ avaliacao_concluida }}" role="status">
+  <strong>Avaliação concluída · {% if avaliacao_concluida == 'validada' %}Validada pela CAMF{% elif avaliacao_concluida == 'incompleto' %}Incompleto, sem complementação{% else %}Rejeitada, sem complementação{% endif %}{% if avaliacao_concluida_em %} em {{ avaliacao_concluida_em|date:"d/m/Y" }}{% endif %}</strong>
+  <div>{% if avaliacao_concluida == 'validada' %}As informações declaradas foram validadas pela CAMF. A nota abaixo é a nota da CAMF para esta meta no trimestre.{% else %}A CAMF concluiu a avaliação desta meta sem abrir prazo para complementar. A nota abaixo é a nota da CAMF para esta meta no trimestre.{% endif %}</div>
+  {% if motivos_conclusao %}<div class="rotulo-mini" style="margin-top:8px;">O que pesou na nota</div><ul>{% for m in motivos_conclusao %}<li>{{ m }}</li>{% endfor %}</ul>{% endif %}
+  {% if registro.comentario %}<div class="faixa-conclusao-coment"><span class="rotulo-mini">Comentário geral da CAMF</span><div>{{ registro.comentario }}</div></div>{% endif %}
+</div>
+{% endif %}
+
 <form method="post" id="form-relatorio">
   {% csrf_token %}
   {% if editando %}<input type="hidden" name="dt_atualizacao_esperada" value="{{ dt_atualizacao_token }}">{% endif %}

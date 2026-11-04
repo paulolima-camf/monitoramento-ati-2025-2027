@@ -634,3 +634,43 @@ class SegundaRodadaDaComplementacao(CenarioDevolucao):
         self.assertContains(r, 'Considerada pela CAMF · declarada pela ATI: 280')
         reg.refresh_from_db()
         self.assertEqual(reg.qtd_metas_aplicadas, Decimal('280'))
+
+
+class AvaliacaoConcluida(CenarioDevolucao):
+    """04/11/2026 (opção 1 aprovada): devolver com 0 dias conclui a avaliação sem complementação; a ATI
+    vê a faixa "Avaliação concluída" (também na validação, com o comentário geral da CAMF)."""
+
+    def _devolver(self, reg, status, dias, **extra):
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'status': status, **extra})
+        c.post(reverse('portal:revisao_devolver'), {
+            'periodo': '2026-09', 'devolver': [str(reg.pk)], 'prazo_dias': dias})
+        reg.refresh_from_db()
+        return reg
+
+    def test_zero_dias_conclui_incompleto_sem_reabrir(self):
+        from camf.models import registro_entrega_historico
+        reg = self._devolver(self._enviado(), 'incompleto', '0', qtd_metas_aplicadas_revisada='120',
+                             comentario='As listas somam 120 participantes.')
+        self.assertIsNotNone(reg.enviado_em)
+        self.assertIsNone(reg.complementacao_prazo)
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'Avaliação concluída · Incompleto, sem complementação')
+        self.assertContains(r, 'As listas somam 120 participantes.')
+        self.assertContains(r, 'Quantidade considerada pela CAMF: 120')
+        # não volta para a fila de devolução
+        self.entrar(self.user_camf).post(reverse('portal:revisao_devolver'), {
+            'periodo': '2026-09', 'devolver': [str(reg.pk)], 'prazo_dias': '10'})
+        self.assertEqual(registro_entrega_historico.objects.filter(
+            registro_entrega=reg, tipo_evento='revisado').count(), 1)
+
+    def test_validada_mostra_faixa_e_comentario_geral(self):
+        reg = self._devolver(self._enviado(), 'validado', '10', comentario='Tudo confere.')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'Avaliação concluída · Validada pela CAMF')
+        self.assertContains(r, 'Tudo confere.')
+
+    def test_com_prazo_continua_reabrindo(self):
+        reg = self._devolver(self._enviado(), 'incompleto', '10', qtd_metas_aplicadas_revisada='120')
+        self.assertIsNone(reg.enviado_em)
+        self.assertIsNotNone(reg.complementacao_prazo)

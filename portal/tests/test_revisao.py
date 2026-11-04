@@ -808,6 +808,10 @@ class DevolucaoNaAbaRevisao(MonitoramentoBase):
             registro_entrega=reg, tipo_evento='revisado', usuario=self.user_camf,
             status_anterior='incompleto', status_novo='incompleto',
             comentario='1ª devolutiva (semeada pelo teste)')
+        # ...e o reenvio da ATI depois dela (sem isso, a devolução semeada seria a última palavra e a
+        # ficha contaria como avaliação concluída sem complementação — 04/11/2026).
+        registro_entrega_historico.objects.create(
+            registro_entrega=reg, tipo_evento='enviado', usuario=self.user_nacab)
         c = self.entrar(self.user_camf)
         c.post(reverse('portal:revisao_devolver'), {
             'periodo': '2026-09', 'devolver': [str(reg.pk)], 'prazo_dias': '10'})

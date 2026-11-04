@@ -239,7 +239,8 @@ def revisao_lista_view(request):
     # (histórico) em vez de `complementacao_prazo`, que Validado nunca toca.
     pks_aguardando_devolucao = {
         l['reg'].pk for l in linhas_pendentes
-        if (l['reg'].status in ('incompleto', 'rejeitado') and l['reg'].complementacao_prazo is None)
+        if (l['reg'].status in ('incompleto', 'rejeitado') and l['reg'].complementacao_prazo is None
+            and not _encerrada_sem_complementacao(l['reg']))
         or (l['reg'].status == 'validado' and not _validado_devolvido(l['reg']))}
 
     atis = instituicao.objects.filter(instituicao_regiao__dt_fim__isnull=True).distinct().order_by('nome')
@@ -266,7 +267,7 @@ def revisao_lista_view(request):
         'plano_sel': plano_sel, 'regiao_sel': regiao_sel, 'trimestre_sel': trimestre_sel,
         'pks_aguardando_devolucao': pks_aguardando_devolucao,
         'total_aguardando_devolucao': len(pks_aguardando_devolucao),
-        'prazo_min': PRAZO_COMPLEMENTACAO_MIN_DIAS, 'prazo_max': PRAZO_COMPLEMENTACAO_MAX_DIAS,
+        'prazo_min': 0, 'prazo_max': PRAZO_COMPLEMENTACAO_MAX_DIAS,
     })
 
 
@@ -317,7 +318,8 @@ def revisao_devolver_view(request):
         qs = qs.filter(regiao_id=regiao_sel)
     candidatas = {
         l['reg'].pk: l['reg'] for l in _filtrar_por_ati(qs, ati_sel, trimestre_sel)
-        if l['reg'].status != 'validado' or not _validado_devolvido(l['reg'])}
+        if (l['reg'].status != 'validado' or not _validado_devolvido(l['reg']))
+        and not _encerrada_sem_complementacao(l['reg'])}
 
     todas = request.POST.get('devolver_todas') == '1'
     if todas:
@@ -333,6 +335,9 @@ def revisao_devolver_view(request):
         n_dias = int(request.POST.get('prazo_dias') or 0)
     except ValueError:
         n_dias = 0
+    # 04/11/2026 (opção 1 aprovada pelo João): 0 dias = a CAMF conclui a avaliação sem abrir
+    # complementação — a ficha não reabre e a nota revisada passa a valer.
+    sem_complementacao = (request.POST.get('prazo_dias') or '').strip() == '0'
     n_dias = max(PRAZO_COMPLEMENTACAO_MIN_DIAS,
                 min(PRAZO_COMPLEMENTACAO_MAX_DIAS, n_dias or PRAZO_COMPLEMENTACAO_MIN_DIAS))
 
@@ -353,6 +358,17 @@ def revisao_devolver_view(request):
                     registro_entrega=reg, tipo_evento='revisado', usuario=request.user,
                     status_anterior=reg.status, status_novo=reg.status,
                     comentario='Devolvida pela aba Revisão — nota confirmada, visível pra ATI.')
+                qtd += 1
+                devolvidas.append(reg)
+                continue
+            if sem_complementacao:
+                if reg.status == 'incompleto':
+                    _aplicar_notas_ao_registro(reg, notas_vigentes(reg))
+                    reg.save()
+                registro_entrega_historico.objects.create(
+                    registro_entrega=reg, tipo_evento='revisado', usuario=request.user,
+                    status_anterior=reg.status, status_novo=reg.status,
+                    comentario='Avaliação concluída sem complementação.')
                 qtd += 1
                 devolvidas.append(reg)
                 continue
@@ -696,7 +712,21 @@ def _oculta_status_da_ati(reg):
     "Pendente" e esconde nota/comentário ainda não oficiais."""
     if reg.status == 'validado':
         return not _validado_devolvido(reg)
-    return reg.status in ('incompleto', 'rejeitado') and reg.enviado_em is not None
+    return (reg.status in ('incompleto', 'rejeitado') and reg.enviado_em is not None
+            and not _encerrada_sem_complementacao(reg))
+
+
+def _encerrada_sem_complementacao(reg):
+    """04/11/2026: Incompleto/Rejeitado devolvido com 0 dias — a ficha continua enviada (não reabre)
+    e a última devolução é posterior ao último envio. Sem campo novo: sai do histórico."""
+    if reg.status not in ('incompleto', 'rejeitado') or reg.enviado_em is None:
+        return False
+    eventos = registro_entrega_historico.objects.filter(registro_entrega=reg)
+    ultimo_envio = (eventos.filter(tipo_evento='enviado').order_by('-dt_evento')
+                    .values_list('dt_evento', flat=True).first())
+    ultima_devolucao = (eventos.filter(tipo_evento='revisado').order_by('-dt_evento')
+                        .values_list('dt_evento', flat=True).first())
+    return bool(ultima_devolucao and (ultimo_envio is None or ultima_devolucao > ultimo_envio))
 
 
 def _validado_devolvido(reg):
