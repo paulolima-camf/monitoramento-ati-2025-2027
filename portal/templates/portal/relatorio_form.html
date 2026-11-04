@@ -1,7 +1,7 @@
 {% extends 'portal/_base_app.html' %}
 {% load portal_extras %}
 {% block titulo %}Relatório mensal{% endblock %}
-{% block titulo_pagina %}{% if editando %}Relatório — {{ registro.meta_padrao_monitoramento.codigo }} · {{ registro.regiao.codigo }}{% else %}Novo relatório mensal{% endif %}{% endblock %}
+{% block titulo_pagina %}{% if editando %}Relatório — {{ registro.meta_padrao_monitoramento.codigo }} · {{ registro.regiao.codigo }}{% else %}Buscar ou registrar meta{% endif %}{% endblock %}
 {% block subtitulo_pagina %}{% if instituicao_atual %}{{ instituicao_atual.nome }}{% endif %}{% endblock %}
 
 {% block conteudo %}

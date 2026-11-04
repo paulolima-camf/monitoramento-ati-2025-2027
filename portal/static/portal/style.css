@@ -915,3 +915,71 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
   .revisao-grid { flex-direction: column; }
   .revisao-col-lateral { position: static; flex-basis: auto; width: 100%; }
 }
+
+/* ============================================================================================
+   Relatório mensal — desenho aprovado no canvas "Relatório mensal — proposta 03/11" (04/11/2026)
+   ============================================================================================ */
+.page-head-linha { align-items: flex-end; }
+.rotulo-mini { font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+/* Preenchimento do mês */
+.progresso-mes { flex: 0 1 300px; min-width: 250px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.progresso-pct { display: flex; align-items: baseline; gap: 10px; margin-top: 4px; }
+.progresso-pct b { font-size: 24px; line-height: 1; font-variant-numeric: lining-nums tabular-nums; }
+.progresso-pct span { font-size: 12.5px; color: var(--ink-soft); }
+.barra-preench { display: flex; height: 6px; margin-top: 8px; background: var(--line-soft); border-radius: var(--radius); overflow: hidden; }
+.barra-preench span { display: block; height: 100%; }
+.seg-env, .dot-env { background: var(--sidebar-b); }
+.seg-ras, .dot-ras { background: var(--accent); }
+.dot-sem { background: var(--line-soft); border: 1px solid var(--line); box-sizing: border-box; }
+.legenda-preench { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; font-size: 11.5px; color: var(--ink-soft); }
+.legenda-preench span { display: inline-flex; align-items: center; gap: 5px; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: var(--radius); }
+.preench { display: inline-flex; align-items: center; gap: 6px; margin-left: 12px; font-family: var(--font-body); font-size: 12.5px; font-weight: 400; color: var(--ink-soft); }
+.preench b { font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.mini-barra { display: inline-block; width: 64px; height: 6px; background: var(--line-soft); border-radius: var(--radius); overflow: hidden; }
+.mini-barra span { display: block; height: 100%; background: var(--sidebar-b); }
+/* Prazo do trimestre: linha do tempo, recolhível */
+details.prazo-tri { margin-bottom: 16px; }
+details.prazo-tri > summary { list-style: none; cursor: pointer; }
+details.prazo-tri > summary::-webkit-details-marker { display: none; }
+.prazo-cab { display: flex; justify-content: space-between; align-items: center; gap: 12px 20px; flex-wrap: wrap; padding: 12px 18px; }
+.prazo-tit { font-family: var(--font-display); font-size: 16px; font-weight: 600; margin-top: 2px; }
+.prazo-dir { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.prazo-conta { display: flex; align-items: baseline; gap: 8px; padding: 7px 12px; background: var(--accent-soft); color: var(--accent-strong); border-radius: var(--radius); font-size: 13px; }
+.prazo-conta b { font-size: 20px; line-height: 1; font-variant-numeric: tabular-nums; }
+details.prazo-tri.perto .prazo-conta { background: var(--warn-soft); color: var(--warn); }
+.prazo-conta-atraso, details.prazo-tri.atrasado .prazo-conta { background: var(--bad-soft); color: var(--bad); }
+.prazo-toggle { font-size: 13px; font-weight: 600; color: var(--accent-strong); white-space: nowrap; }
+details.prazo-tri[open] .t-abrir, details.prazo-tri:not([open]) .t-fechar { display: none; }
+.prazo-corpo { padding: 0 18px 14px; }
+.trilho { position: relative; height: 56px; margin: 8px 6px 4px; }
+.trilho-base { position: absolute; left: 0; right: 0; top: 8px; height: 4px; background: var(--line-soft); border-radius: var(--radius); }
+.trilho-feito { position: absolute; left: 0; top: 8px; height: 4px; background: var(--sidebar-b); border-radius: var(--radius); }
+.trilho-envio { position: absolute; right: 0; top: 8px; height: 4px; background: var(--accent); opacity: .55; }
+.marco { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.marco i { display: block; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); border: 2px solid var(--sidebar-b); box-sizing: border-box; margin-top: 4px; }
+.marco.hoje i { width: 16px; height: 16px; margin-top: 2px; background: var(--sidebar-b); box-shadow: 0 0 0 4px var(--line-soft); }
+.marco.final i { border-color: var(--accent-strong); background: var(--accent-strong); }
+.marco span { font-size: 11.5px; color: var(--muted); white-space: nowrap; text-align: center; line-height: 1.35; }
+.marco b { color: var(--ink); font-weight: 600; }
+.marco.ini { transform: none; align-items: flex-start; }
+.marco.ini span { text-align: left; }
+.marco.final { transform: translateX(-100%); align-items: flex-end; }
+.marco.final span { text-align: right; }
+.prazo-nota { margin: 6px 0 0; font-size: 12.5px; color: var(--ink-soft); }
+.em-breve { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; padding: 9px 12px; border: 1px dashed var(--line); border-radius: var(--radius); font-size: 12.5px; color: var(--ink-soft); line-height: 1.5; }
+.tag-breve { flex: none; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); background: var(--surface-2); padding: 2px 7px; border-radius: var(--radius); margin-top: 1px; }
+/* Envio em lote */
+.btn-link { border: none; background: none; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 600; color: var(--accent-strong); cursor: pointer; }
+.btn-link:hover { text-decoration: underline; }
+.lote-tool { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; margin: 4px 0 10px; }
+.barra-lote { position: sticky; bottom: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 12px; padding: 12px 16px; background: var(--sidebar-b); color: #fff; border-radius: var(--radius); }
+.barra-lote .field-hint { color: rgba(255,255,255,.75); margin: 0; }
+.barra-lote .btn-ghost { background: transparent; color: #fff; border-color: rgba(255,255,255,.35); }
+th.col-sel, td.col-sel { width: 30px; padding-right: 0; }
+td.col-sel input.sel-lote { width: 16px; height: 16px; accent-color: var(--accent-strong); cursor: pointer; }
+.dlg-lote { border: 2px solid var(--accent); border-radius: var(--radius); padding: 18px 22px; max-width: 560px; width: calc(100% - 32px); background: var(--surface); color: var(--ink); }
+.dlg-lote::backdrop { background: rgba(4, 36, 51, .45); }
+.dlg-lote h3 { font-size: 17px; }
+.conf-lista { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.conf-lista li { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; align-items: start; font-size: 13px; line-height: 1.45; }

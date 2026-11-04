@@ -5,27 +5,54 @@
 {% block subtitulo_pagina %}{% if instituicao_atual %}{{ instituicao_atual.nome }}{% endif %}{% endblock %}
 
 {% block conteudo %}
-<div class="page-head">
+{% comment %}Desenho aprovado no canvas "Relatório mensal — proposta 03/11" (04/11/2026): título, frase curta e o
+cartão de preenchimento do mês (enviadas / em rascunho / sem registro).{% endcomment %}
+<div class="page-head page-head-linha">
   <div>
     <h2>Relatório mensal — <strong>{{ mes_display }}</strong></h2>
-    <p>Só aparecem as metas relevantes a este mês (do catálogo de datas), separadas por plano de
-      trabalho. <strong>{{ feitas }} de {{ total }}</strong> preenchidas.</p>
-    <p class="field-hint">Indicadores provisórios — podem mudar:
-      nota média do mês: {% if nota_media_mes %}{{ nota_media_mes }}{% else %}—{% endif %} ·
-      nota média do trimestre: {% if nota_media_trimestre %}{{ nota_media_trimestre }}{% else %}—{% endif %}</p>
+    <p>Metas com entrega ou registro aberto neste mês, por Plano de Trabalho.</p>
   </div>
+  {% if contagem_mes.total %}
+  <section class="progresso-mes" aria-label="Preenchimento do mês">
+    <div class="rotulo-mini">Preenchimento do mês</div>
+    <div class="progresso-pct"><b>{{ contagem_mes.pct }}%</b><span>{{ contagem_mes.feitas }} de {{ contagem_mes.total }} metas com registro</span></div>
+    <div class="barra-preench" aria-hidden="true"><span class="seg-env" style="width:{{ contagem_mes.pct_env }}%;"></span><span class="seg-ras" style="width:{{ contagem_mes.pct_ras }}%;"></span></div>
+    <div class="legenda-preench">
+      <span><i class="dot dot-env"></i>{{ contagem_mes.enviadas }} enviada{{ contagem_mes.enviadas|pluralize }}</span>
+      <span><i class="dot dot-ras"></i>{{ contagem_mes.rascunho }} em rascunho</span>
+      <span><i class="dot dot-sem"></i>{{ contagem_mes.sem }} sem registro</span>
+    </div>
+  </section>
+  {% endif %}
 </div>
 
-<div class="prazo-trimestre {% if prazo_dias_restantes < 0 %}atrasado{% elif prazo_dias_restantes <= 5 %}perto{% endif %}">
-  <div><span class="prazo-trimestre-campo">{{ trimestre_label }}</span> fecha em {{ trimestre_fim|date:"d/m" }}</div>
-  <div><span class="prazo-trimestre-campo">Prazo final pra enviar</span> <strong>{{ prazo_limite_ati|date:"d/m/Y" }}</strong></div>
-  <div>
-    {% if prazo_dias_restantes < 0 %}<span class="pill pill-bad">⚠ Atrasado há {{ prazo_dias_atraso }} dia(s)</span>
-    {% elif prazo_dias_restantes == 0 %}<span class="pill pill-bad">⏳ Vence hoje</span>
-    {% else %}<span class="pill {% if prazo_dias_restantes <= 5 %}pill-warn{% else %}pill-muted{% endif %}">⏳ {{ prazo_dias_restantes }} dia(s) restante(s)</span>{% endif %}
+<details class="panel prazo-tri{% if prazo_dias_restantes < 0 %} atrasado{% elif prazo_dias_restantes <= 5 %} perto{% endif %}">
+  <summary class="prazo-cab">
+    <div>
+      <div class="rotulo-mini">Prazo do trimestre</div>
+      <div class="prazo-tit">{{ trimestre_label }} · {{ trimestre_inicio|date:"d/m" }} a {{ trimestre_fim|date:"d/m/Y" }}</div>
+    </div>
+    <div class="prazo-dir">
+      {% if prazo_dias_restantes < 0 %}<div class="prazo-conta prazo-conta-atraso"><b>{{ prazo_dias_atraso }}</b> dia{{ prazo_dias_atraso|pluralize }} de atraso no prazo final de envio ({{ prazo_limite_ati|date:"d/m/Y" }})</div>
+      {% elif prazo_dias_restantes == 0 %}<div class="prazo-conta"><b>Hoje</b> é o prazo final de envio ({{ prazo_limite_ati|date:"d/m/Y" }})</div>
+      {% else %}<div class="prazo-conta"><b>{{ prazo_dias_restantes }}</b> dia{{ prazo_dias_restantes|pluralize }} até o prazo final de envio ({{ prazo_limite_ati|date:"d/m/Y" }})</div>{% endif %}
+      <span class="prazo-toggle"><span class="t-abrir">Ver detalhes</span><span class="t-fechar">Ocultar</span> ▾</span>
+    </div>
+  </summary>
+  <div class="prazo-corpo">
+    <div class="trilho" aria-hidden="true">
+      <div class="trilho-base"></div>
+      <div class="trilho-feito" style="width:{{ pct_hoje }}%;"></div>
+      <div class="trilho-envio" style="left:{{ pct_fim }}%;"></div>
+      <div class="marco ini" style="left:0;"><i></i><span>Início<br><b>{{ trimestre_inicio|date:"d/m" }}</b></span></div>
+      <div class="marco hoje" style="left:{{ pct_hoje }}%;"><i></i><span>Hoje<br><b>{% now "d/m" %}</b></span></div>
+      <div class="marco" style="left:{{ pct_fim }}%;"><i></i><span>Fim do trimestre<br><b>{{ trimestre_fim|date:"d/m" }}</b></span></div>
+      <div class="marco final" style="left:100%;"><i></i><span>Prazo final de envio<br><b>{{ prazo_limite_ati|date:"d/m/Y" }}</b></span></div>
+    </div>
+    <p class="prazo-nota">Prazo contratual (Cláusula 3.4). Depois dele, a meta sem registro conta como <strong>Não entregue</strong> (nota 0). O envio não é travado.</p>
+    <div class="em-breve"><span class="tag-breve">Em breve</span>Fechamento do trimestre: o gestor vai poder fechar o trimestre por aqui e enviar o relatório trimestral para a CAMF. Até lá, cada ficha é enviada pela sua própria linha, e a nota do trimestre é calculada com o que foi enviado.</div>
   </div>
-  <div class="field-hint" style="margin:0;">Prazo contratual (Cláusula 3.4) — não trava o envio; metas sem registro depois dele entram como "Não Entregue" (nota 0) na nota do trimestre.</div>
-</div>
+</details>
 
 {% comment %}
 Filtros antes de "Ver nota do trimestre" (achado do João, 27/10/2026, comparando com o mockup do
@@ -76,14 +103,14 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
       {% if pode_registrar %}
       <a class="btn btn-primary btn-sm" href="{% url 'portal:relatorio_novo' %}">
         <svg class="ic-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-        Novo relatório</a>
+        Buscar ou registrar meta</a>
       {% endif %}
     </div>
   </div>
 </div>
 
 <details class="panel">
-  <summary class="panel-head" style="cursor:pointer;"><div><h3>Ver nota do trimestre ▾</h3></div></summary>
+  <summary class="panel-head" style="cursor:pointer;"><div><h3>Ver nota do trimestre ▾</h3></div>{% if em_complementacao %}<span class="pill pill-warn">{{ em_complementacao }} em complementação</span>{% endif %}</summary>
   <div class="panel-body pad">
     {% if trimestre_de_teste %}
     <div class="aviso-provisorio"><strong>Período de teste.</strong> A avaliação oficial do {{ trimestre_label }} é feita pelo
@@ -204,15 +231,43 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
   </div>
 </details>
 
+{% if e_gestor %}
+{% comment %}Envio em lote (04/11/2026, mockup aprovado): as caixas das linhas pertencem a este form (atributo
+form="form-lote"); a barra aparece quando há seleção, e o diálogo mostra o resumo antes do envio.{% endcomment %}
+<form method="post" action="{% url 'portal:relatorio_enviar_lote' %}" id="form-lote">
+  {% csrf_token %}<input type="hidden" name="mes" value="{{ mes_valor }}">
+</form>
+<div class="lote-tool">
+  <button type="button" class="btn-link" id="lote-prontas">Selecionar todas as prontas para envio</button>
+  <span class="field-hint">Marque as fichas e envie de uma vez; o botão de cada linha continua valendo.</span>
+</div>
+<div class="barra-lote" id="barra-lote" role="region" aria-label="Envio em lote" hidden>
+  <div><strong id="lote-qtd">0 selecionada(s)</strong><div class="field-hint" id="lote-resumo"></div></div>
+  <div class="btn-row">
+    <button type="button" class="btn btn-ghost btn-sm" id="lote-limpar">Limpar seleção</button>
+    <button type="button" class="btn btn-primary btn-sm" id="lote-abrir">Enviar selecionadas</button>
+  </div>
+</div>
+<dialog class="dlg-lote" id="dlg-lote" aria-labelledby="dlg-lote-tit">
+  <h3 id="dlg-lote-tit">Enviar fichas para a CAMF?</h3>
+  <p class="field-hint">Depois do envio, cada ficha fica travada até a revisão da CAMF.</p>
+  <ul class="conf-lista" id="dlg-lote-lista"></ul>
+  <div class="btn-row" style="justify-content:flex-end;margin-top:14px;">
+    <button type="button" class="btn btn-ghost" id="dlg-lote-voltar">Voltar</button>
+    <button type="submit" class="btn btn-primary" form="form-lote">Confirmar envio</button>
+  </div>
+</dialog>
+{% endif %}
+
 <div class="panel">
 
   {% for bloco in blocos %}
   <div class="table-wrap">
-    <h4 class="table-titulo">{{ bloco.nome }}</h4>
+    <h4 class="table-titulo">{{ bloco.nome }}{% if bloco.contagem.total %}<span class="preench"><span class="mini-barra"><span style="width:{{ bloco.contagem.pct }}%;"></span></span>Preenchido <b>{{ bloco.contagem.pct }}%</b> ({{ bloco.contagem.feitas }} de {{ bloco.contagem.total }})</span>{% endif %}</h4>
     {% if bloco.linhas %}
     <table class="data">
       <thead>
-        <tr><th>ID Meta</th><th>Descrição</th><th>Região</th><th>Prazo</th><th>Execução</th><th>Preenchimento</th><th></th></tr>
+        <tr>{% if e_gestor %}<th class="col-sel"><span class="sr-only">Selecionar</span></th>{% endif %}<th>ID Meta</th><th>Descrição</th><th>Região</th><th>Prazo</th><th>Execução</th><th>Preenchimento</th><th><span class="sr-only">Ação</span></th></tr>
       </thead>
       <tbody>
         {% for l in bloco.linhas %}
@@ -223,6 +278,7 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
         {% else %}
         <tr class="linha-indisponivel">
         {% endif %}
+          {% if e_gestor %}<td class="col-sel">{% if l.pode_lote %}<input type="checkbox" class="sel-lote" name="registros" value="{{ l.registro.pk }}" form="form-lote" data-meta="{{ l.meta.codigo }}" data-tipo="{{ l.tipo_lote }}" data-faltando="{{ l.faltando|join:', ' }}" aria-label="Selecionar a meta {{ l.meta.codigo }} para envio">{% endif %}</td>{% endif %}
           <td>{{ l.meta.codigo }}</td>
           <td class="col-desc">{{ l.meta.descricao }}</td>
           <td>{{ l.regiao.codigo }}</td>
@@ -232,9 +288,13 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
           <td class="acoes">
             {% if l.pode_enviar and e_gestor %}
             <form method="post" action="{% url 'portal:relatorio_enviar' l.registro.pk %}" class="inline-form form-enviar" data-faltando="{{ l.faltando|join:', ' }}" data-gera-atraso="{% if l.gera_atraso %}1{% endif %}" data-antecipada="{% if l.registro.entrega_antecipada %}{{ l.registro.dt_prevista|date:'d/m/Y' }}{% endif %}">
-              {% csrf_token %}<button type="submit" class="btn btn-primary btn-sm">Enviar</button>
+              {% csrf_token %}<button type="submit" class="btn btn-secondary btn-sm">Enviar</button>
             </form>
-            {% elif l.pode_enviar %}<span class="field-hint">Aguardando o gestor enviar</span>
+            {% elif l.devolvida and e_gestor %}
+            <form method="post" action="{% url 'portal:relatorio_enviar' l.registro.pk %}" class="inline-form form-enviar" data-faltando="{{ l.faltando|join:', ' }}">
+              {% csrf_token %}<button type="submit" class="btn btn-primary btn-sm">Enviar devolutiva</button>
+            </form>
+            {% elif l.pode_enviar or l.devolvida %}<span class="field-hint">Aguardando o gestor enviar</span>
             {% endif %}
           </td>
         </tr>
@@ -253,7 +313,7 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
       após o ciclo") — a ATI pode registrá-las em qualquer mês.</p>
     <div class="table-wrap">
       <table class="data">
-        <thead><tr><th>ID Meta</th><th>Descrição</th><th>Região</th><th>Preenchimento</th><th></th></tr></thead>
+        <thead><tr>{% if e_gestor %}<th class="col-sel"><span class="sr-only">Selecionar</span></th>{% endif %}<th>ID Meta</th><th>Descrição</th><th>Região</th><th>Preenchimento</th><th><span class="sr-only">Ação</span></th></tr></thead>
         <tbody>
           {% for l in bloco.sem_data %}
           {% if l.registro %}
@@ -263,6 +323,7 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
           {% else %}
           <tr class="linha-indisponivel">
           {% endif %}
+            {% if e_gestor %}<td class="col-sel">{% if l.pode_lote %}<input type="checkbox" class="sel-lote" name="registros" value="{{ l.registro.pk }}" form="form-lote" data-meta="{{ l.meta.codigo }}" data-tipo="{{ l.tipo_lote }}" data-faltando="{{ l.faltando|join:', ' }}" aria-label="Selecionar a meta {{ l.meta.codigo }} para envio">{% endif %}</td>{% endif %}
             <td>{{ l.meta.codigo }}</td>
             <td class="col-desc">{{ l.meta.descricao }}</td>
             <td>{{ l.regiao.codigo }}</td>
@@ -335,5 +396,69 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
       }
     });
   });
+
+  // Envio em lote (04/11/2026): barra com a contagem e diálogo de confirmação com uma linha por
+  // ficha — Completa / Incompleta (o que falta) / Devolutiva / Andamento / Volta como atrasada.
+  (function () {
+    var caixas = Array.prototype.slice.call(document.querySelectorAll('input.sel-lote'));
+    var barra = document.getElementById('barra-lote');
+    if (!barra) { return; }
+    var dlg = document.getElementById('dlg-lote');
+    var TAG = {completa: ['Completa', 'pill-good'], incompleta: ['Incompleta', 'pill-warn'],
+               devolutiva: ['Devolutiva', 'pill-accent'], andamento: ['Andamento', 'pill-muted'],
+               atraso: ['Volta como atrasada', 'pill-warn']};
+    function texto(c) {
+      var t = c.dataset.tipo;
+      if (t === 'incompleta') { return 'faltam ' + c.dataset.faltando + '; vai como “Enviado — incompleto”.'; }
+      if (t === 'devolutiva') { return 'reenvio da complementação pedida pela CAMF.'; }
+      if (t === 'andamento') { return 'registro de andamento; a entrega ainda não foi concluída.'; }
+      if (t === 'atraso') { return 'vence neste mês e não está concluída: volta como atrasada no mês seguinte.'; }
+      return 'concluída, com todos os campos preenchidos.';
+    }
+    function atualizar() {
+      var sel = caixas.filter(function (c) { return c.checked; });
+      barra.hidden = sel.length === 0;
+      document.getElementById('lote-qtd').textContent = sel.length + ' selecionada(s)';
+      var dev = sel.filter(function (c) { return c.dataset.tipo === 'devolutiva'; }).length;
+      var inc = sel.filter(function (c) { return c.dataset.tipo === 'incompleta'; }).length;
+      var partes = [];
+      if (dev) { partes.push(dev + ' devolutiva(s)'); }
+      if (inc) { partes.push(inc + ' incompleta(s)'); }
+      document.getElementById('lote-resumo').textContent = partes.length ? 'inclui ' + partes.join(' e ') : 'todas completas';
+      document.getElementById('lote-abrir').textContent = 'Enviar selecionadas (' + sel.length + ')';
+    }
+    caixas.forEach(function (c) { c.addEventListener('change', atualizar); });
+    document.getElementById('lote-prontas').addEventListener('click', function () {
+      caixas.forEach(function (c) { c.checked = true; });
+      atualizar();
+    });
+    document.getElementById('lote-limpar').addEventListener('click', function () {
+      caixas.forEach(function (c) { c.checked = false; });
+      atualizar();
+    });
+    document.getElementById('lote-abrir').addEventListener('click', function () {
+      var lista = document.getElementById('dlg-lote-lista');
+      lista.innerHTML = '';
+      caixas.filter(function (c) { return c.checked; }).forEach(function (c) {
+        var tag = TAG[c.dataset.tipo] || TAG.completa;
+        var li = document.createElement('li');
+        var pill = document.createElement('span');
+        pill.className = 'pill ' + tag[1];
+        pill.textContent = tag[0];
+        var corpo = document.createElement('span');
+        var b = document.createElement('strong');
+        b.textContent = 'Meta ' + c.dataset.meta;
+        corpo.appendChild(b);
+        corpo.appendChild(document.createTextNode(' — ' + texto(c)));
+        li.appendChild(pill);
+        li.appendChild(corpo);
+        lista.appendChild(li);
+      });
+      document.getElementById('dlg-lote-tit').textContent =
+        'Enviar ' + caixas.filter(function (c) { return c.checked; }).length + ' ficha(s) para a CAMF?';
+      if (dlg.showModal) { dlg.showModal(); } else if (window.confirm('Enviar as fichas selecionadas?')) { document.getElementById('form-lote').submit(); }
+    });
+    document.getElementById('dlg-lote-voltar').addEventListener('click', function () { dlg.close(); });
+  })();
 </script>
 {% endblock %}

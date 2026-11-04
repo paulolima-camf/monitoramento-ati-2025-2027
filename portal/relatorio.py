@@ -713,6 +713,12 @@ def _painel_do_mes(insts, regioes_mostrar, ano, mes):
             'total': total, 'feitas': feitas}
 
 
+def _pct_no_intervalo(dia, inicio, fim):
+    """Posição de `dia` entre `inicio` e `fim`, de 0 a 100, como texto com ponto (largura em CSS)."""
+    total = (fim - inicio).days or 1
+    return f'{max(0, min(100, 100 * (dia - inicio).days / total)):.1f}'
+
+
 @login_required(login_url='portal:login')
 def relatorio_lista_view(request):
     """Relatório mensal: as metas do MÊS selecionado (padrão = mês corrente), separadas por Plano de
@@ -766,6 +772,42 @@ def relatorio_lista_view(request):
             if l.get('registro') is not None:
                 l['registro'].em_preenchimento = _quem_esta_editando(
                     l['registro'], excluir_usuario_id=request.user.id)
+            # Envio em lote (04/11/2026): entra no lote a ficha pronta para envio e a devolutiva
+            # (ficha devolvida pela CAMF, em complementação). `tipo_lote` alimenta o resumo da
+            # confirmação na tela.
+            reg = l.get('registro')
+            l['devolvida'] = l.get('estado') == 'devolvido'
+            l['pode_lote'] = bool(reg) and (l.get('pode_enviar') or l['devolvida'])
+            if not l['pode_lote']:
+                l['tipo_lote'] = ''
+            elif l['devolvida']:
+                l['tipo_lote'] = 'devolutiva'
+            elif l.get('faltando'):
+                l['tipo_lote'] = 'incompleta'
+            elif l.get('gera_atraso'):
+                l['tipo_lote'] = 'atraso'
+            elif reg.situacao_execucao != 'concluida':
+                l['tipo_lote'] = 'andamento'
+            else:
+                l['tipo_lote'] = 'completa'
+
+    # Preenchimento do mês (04/11/2026, mockup aprovado "Relatório mensal — proposta 03/11"): quantas
+    # metas do mês já foram enviadas, estão em rascunho ou sem registro — no mês e por plano. Conta
+    # só as linhas ativas do mês (não as atrasadas de outro período nem as ainda indisponíveis).
+    def _contagem(linhas):
+        ativas = [l for l in linhas if l.get('disponivel') and 'atrasada' not in l]
+        env = sum(1 for l in ativas if l.get('registro') is not None and l['registro'].enviado_em)
+        ras = sum(1 for l in ativas if l.get('registro') is not None and not l['registro'].enviado_em)
+        tot = len(ativas)
+        return {'total': tot, 'enviadas': env, 'rascunho': ras, 'sem': tot - env - ras,
+                'feitas': env + ras, 'pct': round(100 * (env + ras) / tot) if tot else 0,
+                # largura da barra em CSS: texto com ponto, nunca localizado ("28,6" quebra o estilo)
+                'pct_env': f'{100 * env / tot:.1f}' if tot else '0',
+                'pct_ras': f'{100 * ras / tot:.1f}' if tot else '0'}
+
+    for bloco in blocos:
+        bloco['contagem'] = _contagem(bloco['linhas'])
+    contagem_mes = _contagem([l for b in blocos for l in b['linhas']])
 
     # KPIs provisórios (Fase 2, 08/10) — nota média do mês e do trimestre correspondente. Descartado
     # por ora: indicador de prazo (decisão do João).
@@ -833,6 +875,15 @@ def relatorio_lista_view(request):
         'nota_media_mes': nota_media_mes, 'nota_media_trimestre': nota_media_trimestre,
         'blocos_trimestre_view': blocos_trimestre_view,
         'pode_registrar': _inst_unica(insts) is not None,
+        'contagem_mes': contagem_mes,
+        # Linha do tempo do prazo do trimestre (04/11/2026): posições em % entre o início do
+        # trimestre e o prazo final de envio — texto com ponto, para o CSS.
+        'trimestre_inicio': tri_inicio,
+        'pct_hoje': _pct_no_intervalo(timezone.now().date(), tri_inicio, prazo_limite),
+        'pct_fim': _pct_no_intervalo(tri_fim, tri_inicio, prazo_limite),
+        # 04/11/2026: o resumo do quadro da nota avisa quantas fichas estão em complementação.
+        'em_complementacao': sum(1 for b in blocos_trimestre_view for l in b['linhas']
+                                 if l.get('complementacao_prazo')),
     }))
 
 
@@ -859,25 +910,7 @@ def relatorio_enviar_view(request, pk):
     if request.method == 'POST' and not e_gestor(request.user):
         messages.error(request, msg_so_gestor('O envio para a CAMF é feito pelo gestor da ATI.'))
     elif request.method == 'POST' and registro.enviado_em is None:
-        faltando = _campos_faltando(registro)
-        with transaction.atomic():
-            registro.enviado_em = timezone.now()
-            status_anterior = registro.status
-            if registro.complementacao_prazo:
-                # Reenvio depois da complementação (achado do João, 03/11/2026): o prazo continuava
-                # gravado e a ficha nunca voltava a aparecer para uma nova devolutiva. O reenvio
-                # encerra a complementação e abre uma nova revisão — o veredito anterior fica no
-                # histórico, e as revisões da CAMF (data, quantidade, critérios) seguem na ficha.
-                registro.complementacao_prazo = None
-                registro.status = 'pendente'
-                _regravar_notas(registro, salvar=False)
-                registro.save()
-            else:
-                registro.save(update_fields=['enviado_em'])
-            registro_entrega_historico.objects.create(
-                registro_entrega=registro, tipo_evento='enviado', usuario=request.user,
-                status_anterior=status_anterior if registro.status != status_anterior else None,
-                status_novo=registro.status if registro.status != status_anterior else None)
+        faltando = _enviar_registro(registro, request.user)
         if faltando:
             messages.warning(request, 'Relatório enviado — a edição fica travada até a CAMF '
                              'revisar. Enviado como incompleto (faltava: '
@@ -885,6 +918,61 @@ def relatorio_enviar_view(request, pk):
         else:
             messages.success(request, 'Relatório enviado — a edição fica travada até a CAMF revisar.')
     return redirect(f"{reverse('portal:relatorio')}?mes={registro.periodo_avaliatorio}")
+
+
+def _enviar_registro(registro, usuario):
+    """Envia UMA ficha à CAMF (o mesmo caminho do "Enviar" da linha, do "Enviar devolutiva" da ficha e
+    do envio em lote). Devolve os campos que faltavam (envio incompleto é permitido, Fase 1c item I)."""
+    faltando = _campos_faltando(registro)
+    with transaction.atomic():
+        registro.enviado_em = timezone.now()
+        status_anterior = registro.status
+        if registro.complementacao_prazo:
+            # Reenvio depois da complementação (achado do João, 03/11/2026): o prazo continuava
+            # gravado e a ficha nunca voltava a aparecer para uma nova devolutiva. O reenvio
+            # encerra a complementação e abre uma nova revisão — o veredito anterior fica no
+            # histórico, e as revisões da CAMF (data, quantidade, critérios) seguem na ficha.
+            registro.complementacao_prazo = None
+            registro.status = 'pendente'
+            _regravar_notas(registro, salvar=False)
+            registro.save()
+        else:
+            registro.save(update_fields=['enviado_em'])
+        registro_entrega_historico.objects.create(
+            registro_entrega=registro, tipo_evento='enviado', usuario=usuario,
+            status_anterior=status_anterior if registro.status != status_anterior else None,
+            status_novo=registro.status if registro.status != status_anterior else None)
+    return faltando
+
+
+@login_required(login_url='portal:login')
+def relatorio_enviar_lote_view(request):
+    """Envio em lote (04/11/2026, mockup aprovado): o gestor marca várias fichas na tela Relatório
+    mensal e envia de uma vez — mesma regra do envio de uma ficha (`_enviar_registro`), inclusive a
+    devolutiva. A confirmação com o resumo acontece na tela, antes do POST. Só fichas da própria
+    ATI e ainda não enviadas; qualquer outra pk é ignorada em silêncio."""
+    mes = request.POST.get('mes') or ''
+    volta = reverse('portal:relatorio') + (f'?mes={mes}' if cat.parse_mes(mes) else '')
+    if request.method != 'POST':
+        return redirect(volta)
+    if not e_gestor(request.user):
+        messages.error(request, msg_so_gestor('O envio para a CAMF é feito pelo gestor da ATI.'))
+        return redirect(volta)
+    insts = instituicoes_do_usuario(request.user)
+    ids = {int(x) for x in request.POST.getlist('registros') if x.isdigit()}
+    enviadas, incompletas = 0, []
+    for registro in _registros_da_conta(insts).filter(pk__in=ids, enviado_em__isnull=True):
+        if _enviar_registro(registro, request.user):
+            incompletas.append(registro.meta_padrao_monitoramento.codigo)
+        enviadas += 1
+    if not enviadas:
+        messages.info(request, 'Nenhuma ficha enviada: selecione ao menos uma ficha pronta para envio.')
+    else:
+        texto = f'{enviadas} ficha(s) enviada(s) à CAMF — a edição fica travada até a revisão.'
+        if incompletas:
+            texto += ' Enviada(s) como incompleta(s): Meta ' + ', '.join(incompletas) + '.'
+        messages.success(request, texto)
+    return redirect(volta)
 
 
 def _metas_por_grupo():

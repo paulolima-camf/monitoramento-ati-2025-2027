@@ -1107,7 +1107,7 @@ class IndicadorPanorama(MonitoramentoBase):
         self._com_entrega_datada()
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
         self.assertContains(r, '22/10/2026')
-        self.assertContains(r, 'prazo-trimestre')
+        self.assertContains(r, 'prazo-tri')  # linha do tempo do prazo (04/11/2026)
 
     def test_ver_nota_do_trimestre_mostra_meta_concluida(self):
         """Fase 6, item H (19/10/2026) — a própria ATI vê a síntese do trimestre corrente, mesmo
@@ -2106,7 +2106,7 @@ class ReorganizacaoSemData(MonitoramentoBase):
         self.assertContains(r, 'Disponível a partir de')
         self.assertNotContains(r, 'class="linha-clicavel"')
         # e não conta no "X de Y preenchidas" do cabeçalho — só é prevista, não está na janela.
-        self.assertContains(r, '<strong>0 de 0</strong> preenchidas')
+        self.assertNotContains(r, 'Preenchimento do mês')  # sem meta ativa, o cartão não aparece (04/11/2026)
 
     def test_meta_mista_aparece_em_sob_demanda_pela_entrega_sem_data(self):
         meta_prazo.objects.create(
@@ -2178,7 +2178,7 @@ class OrdenacaoNumericaPanorama(MonitoramentoBase):
         # Só a tabela do panorama mensal (depois do quadro "Ver nota do trimestre", que também
         # pode citar os mesmos códigos de meta — 22/10/2026, achado ao mudar a célula "ID Meta"
         # pra só o código, sem a descrição junto, o que passou a bater `>10<` de lá também).
-        html = r.content.decode().split('</details>', 1)[1]
+        html = r.content.decode().split('Ver nota do trimestre', 1)[1].split('</details>', 1)[1]
         self.assertLess(html.index('>7<'), html.index('>10<'))   # "7" vem ANTES de "10"
 
 
