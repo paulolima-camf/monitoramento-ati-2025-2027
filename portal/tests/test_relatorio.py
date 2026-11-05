@@ -1483,7 +1483,7 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertContains(r, 'pill-muted')
         self.assertNotContains(r, '>Incompleto<')
         # mas a linha continua clicável, porque o registro já existe (só falta preencher)
-        self.assertContains(r, f'data-href="{reverse("portal:relatorio_editar", args=[reg.pk])}"')
+        self.assertContains(r, f'class="link-meta" href="{reverse("portal:relatorio_editar", args=[reg.pk])}"')
 
     def test_enviado_incompleto_mostra_pilula_propria(self):
         """Fase 1c, item I (15/10/2026): enviado mesmo faltando campo — pílula própria, distinta
@@ -1982,7 +1982,7 @@ class CarryOverRegistroSeparado(MonitoramentoBase):
         r = cliente.get(reverse('portal:relatorio'), {'mes': '2026-10'})
         destino_novo = (reverse('portal:relatorio_novo')
                         + f'?regiao={self.r3.id}&mes=2026-09&meta={self.meta_pad.id}&atrasada=1')
-        self.assertContains(r, f'data-href="{destino_novo}"')
+        self.assertContains(r, f'class="link-meta" href="{destino_novo}"')
 
         cliente.post(reverse('portal:relatorio_novo'), {
             'regiao': self.r3.id, 'meta_padrao_monitoramento': self.meta_pad.id,
@@ -2057,7 +2057,7 @@ class LinhaClicavelPanorama(MonitoramentoBase):
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
         destino = (reverse('portal:relatorio_novo')
                    + f'?regiao={self.r3.id}&mes=2026-09&meta={self.meta_pad.id}')
-        self.assertContains(r, f'data-href="{destino}"')
+        self.assertContains(r, f'class="link-meta" href="{destino}"')
 
     def test_sem_data_nao_liberada_nao_fica_clicavel(self):
         meta = meta_padrao_monitoramento.objects.create(
@@ -2067,6 +2067,7 @@ class LinhaClicavelPanorama(MonitoramentoBase):
         # Agosto não é o último mês do 3º trimestre -> não liberada, não deveria ter data-href.
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-08'})
         self.assertNotContains(r, 'class="linha-clicavel"')
+        self.assertNotContains(r, 'class="link-meta"')
 
 
 class ReorganizacaoSemData(MonitoramentoBase):
@@ -2093,6 +2094,7 @@ class ReorganizacaoSemData(MonitoramentoBase):
         meta_prazo.objects.create(meta_padrao_monitoramento=meta, n_entrega=1, data_prevista=None)
         r_fora = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-08'})
         self.assertNotContains(r_fora, 'class="linha-clicavel"')
+        self.assertNotContains(r_fora, 'class="link-meta"')
         self.assertContains(r_fora, 'Disponível a partir de Setembro de 2026')
         r_dentro = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
         self.assertContains(r_dentro, 'Sob demanda')
@@ -2105,6 +2107,7 @@ class ReorganizacaoSemData(MonitoramentoBase):
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
         self.assertContains(r, 'Disponível a partir de')
         self.assertNotContains(r, 'class="linha-clicavel"')
+        self.assertNotContains(r, 'class="link-meta"')
         # e não conta no "X de Y preenchidas" do cabeçalho — só é prevista, não está na janela.
         self.assertNotContains(r, 'Preenchimento do mês')  # sem meta ativa, o cartão não aparece (04/11/2026)
 

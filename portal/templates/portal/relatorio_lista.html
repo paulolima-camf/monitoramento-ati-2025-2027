@@ -271,16 +271,12 @@ form="form-lote"); a barra aparece quando há seleção, e o diálogo mostra o r
       </thead>
       <tbody>
         {% for l in bloco.linhas %}
-        {% if l.registro %}
-        <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_editar' l.registro.pk %}" aria-label="Abrir meta {{ l.meta.codigo }} — {{ l.regiao.codigo }}">
-        {% elif pode_registrar and l.disponivel %}
-        <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ l.periodo_original|default:mes_valor }}&meta={{ l.meta.id }}{% if l.atrasada %}&atrasada=1{% endif %}" aria-label="Registrar meta {{ l.meta.codigo }} — {{ l.regiao.codigo }}">
-        {% else %}
-        <tr class="linha-indisponivel">
-        {% endif %}
-          {% if e_gestor %}<td class="col-sel">{% if l.pode_lote %}<input type="checkbox" class="sel-lote" name="registros" value="{{ l.registro.pk }}" form="form-lote" data-meta="{{ l.meta.codigo }}" data-tipo="{{ l.tipo_lote }}" data-faltando="{{ l.faltando|join:', ' }}" aria-label="Selecionar a meta {{ l.meta.codigo }} para envio">{% endif %}</td>{% endif %}
+        {% comment %}Paulo, 05/11/2026: só a DESCRIÇÃO abre a ficha (link que muda de cor no hover). A
+        linha inteira clicável fazia o clique na caixinha do lote cair dentro da meta.{% endcomment %}
+        <tr{% if not l.registro %}{% if not pode_registrar or not l.disponivel %} class="linha-indisponivel"{% endif %}{% endif %}>
+          {% if e_gestor %}{% include 'portal/_relatorio_caixa_lote.html' with l=l %}{% endif %}
           <td>{{ l.meta.codigo }}</td>
-          <td class="col-desc">{{ l.meta.descricao }}</td>
+          <td class="col-desc">{% if l.registro %}<a class="link-meta" href="{% url 'portal:relatorio_editar' l.registro.pk %}" title="Abrir a ficha da meta {{ l.meta.codigo }}">{{ l.meta.descricao }}</a>{% elif pode_registrar and l.disponivel %}<a class="link-meta" href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ l.periodo_original|default:mes_valor }}&meta={{ l.meta.id }}{% if l.atrasada %}&atrasada=1{% endif %}" title="Registrar a meta {{ l.meta.codigo }}">{{ l.meta.descricao }}</a>{% else %}{{ l.meta.descricao }}{% endif %}</td>
           <td>{{ l.regiao.codigo }}</td>
           <td>{% include 'portal/_relatorio_prazo.html' with l=l %}</td>
           <td>{% if l.registro and l.registro.situacao_execucao %}<span class="pill {{ l.registro.situacao_execucao|classe_execucao }}">{{ l.registro.get_situacao_execucao_display }}</span>{% else %}—{% endif %}</td>
@@ -316,16 +312,10 @@ form="form-lote"); a barra aparece quando há seleção, e o diálogo mostra o r
         <thead><tr>{% if e_gestor %}<th class="col-sel"><span class="sr-only">Selecionar</span></th>{% endif %}<th>ID Meta</th><th>Descrição</th><th>Região</th><th>Preenchimento</th><th><span class="sr-only">Ação</span></th></tr></thead>
         <tbody>
           {% for l in bloco.sem_data %}
-          {% if l.registro %}
-          <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_editar' l.registro.pk %}" aria-label="Abrir meta {{ l.meta.codigo }} — {{ l.regiao.codigo }}">
-          {% elif l.liberada and pode_registrar %}
-          <tr class="linha-clicavel" tabindex="0" role="link" data-href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ mes_valor }}&meta={{ l.meta.id }}" aria-label="Registrar meta {{ l.meta.codigo }} — {{ l.regiao.codigo }}">
-          {% else %}
-          <tr class="linha-indisponivel">
-          {% endif %}
-            {% if e_gestor %}<td class="col-sel">{% if l.pode_lote %}<input type="checkbox" class="sel-lote" name="registros" value="{{ l.registro.pk }}" form="form-lote" data-meta="{{ l.meta.codigo }}" data-tipo="{{ l.tipo_lote }}" data-faltando="{{ l.faltando|join:', ' }}" aria-label="Selecionar a meta {{ l.meta.codigo }} para envio">{% endif %}</td>{% endif %}
+          <tr{% if not l.registro %}{% if not l.liberada or not pode_registrar %} class="linha-indisponivel"{% endif %}{% endif %}>
+            {% if e_gestor %}{% include 'portal/_relatorio_caixa_lote.html' with l=l %}{% endif %}
             <td>{{ l.meta.codigo }}</td>
-            <td class="col-desc">{{ l.meta.descricao }}</td>
+            <td class="col-desc">{% if l.registro %}<a class="link-meta" href="{% url 'portal:relatorio_editar' l.registro.pk %}" title="Abrir a ficha da meta {{ l.meta.codigo }}">{{ l.meta.descricao }}</a>{% elif l.liberada and pode_registrar %}<a class="link-meta" href="{% url 'portal:relatorio_novo' %}?regiao={{ l.regiao.id }}&mes={{ mes_valor }}&meta={{ l.meta.id }}" title="Registrar a meta {{ l.meta.codigo }}">{{ l.meta.descricao }}</a>{% else %}{{ l.meta.descricao }}{% endif %}</td>
             <td>{{ l.regiao.codigo }}</td>
             <td>{% include 'portal/_relatorio_estado_pill.html' with estado=l.estado l=l %}</td>
             <td class="acoes">
@@ -356,17 +346,6 @@ form="form-lote"); a barra aparece quando há seleção, e o diálogo mostra o r
   document.querySelectorAll('tr.linha-clicavel').forEach(function (tr) {
     tr.addEventListener('click', function (ev) {
       if (ev.target.closest('a, button, form')) { return; }
-      // Coluna de seleção do envio em lote (04/11/2026): marcar a caixinha não abre a ficha; clicar
-      // na célula em volta dela também marca/desmarca, pra dar um alvo maior.
-      var celSel = ev.target.closest('td.col-sel');
-      if (celSel) {
-        var caixa = celSel.querySelector('input.sel-lote');
-        if (caixa && ev.target !== caixa) {
-          caixa.checked = !caixa.checked;
-          caixa.dispatchEvent(new Event('change'));
-        }
-        return;
-      }
       window.location = tr.dataset.href;
     });
     tr.addEventListener('keydown', function (ev) {
@@ -439,6 +418,17 @@ form="form-lote"); a barra aparece quando há seleção, e o diálogo mostra o r
       document.getElementById('lote-abrir').textContent = 'Enviar selecionadas (' + sel.length + ')';
     }
     caixas.forEach(function (c) { c.addEventListener('change', atualizar); });
+    // Clicar na célula em volta da caixinha também marca/desmarca (alvo maior). Desde 05/11 as
+    // linhas do relatório mensal não abrem a ficha — só o link da descrição —, então aqui não há
+    // navegação nenhuma para segurar.
+    document.querySelectorAll('td.col-sel').forEach(function (td) {
+      td.addEventListener('click', function (ev) {
+        var caixa = td.querySelector('input.sel-lote');
+        if (!caixa || ev.target === caixa) { return; }
+        caixa.checked = !caixa.checked;
+        caixa.dispatchEvent(new Event('change'));
+      });
+    });
     document.getElementById('lote-prontas').addEventListener('click', function () {
       caixas.forEach(function (c) { c.checked = true; });
       atualizar();

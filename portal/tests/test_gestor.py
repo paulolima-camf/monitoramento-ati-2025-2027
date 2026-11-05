@@ -172,3 +172,41 @@ class EnvioEmLote(CenarioDevolucao):
         self.assertEqual(enviada.enviado_em, momento)
         regs[0].refresh_from_db()
         self.assertIsNotNone(regs[0].enviado_em)
+
+
+class CaixaDoLoteNaTela(CenarioDevolucao):
+    """Paulo, 05/11/2026: num mês sem nada preenchido a coluna da caixinha ficava vazia, e o envio
+    em lote parecia ter sumido. Agora toda linha tem caixa para o gestor — desabilitada, com o
+    motivo, quando a ficha não entra no lote — e só a descrição abre a ficha."""
+
+    def _prazo(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+
+    def test_meta_sem_ficha_tem_caixa_desabilitada_com_motivo(self):
+        self._prazo()
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'class="sel-lote-off" disabled title="Preencha a ficha antes de enviar"')
+        self.assertNotContains(r, 'class="sel-lote" name="registros"')
+
+    def test_rascunho_tem_caixa_habilitada(self):
+        self._prazo()
+        reg = registro_entrega.objects.create(
+            id_externo='cx1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09',
+            situacao_execucao='nao_iniciada', situacao_prazo='dentro')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, f'class="sel-lote" name="registros" value="{reg.pk}"')
+
+    def test_analista_nao_ve_caixa_nenhuma(self):
+        self._prazo()
+        r = self.entrar(self.analista_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertNotContains(r, '<input type="checkbox" class="sel-lote')
+
+    def test_barra_comeca_escondida_e_a_linha_nao_e_link(self):
+        self._prazo()
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
+        self.assertContains(r, 'id="barra-lote" role="region" aria-label="Envio em lote" hidden>')
+        tabela_mensal = r.content.decode().split('id="dlg-lote"', 1)[1]
+        self.assertNotIn('data-href=', tabela_mensal)
+        self.assertIn('class="link-meta" href="', tabela_mensal)
