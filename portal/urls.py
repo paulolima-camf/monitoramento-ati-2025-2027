@@ -29,6 +29,7 @@ urlpatterns = [
     path('relatorio/novo/', relatorio.relatorio_novo_view, name='relatorio_novo'),
     path('relatorio/<int:pk>/', relatorio.relatorio_editar_view, name='relatorio_editar'),
     path('relatorio/<int:pk>/enviar/', relatorio.relatorio_enviar_view, name='relatorio_enviar'),
+    path('relatorio/enviar-lote/', relatorio.relatorio_enviar_lote_view, name='relatorio_enviar_lote'),
     path('relatorio/<int:pk>/heartbeat/', relatorio.relatorio_heartbeat_view, name='relatorio_heartbeat'),
     path('relatorio/pdf/', relatorio_pdf.relatorio_pdf_view, name='relatorio_pdf'),
 

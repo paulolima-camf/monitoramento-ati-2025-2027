@@ -862,18 +862,29 @@ class meta_nao_entregue_desconsiderada(models.Model):
     do trimestre inteiro quando a CAMF julgar a ausência justificável. Linha SINTÉTICA por
     natureza (meta, região, período) — não tem `registro_entrega` por trás (nada foi enviado),
     por isso a tabela própria em vez de um campo no registro. Efeito: a meta sai INTEIRAMENTE do
-    cálculo (nem o peso entra no denominador), não só o 0 é "perdoado"."""
+    cálculo (nem o peso entra no denominador), não só o 0 é "perdoado".
+
+    03/11/2026 (decisão do João): vale para QUALQUER linha do trimestre, inclusive ficha concluída
+    (a ficha e a revisão ficam como estão, só saem da nota). Nasce como rascunho
+    (`confirmada_em` vazio, conta normalmente) e só vale depois de confirmada — no Consolidado, ou
+    ao devolver a revisão da ficha à ATI. A chave continua (meta, região, mês da entrega): numa
+    meta mensal, vale só para a entrega daquele mês."""
     id = models.AutoField(primary_key=True)
     meta_padrao_monitoramento = models.ForeignKey(meta_padrao_monitoramento, models.PROTECT, verbose_name='Meta padrão')
     regiao = models.ForeignKey(regiao, models.PROTECT, verbose_name='Região')
     periodo_avaliatorio = models.CharField(max_length=30, verbose_name='Período avaliatório (original da obrigação)')
+    registro_entrega = models.ForeignKey('registro_entrega', models.SET_NULL, null=True, blank=True,
+                                         verbose_name='Ficha (quando houver)')
     justificativa = models.TextField(verbose_name='Justificativa')
     usuario = models.ForeignKey(User, models.PROTECT, verbose_name='Decidido por')
     dt_criacao = models.DateTimeField(auto_now_add=True)
+    confirmada_em = models.DateTimeField(null=True, blank=True, verbose_name='Confirmada em (vazio = rascunho)')
+    confirmada_por = models.ForeignKey(User, models.PROTECT, null=True, blank=True, related_name='+',
+                                       verbose_name='Confirmada por')
     def __str__(self):
         return f'{self.meta_padrao_monitoramento} - {self.regiao} - {self.periodo_avaliatorio} (desconsiderada)'
     class Meta:
-        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Meta não entregue desconsiderada', 'Monitoramento - Metas não entregues desconsideradas'
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Meta desconsiderada da nota', 'Monitoramento - Metas desconsideradas da nota'
         unique_together = (('meta_padrao_monitoramento', 'regiao', 'periodo_avaliatorio'),)
         ordering = ['-dt_criacao']
 

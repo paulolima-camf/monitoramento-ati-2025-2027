@@ -119,6 +119,23 @@ def email_suporte():
 
 
 @register.filter
+def mes_extenso(data):
+    """`{{ d|mes_extenso }}` -> 'Janeiro de 2027' (mesmo rótulo do seletor de mês). Usado em
+    "Disponível a partir de": a entrega libera no início do mês, não no dia do vencimento
+    (pedido do João, 03/11/2026)."""
+    from camf.catalogo_datas import mes_display
+    return mes_display(data.year, data.month) if data else ''
+
+
+@register.filter
+def mes_valor_extenso(valor):
+    """`{{ '2026-11'|mes_valor_extenso }}` -> 'Novembro de 2026' (`periodo_avaliatorio` da ficha)."""
+    from camf.catalogo_datas import mes_display, parse_mes
+    ano_mes = parse_mes(valor)
+    return mes_display(*ano_mes) if ano_mes else (valor or '')
+
+
+@register.filter
 def get_item(dicionario, chave):
     """`{{ d|get_item:k }}` — o template do Django não indexa dicionário por variável."""
     return dicionario.get(chave) if hasattr(dicionario, 'get') else None

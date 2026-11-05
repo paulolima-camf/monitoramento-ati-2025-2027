@@ -1,7 +1,7 @@
 {% if l.atrasada %}<span class="pill pill-bad">{{ l.observacao }}</span>
 {% elif l.resolvida %}<span class="pill pill-good" title="Resolvida via carry-over — a nota já reflete isso no quadro 'Ver nota do trimestre'.">{{ l.observacao }}</span>
 {% elif l.entregas %}
-{% for e in l.entregas %}{% if e.vence_neste_mes %}<span class="pill pill-accent" title="{{ e.data_prevista|date:'d/m/Y' }}">Vence este mês</span>{% elif e.data_prevista %}<span class="pill pill-muted" title="Janela aberta com antecedência — ainda não é o mês da entrega">Vence em {{ e.data_prevista|date:"d/m" }}</span>{% else %}nº{{ e.n_entrega }}{% endif %}{% if not forloop.last %}<br>{% endif %}{% endfor %}
+{% for e in l.entregas %}{% if e.vence_neste_mes %}<span class="pill pill-accent" title="{{ e.data_prevista|date:'d/m/Y' }}">Vence este mês</span>{% elif e.data_prevista %}<span class="pill pill-muted" title="Janela aberta com antecedência — ainda não é o mês da entrega">Vence em {{ e.data_prevista|date:"d/m" }} · registre o andamento</span>{% else %}nº{{ e.n_entrega }}{% endif %}{% if not forloop.last %}<br>{% endif %}{% endfor %}
 {% elif not l.disponivel %}<span class="pill pill-muted">{{ l.observacao|default:"—" }}</span>
 {% else %}{{ l.observacao|default:"—" }}
 {% endif %}

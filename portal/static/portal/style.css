@@ -176,6 +176,8 @@ a { color: inherit; }
 .field label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); margin-bottom: 6px; letter-spacing: .01em; }
 .field input, .field select, .field textarea { width: 100%; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-family: inherit; font-size: 14.5px; }
 .field textarea { min-height: 64px; resize: vertical; line-height: 1.45; }
+/* Orientação do campo (placeholder), como no modelo da Irla: cinza e itálico, some ao digitar. */
+.field textarea::placeholder { color: var(--muted); font-style: italic; opacity: 1; }
 .field-hint { font-size: 12px; color: var(--muted); margin-top: 5px; }
 /* Rodapé com o e-mail de suporte em todas as telas (pedido do João, 29/10/2026: canal das ATIs
    para sugestões e avisos de erro no lançamento). */
@@ -760,6 +762,19 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
   background: var(--accent-soft); color: var(--accent-strong); font-size: 13px; line-height: 1.5;
 }
 
+/* Comentário da ATI sobre a entrega, na Avaliação da Meta (03/11/2026). Depois de uma devolutiva
+   o comentário é desta complementação e ganha também `.aviso-correlacao`. Os de rodadas
+   anteriores aparecem abaixo, discretos, como referência (também na ficha da ATI). */
+.comentario-ati-entrega { margin-top: 12px; font-size: 13.5px; line-height: 1.5; color: var(--ink); }
+.comentario-anterior { margin-top: 6px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+
+/* Subtítulo de painel em português simples (visual do lançamento, 03/11/2026) — o `.nome-sql` em
+   fonte de código saiu das telas da ATI. */
+.panel-subtitulo { margin-top: 4px; font-size: 12.5px; font-weight: 400; color: var(--muted); }
+
+/* Data/quantidade revisadas pela CAMF dentro do próprio campo da ficha (03/11/2026). */
+.campo-revisado-camf { margin-top: 4px; font-size: 12.5px; font-weight: 600; color: var(--accent-strong); }
+
 /* Destaque de campo faltante ao salvar rascunho (Fase 1c, item G, 15/10/2026) — antes só existia
    o aviso em texto no topo; agora o campo em si ganha borda de atenção, mesma cor do aviso âmbar
    já usado em `.aviso-provisorio`/`.messages li.warning`. */
@@ -900,3 +915,157 @@ tfoot.grade-total td.rotulo { text-align: right; color: var(--ink-soft); left: 0
   .revisao-grid { flex-direction: column; }
   .revisao-col-lateral { position: static; flex-basis: auto; width: 100%; }
 }
+
+/* ============================================================================================
+   Relatório mensal — desenho aprovado no canvas "Relatório mensal — proposta 03/11" (04/11/2026)
+   ============================================================================================ */
+.page-head-linha { align-items: flex-end; }
+.rotulo-mini { font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+/* Preenchimento do mês */
+.progresso-mes { flex: 0 1 300px; min-width: 250px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.progresso-pct { display: flex; align-items: baseline; gap: 10px; margin-top: 4px; }
+.progresso-pct b { font-size: 24px; line-height: 1; font-variant-numeric: lining-nums tabular-nums; }
+.progresso-pct span { font-size: 12.5px; color: var(--ink-soft); }
+.barra-preench { display: flex; height: 6px; margin-top: 8px; background: var(--line-soft); border-radius: var(--radius); overflow: hidden; }
+.barra-preench span { display: block; height: 100%; }
+.seg-env, .dot-env { background: var(--sidebar-b); }
+.seg-ras, .dot-ras { background: var(--accent); }
+.dot-sem { background: var(--line-soft); border: 1px solid var(--line); box-sizing: border-box; }
+.legenda-preench { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; font-size: 11.5px; color: var(--ink-soft); }
+.legenda-preench span { display: inline-flex; align-items: center; gap: 5px; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: var(--radius); }
+.preench { display: inline-flex; align-items: center; gap: 6px; margin-left: 12px; font-family: var(--font-body); font-size: 12.5px; font-weight: 400; color: var(--ink-soft); }
+.preench b { font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.mini-barra { display: inline-block; width: 64px; height: 6px; background: var(--line-soft); border-radius: var(--radius); overflow: hidden; }
+.mini-barra span { display: block; height: 100%; background: var(--sidebar-b); }
+/* Prazo do trimestre: linha do tempo, recolhível */
+details.prazo-tri { margin-bottom: 16px; }
+details.prazo-tri > summary { list-style: none; cursor: pointer; }
+details.prazo-tri > summary::-webkit-details-marker { display: none; }
+.prazo-cab { display: flex; justify-content: space-between; align-items: center; gap: 12px 20px; flex-wrap: wrap; padding: 12px 18px; }
+.prazo-tit { font-family: var(--font-display); font-size: 16px; font-weight: 600; margin-top: 2px; }
+.prazo-dir { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.prazo-conta { display: flex; align-items: baseline; gap: 8px; padding: 7px 12px; background: var(--accent-soft); color: var(--accent-strong); border-radius: var(--radius); font-size: 13px; }
+.prazo-conta b { font-size: 20px; line-height: 1; font-variant-numeric: tabular-nums; }
+details.prazo-tri.perto .prazo-conta { background: var(--warn-soft); color: var(--warn); }
+.prazo-conta-atraso, details.prazo-tri.atrasado .prazo-conta { background: var(--bad-soft); color: var(--bad); }
+.prazo-toggle { font-size: 13px; font-weight: 600; color: var(--accent-strong); white-space: nowrap; }
+details.prazo-tri[open] .t-abrir, details.prazo-tri:not([open]) .t-fechar { display: none; }
+.prazo-corpo { padding: 0 18px 14px; }
+.trilho { position: relative; height: 56px; margin: 34px 6px 4px; }
+.trilho-base { position: absolute; left: 0; right: 0; top: 8px; height: 4px; background: var(--line-soft); border-radius: var(--radius); }
+.trilho-feito { position: absolute; left: 0; top: 8px; height: 4px; background: var(--sidebar-b); border-radius: var(--radius); }
+.trilho-envio { position: absolute; right: 0; top: 8px; height: 4px; background: var(--accent); opacity: .55; }
+.marco { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.marco i { display: block; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); border: 2px solid var(--sidebar-b); box-sizing: border-box; margin-top: 4px; }
+.marco.hoje i { width: 16px; height: 16px; margin-top: 2px; background: var(--sidebar-b); box-shadow: 0 0 0 4px var(--line-soft); }
+/* "Hoje" fica acima da linha (04/11/2026, achado do João): perto do início ou do fim do trimestre, os rótulos
+   de baixo colavam um no outro. */
+.marco.hoje { top: -20px; gap: 4px; }
+.marco.hoje.perto-ini { transform: translateX(-8px); align-items: flex-start; }
+.marco.hoje.perto-fim { transform: translateX(calc(-100% + 8px)); align-items: flex-end; }
+.marco.hoje span { color: var(--ink); font-weight: 600; }
+.marco.final i { border-color: var(--accent-strong); background: var(--accent-strong); }
+.marco span { font-size: 11.5px; color: var(--muted); white-space: nowrap; text-align: center; line-height: 1.35; }
+.marco b { color: var(--ink); font-weight: 600; }
+.marco.ini { transform: none; align-items: flex-start; }
+.marco.ini span { text-align: left; }
+.marco.final { transform: translateX(-100%); align-items: flex-end; }
+.marco.final span { text-align: right; }
+.prazo-nota { margin: 6px 0 0; font-size: 12.5px; color: var(--ink-soft); }
+.em-breve { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; padding: 9px 12px; border: 1px dashed var(--line); border-radius: var(--radius); font-size: 12.5px; color: var(--ink-soft); line-height: 1.5; }
+.tag-breve { flex: none; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); background: var(--surface-2); padding: 2px 7px; border-radius: var(--radius); margin-top: 1px; }
+/* Envio em lote */
+.btn-link { border: none; background: none; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 600; color: var(--accent-strong); cursor: pointer; }
+.btn-link:hover { text-decoration: underline; }
+.lote-tool { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; margin: 4px 0 10px; }
+.barra-lote { position: sticky; bottom: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 12px; padding: 12px 16px; background: var(--sidebar-b); color: #fff; border-radius: var(--radius); }
+.barra-lote .field-hint { color: rgba(255,255,255,.75); margin: 0; }
+.barra-lote .btn-ghost { background: transparent; color: #fff; border-color: rgba(255,255,255,.35); }
+th.col-sel, td.col-sel { width: 30px; padding-right: 0; }
+td.col-sel input.sel-lote { width: 16px; height: 16px; accent-color: var(--accent-strong); cursor: pointer; }
+.dlg-lote { border: 2px solid var(--accent); border-radius: var(--radius); padding: 18px 22px; max-width: 560px; width: calc(100% - 32px); background: var(--surface); color: var(--ink); }
+.dlg-lote::backdrop { background: rgba(4, 36, 51, .45); }
+.dlg-lote h3 { font-size: 17px; }
+.conf-lista { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.conf-lista li { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; align-items: start; font-size: 13px; line-height: 1.45; }
+
+/* ============================================================================================
+   Ficha da meta — desenho aprovado no canvas "Ficha da Meta — proposta 03/11" (04/11/2026)
+   ============================================================================================ */
+/* 1. Identificação: campos da criação travados */
+.campos-travados { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px 14px; }
+.campo-travado { min-width: 0; }
+.campo-travado-valor { margin-top: 4px; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); color: var(--ink-soft); font-size: 13.5px; overflow-wrap: anywhere; }
+.cadeado { width: 11px; height: 11px; margin-left: 5px; vertical-align: -1px; color: var(--muted); }
+.meta-topo { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 18px 24px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.meta-topo-principal { min-width: 0; }
+.meta-id { font-size: 12px; font-weight: 700; color: var(--accent-strong); letter-spacing: .04em; text-transform: uppercase; }
+.meta-desc { font-family: var(--font-display); font-size: 16px; font-weight: 600; line-height: 1.45; margin-top: 4px; }
+.meta-ativ { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 10px 18px; margin-top: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); }
+.meta-ativ .valor-fixo { padding: 4px 0 0; }
+.meta-outras { grid-column: 1 / -1; max-width: 460px; }
+.auto-plano { font-size: 11.5px; color: var(--good); margin-top: 3px; }
+.rotulo-linha { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+.campo-rotulo { font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
+details.info-outras { position: relative; }
+details.info-outras > summary { list-style: none; cursor: pointer; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--accent-strong); color: var(--accent-strong); font: italic 700 12px/18px Georgia, serif; text-align: center; }
+details.info-outras > summary::-webkit-details-marker { display: none; }
+.info-pop { position: absolute; z-index: 20; left: 0; top: 26px; width: 340px; max-width: 80vw; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: 0 6px 18px rgba(23, 35, 31, .14); font-size: 13px; line-height: 1.5; }
+.info-pop p { margin: 6px 0 0; }
+.caixa-prazo { align-self: start; display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid #F0C9A9; border-radius: var(--radius); background: var(--accent-soft); }
+.caixa-prazo svg { width: 20px; height: 20px; color: var(--accent-strong); flex: none; margin-top: 2px; }
+.caixa-prazo-data { font-size: 18px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.caixa-prazo-nota { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+.caixa-prazo-sem { background: var(--surface-2); border-color: var(--line); }
+.caixa-prazo-sem svg { color: var(--muted); }
+.caixa-prazo-sem .caixa-prazo-data { font-size: 15px; }
+.painel-entrega-extra { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.painel-entrega-extra:empty { display: none; }
+@media (max-width: 760px) {
+  .campos-travados { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .meta-topo { grid-template-columns: 1fr; }
+}
+/* Seção 3 em cartões */
+.anexo-slot.evid-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0 12px; padding: 0; margin: 12px 0 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.anexo-slot.evid-card:last-child { border-bottom: 1px solid var(--line); }
+.evid-card.evid-recusado { border-color: #E8A39C; }
+.evid-card > .anexo-slot-info { grid-column: 1; grid-row: 1; flex: none; padding: 12px 16px 10px; font-size: 14px; font-weight: 700; }
+.evid-card > .anexo-slot-info .anexo-slot-apoio { font-weight: 400; font-size: 12.5px; margin-top: 3px; }
+.evid-etiqueta { grid-column: 2; grid-row: 1; padding: 12px 16px 0 0; }
+.evid-card > .anexo-slot-arquivos, .evid-card > .anexo-slot-form, .evid-card > .camf-no-cartao { grid-column: 1 / -1; }
+.evid-card > .anexo-slot-arquivos { display: flex; flex-direction: column; gap: 0; }
+.evid-card .anexo-slot-vazio { padding: 9px 16px; border-top: 1px solid var(--line-soft); }
+.arquivo-linha { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 9px 16px; border-top: 1px solid var(--line-soft); }
+.arquivo-info { min-width: 0; font-size: 13.5px; }
+.arquivo-info a { font-weight: 600; color: var(--accent-strong); overflow-wrap: anywhere; }
+.arquivo-desc { margin-top: 2px; font-size: 13px; color: var(--ink-soft); line-height: 1.45; }
+.arquivo-meta { margin-top: 2px; font-size: 11.5px; color: var(--muted); }
+.arquivo-linha .chip-x button { font-size: 12.5px; color: var(--muted); padding: 2px 4px; }
+.evid-card > .anexo-slot-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; border-top: 1px dashed var(--line); background: var(--paper); }
+.evid-card .anexo-desc-input { flex: 1 1 220px; min-width: 0; font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
+.camf-no-cartao { margin: 0 16px 12px; padding: 9px 12px; background: var(--warn-soft); border: 1px solid #E9CF97; border-radius: var(--radius); font-size: 13px; line-height: 1.5; color: var(--ink); }
+.camf-no-cartao .rotulo-mini { display: block; margin-bottom: 3px; color: var(--warn); }
+/* Notas (prévia) compacta */
+.nota-faixa { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px 24px; align-items: center; padding: 14px 18px; border-radius: var(--radius); background: var(--sidebar-b); color: #fff; }
+.nota-faixa-item { display: flex; gap: 26px; }
+.nota-faixa-n { font-size: 28px; font-weight: 800; line-height: 1; font-variant-numeric: lining-nums tabular-nums; }
+.nota-faixa-r { font-size: 11px; color: #C9D6DC; margin-top: 5px; text-transform: uppercase; letter-spacing: .04em; }
+.nota-faixa-comp { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.nota-faixa-comp div { background: rgba(255, 255, 255, .1); border-radius: var(--radius); padding: 6px 12px; font-size: 12.5px; color: #E2EBF0; font-variant-numeric: tabular-nums; }
+.nota-faixa-comp b { color: #fff; font-size: 14px; margin-left: 4px; }
+details.como-calcula { margin-top: 8px; font-size: 12.5px; color: var(--ink-soft); }
+details.como-calcula summary { cursor: pointer; color: var(--accent-strong); font-weight: 600; padding: 4px 0; }
+details.como-calcula ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }
+@media (max-width: 760px) { .nota-faixa { grid-template-columns: 1fr; } .nota-faixa-comp { justify-content: flex-start; } }
+/* Avaliação concluída (ficha da ATI) */
+.faixa-conclusao { margin-bottom: 16px; padding: 12px 16px; border: 1px solid #E9CF97; border-radius: var(--radius); background: var(--warn-soft); font-size: 13px; line-height: 1.5; color: var(--ink); }
+.faixa-conclusao > strong { display: block; font-size: 14px; color: var(--warn); margin-bottom: 2px; }
+.faixa-conclusao ul { margin: 4px 0 0; padding-left: 18px; }
+.faixa-conclusao-validada { background: var(--good-soft); border-color: #A9D1B3; }
+.faixa-conclusao-validada > strong { color: var(--good); }
+.faixa-conclusao-rejeitado { background: var(--bad-soft); border-color: #E8A39C; }
+.faixa-conclusao-rejeitado > strong { color: var(--bad); }
+.faixa-conclusao-incompleto { border-color: #E9CF97; }
+.faixa-conclusao-coment { margin-top: 10px; padding: 8px 10px; background: rgba(255, 255, 255, .7); border: 1px solid var(--line-soft); border-radius: var(--radius); }
+.faixa-conclusao-coment .rotulo-mini { display: block; margin-bottom: 3px; }

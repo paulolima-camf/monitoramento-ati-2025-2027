@@ -26,6 +26,28 @@
 <div class="revisao-grid">
 <div class="revisao-col-principal">
 
+{% comment %}Achado do João, 03/11/2026: na segunda rodada nada mostrava o que a ATI complementou.{% endcomment %}
+{% if alteracoes_ati %}
+<div class="panel">
+  <div class="panel-head"><div><h3>O que a ATI alterou desde a devolutiva de {{ ultima_devolucao|date:"d/m/Y" }}</h3></div></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Quando</th><th>Campo</th><th>Quem</th><th>De → Para</th></tr></thead>
+      <tbody>
+        {% for e in alteracoes_ati %}
+        <tr>
+          <td>{{ e.dt_edicao|date:"d/m H:i" }}</td>
+          <td>{{ e.campo_exibido }}</td>
+          <td>{{ e.quem_exibido }}</td>
+          <td>{% if e.campo|slice:":10" == "evidencia:" %}{% if e.valor_novo %}Anexou {{ e.valor_novo }}{% else %}Removeu {{ e.valor_anterior }}{% endif %}{% else %}{{ e.valor_anterior_exibido|default:"—"|truncatechars:80 }} → {{ e.valor_novo_exibido|default:"—"|truncatechars:80 }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
 <div class="panel">
   <div class="panel-body pad" style="display:flex;gap:28px;flex-wrap:wrap;">
     <div><div class="field-hint">Status do mês</div><strong>{{ registro.get_situacao_execucao_display|default:"—" }}</strong></div>
@@ -79,6 +101,7 @@
         <input type="checkbox" name="recusar_criterio_{{ info.criterio_qualidade_id }}" value="1" {% if info.recusado %}checked{% endif %}> Recusar critério
       </label>
       {% if info.legenda_recusa %}<div class="field-hint">{{ info.legenda_recusa }}</div>{% endif %}
+      {% if info.nova_apos_recusa %}<div class="aviso-correlacao">A ATI anexou evidência nova depois da recusa — reavalie este critério.</div>{% endif %}
       <textarea name="comentario_criterio_{{ info.criterio_qualidade_id }}" rows="2" placeholder="Comentário sobre este critério (visível pra ATI só depois de devolvida)" style="width:100%;margin-top:6px;box-sizing:border-box;">{{ info.comentario_item }}</textarea>
       {% if info.legenda_comentario %}<div class="field-hint">{{ info.legenda_comentario }}</div>{% endif %}
     </div>
@@ -91,6 +114,21 @@
         {% empty %}<span class="anexo-slot-vazio">nenhum documento extra</span>{% endfor %}
       </div>
     </div>
+
+    {% comment %}03/11/2026 (achado do João): o comentário da ATI sobre entregas e evidências — que também
+    é a contestação dela quando a CAMF revisa data/quantidade (item 8) — não aparecia em nenhuma tela da
+    CAMF, embora a ficha prometa à ATI que "a CAMF vê seu comentário na próxima revisão".{% endcomment %}
+    {% comment %}Nome único (pedido do João, 03/11/2026). Depois de uma devolutiva o campo volta limpo
+    para a ATI, então o que houver nele é desta complementação: ganha destaque e "novo".{% endcomment %}
+    {% if registro.comentario_entrega_ati %}
+    <div class="comentario-ati-entrega{% if ultima_devolucao %} aviso-correlacao{% endif %}">
+      <strong>Comentário da ATI sobre a entrega</strong>{% if ultima_devolucao %} <span class="pill pill-accent">novo</span>{% endif %}
+      <div>{{ registro.comentario_entrega_ati|linebreaksbr }}</div>
+    </div>
+    {% endif %}
+    {% for c in comentarios_anteriores %}
+    <div class="comentario-anterior"><span class="field-hint">Comentário anterior, até a devolutiva de {{ c.dt_edicao|date:"d/m/Y" }}:</span> {{ c.valor_anterior|linebreaksbr }}</div>
+    {% endfor %}
 
     <div class="form-grid" style="margin-top:16px;">
       <div class="campo-trio">
@@ -238,6 +276,26 @@
       <strong>Rejeitado zera todas as notas</strong> enquanto estiver selecionado (caso drástico — registro
       incoerente/sem condições de avaliação). Reversível: ao trocar pra outra avaliação, as notas voltam a ser
       calculadas da evidência real.
+    </div>
+    {% comment %}Desconsiderar na nota (03/11/2026): rascunho junto da revisão, vale ao devolver.{% endcomment %}
+    <div class="field">
+      {% if desconsideracao.confirmada_em %}
+      <label>Nota do trimestre</label>
+      <p class="field-hint"><span class="pill pill-muted">Desconsiderada</span> por {{ desconsideracao.confirmada_por.get_full_name|default:desconsideracao.confirmada_por.username }}
+        em {{ desconsideracao.confirmada_em|date:"d/m/Y" }} — "{{ desconsideracao.justificativa }}". Para voltar a contar, use "Reconsiderar" no
+        <a href="{% url 'portal:revisao_consolidado' %}?regiao={{ registro.regiao_id }}">Consolidado Trimestral</a>.</p>
+      {% else %}
+      <label><input type="checkbox" name="desconsiderar" value="1" form="form-revisao" {% if desconsideracao %}checked{% endif %}
+             onchange="document.getElementById('bloco-desconsiderar').hidden = !this.checked;">
+        Desconsiderar esta entrega na nota do trimestre</label>
+      <div id="bloco-desconsiderar" {% if not desconsideracao %}hidden{% endif %}>
+        <textarea name="justificativa_desconsiderar" rows="2" form="form-revisao" placeholder="Justificativa (obrigatória)">{{ desconsideracao.justificativa|default_if_none:"" }}</textarea>
+        <div class="field-hint">A ficha e a revisão ficam guardadas; só a nota sai da média do trimestre (nota e peso). Fica como rascunho e passa a valer
+          quando a revisão for devolvida à ATI (ou ao confirmar no Consolidado Trimestral).</div>
+        {% if aviso_par %}<div class="field-hint"><strong>Par com a meta {{ aviso_par }}:</strong> esta meta concluída e desconsiderada deixa de cobrar a
+          meta {{ aviso_par }} neste trimestre. Confira a {{ aviso_par }} também.</div>{% endif %}
+      </div>
+      {% endif %}
     </div>
     <div class="field-hint" style="background:#FFF8F1;border:1px solid #FDBA74;border-radius:8px;padding:10px 12px;">
       Salvar aqui NUNCA devolve nada pra ATI — fica rascunho interno, qualquer que seja a avaliação

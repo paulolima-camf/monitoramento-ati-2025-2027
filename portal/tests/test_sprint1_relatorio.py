@@ -99,7 +99,7 @@ class NotaDaCamfVoltaParaAti(CenarioDevolucao):
     def test_comentario_da_camf_fica_em_bloco_dedicado_nao_inline(self):
         """Item 2/9 (27/10/2026): comentário da CAMF por item (produto principal, critério, prazo,
         quantidade) deixa de ficar espremido na mesma linha do anexo — vira bloco próprio
-        (`.aviso-correlacao`), full-width, logo abaixo do slot/campo correspondente."""
+        (desde 04/11/2026, dentro do próprio cartão do item, `.camf-no-cartao`)."""
         from camf.models import registro_entrega_comentario_item
         reg = self._recusar_criterio_e_devolver(self._enviado())
         registro_entrega_comentario_item.objects.create(
@@ -107,9 +107,9 @@ class NotaDaCamfVoltaParaAti(CenarioDevolucao):
             comentario='Material ok, mas falta a assinatura na última página.',
             usuario=self.user_camf)
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
-        self.assertContains(r, '<div class="aviso-correlacao"><strong>Comentário da CAMF — '
-                               'produto principal:</strong> Material ok, mas falta a assinatura '
-                               'na última página.</div>')
+        self.assertContains(r, '<div class="camf-no-cartao"><span class="rotulo-mini">Comentário da CAMF — '
+                               'produto principal</span><div>Material ok, mas falta a assinatura '
+                               'na última página.</div></div>')
 
     def test_data_revisada_pela_camf_entra_na_nota_devolvida(self):
         reg = self._enviado()
@@ -552,3 +552,147 @@ class PreviaDePdf(MonitoramentoBase):
     def test_resto_do_sistema_continua_deny(self):
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'))
         self.assertEqual(r['X-Frame-Options'], 'DENY')
+
+
+class SegundaRodadaDaComplementacao(CenarioDevolucao):
+    """Achados do João no teste de 03/11/2026: depois da complementação a ficha não voltava para
+    uma nova devolutiva, nada mostrava o que a ATI mudou, a evidência nova no critério recusado
+    não mexia na nota e o comentário sobre a entrega vinha com o texto da rodada anterior."""
+
+    def _reenviar(self, reg):
+        self.entrar(self.user_nacab).post(reverse('portal:relatorio_enviar', args=[reg.pk]))
+        reg.refresh_from_db()
+        return reg
+
+    def test_reenvio_abre_nova_revisao_e_permite_segunda_devolutiva(self):
+        from camf.models import registro_entrega_historico
+        reg = self._recusar_criterio_e_devolver(self._enviado())
+        self.assertIsNotNone(reg.complementacao_prazo)
+        reg = self._reenviar(reg)
+        self.assertIsNotNone(reg.enviado_em)
+        self.assertIsNone(reg.complementacao_prazo)
+        self.assertEqual(reg.status, 'pendente')
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'status': 'validado'})
+        c.post(reverse('portal:revisao_devolver'), {
+            'periodo': '2026-09', 'devolver': [str(reg.pk)], 'prazo_dias': '10'})
+        self.assertEqual(registro_entrega_historico.objects.filter(
+            registro_entrega=reg, tipo_evento='revisado').count(), 2)
+
+    def test_devolutiva_arquiva_o_comentario_e_o_campo_volta_limpo(self):
+        reg = self._recusar_criterio_e_devolver(self._enviado(comentario_entrega_ati='Primeira versão.'))
+        self.assertIsNone(reg.comentario_entrega_ati)
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, '(referência):</span> Primeira versão.')
+        reg.comentario_entrega_ati = 'Anexei a lista que faltava.'
+        reg.save()
+        reg = self._reenviar(reg)
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertContains(r, 'Anexei a lista que faltava.')
+        self.assertContains(r, 'Comentário anterior, até a devolutiva de')
+
+    def test_evidencia_nova_no_criterio_recusado_volta_a_contar(self):
+        from camf.models import registro_entrega_criterio_revisao
+        from portal.revisao import notas_vigentes
+        reg = self._recusar_criterio_e_devolver(self._enviado())
+        self.assertEqual(notas_vigentes(reg)['nota_qualidade'], Decimal('0'))
+        registro_entrega_criterio_revisao.objects.filter(registro_entrega=reg).update(
+            dt_atualizacao=timezone.now() - timedelta(minutes=5))
+        registro_entrega_evidencia.objects.create(
+            registro_entrega=reg, tipo='criterio', criterio_qualidade_meta=self.criterio,
+            arquivo='atis/monitoramento/nova.pdf')
+        self.assertEqual(notas_vigentes(reg)['nota_qualidade'], Decimal('10'))
+        reg = self._reenviar(reg)
+        self.assertEqual(reg.nota_qualidade, Decimal('10'))
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertContains(r, 'evidência nova depois da recusa')
+        self.assertContains(r, '<span class="pill pill-accent">novo</span> nova.pdf')
+
+    def test_painel_do_que_a_ati_alterou_desde_a_devolutiva(self):
+        from camf.models import registro_entrega_edicao, registro_entrega_historico
+        reg = self._recusar_criterio_e_devolver(self._enviado())
+        # O painel só lista edição com dt_edicao ESTRITAMENTE maior que a devolutiva. As duas são
+        # auto_now_add e, criadas em sequência, o relógio do Windows pode dar o mesmo instante às
+        # duas — o painel some e o teste falha de vez em quando. Recua a devolutiva.
+        registro_entrega_historico.objects.filter(
+            registro_entrega=reg, tipo_evento='revisado').update(
+            dt_evento=timezone.now() - timedelta(minutes=5))
+        registro_entrega_edicao.objects.create(
+            registro_entrega=reg, usuario=self.user_nacab, campo='metodologia', origem='ati',
+            valor_anterior='antes', valor_novo='depois da complementação')
+        reg = self._reenviar(reg)
+        r = self.entrar(self.user_camf).get(reverse('portal:revisao_detalhe', args=[reg.pk]))
+        self.assertContains(r, 'O que a ATI alterou desde a devolutiva de')
+        self.assertContains(r, 'depois da complementação')
+
+    def test_ficha_mostra_quantidade_considerada_pela_camf(self):
+        """João, 03/11/2026: devolvida, a ficha mostrava a quantidade da ATI (280) e não a
+        considerada pela CAMF — agora o campo mostra a da CAMF, com a declarada ao lado; o valor da
+        ATI continua gravado (trilha)."""
+        reg = self._enviado()
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {
+            'status': 'incompleto', 'qtd_metas_aplicadas_revisada': '300'})
+        c.post(reverse('portal:revisao_devolver'), {
+            'periodo': '2026-09', 'devolver': [str(reg.pk)], 'prazo_dias': '10'})
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'value="300" disabled')
+        self.assertContains(r, 'Considerada pela CAMF · declarada pela ATI: 280')
+        reg.refresh_from_db()
+        self.assertEqual(reg.qtd_metas_aplicadas, Decimal('280'))
+
+
+class AvaliacaoConcluida(CenarioDevolucao):
+    """04/11/2026 (opção 1 aprovada): devolver com 0 dias conclui a avaliação sem complementação; a ATI
+    vê a faixa "Avaliação concluída" (também na validação, com o comentário geral da CAMF)."""
+
+    def _devolver(self, reg, status, dias, **extra):
+        c = self.entrar(self.user_camf)
+        c.post(reverse('portal:revisao_detalhe', args=[reg.pk]), {'status': status, **extra})
+        c.post(reverse('portal:revisao_devolver'), {
+            'periodo': '2026-09', 'devolver': [str(reg.pk)], 'prazo_dias': dias})
+        reg.refresh_from_db()
+        return reg
+
+    def test_zero_dias_conclui_incompleto_sem_reabrir(self):
+        from camf.models import registro_entrega_historico
+        reg = self._devolver(self._enviado(), 'incompleto', '0', qtd_metas_aplicadas_revisada='120',
+                             comentario='As listas somam 120 participantes.')
+        self.assertIsNotNone(reg.enviado_em)
+        self.assertIsNone(reg.complementacao_prazo)
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'Avaliação concluída · Incompleto, sem complementação')
+        self.assertContains(r, 'As listas somam 120 participantes.')
+        self.assertContains(r, 'Quantidade considerada pela CAMF: 120')
+        # não volta para a fila de devolução
+        self.entrar(self.user_camf).post(reverse('portal:revisao_devolver'), {
+            'periodo': '2026-09', 'devolver': [str(reg.pk)], 'prazo_dias': '10'})
+        self.assertEqual(registro_entrega_historico.objects.filter(
+            registro_entrega=reg, tipo_evento='revisado').count(), 1)
+
+    def test_validada_mostra_faixa_e_comentario_geral(self):
+        reg = self._devolver(self._enviado(), 'validado', '10', comentario='Tudo confere.')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertContains(r, 'Avaliação concluída · Validada pela CAMF')
+        self.assertContains(r, 'Tudo confere.')
+
+    def test_com_prazo_continua_reabrindo(self):
+        reg = self._devolver(self._enviado(), 'incompleto', '10', qtd_metas_aplicadas_revisada='120')
+        self.assertIsNone(reg.enviado_em)
+        self.assertIsNotNone(reg.complementacao_prazo)
+
+
+class TopoNaCriacaoPelaLinha(MonitoramentoBase):
+    """Achado do João, 04/11/2026: ao clicar numa meta sem ficha, a criação abria com o layout antigo."""
+
+    def test_link_da_linha_abre_com_o_topo_novo(self):
+        meta_prazo.objects.create(meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        url = reverse('portal:relatorio_novo') + f'?regiao={self.r3.id}&mes=2026-09&meta={self.meta_pad.id}'
+        r = self.entrar(self.user_nacab).get(url)
+        self.assertContains(r, 'id="topo-pre-criacao"')
+        self.assertContains(r, '15/09/2026')
+
+    def test_sem_os_tres_dados_fica_a_busca_com_seletores(self):
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_novo'))
+        self.assertNotContains(r, 'id="topo-pre-criacao"')
+        self.assertContains(r, 'id="plano-tipo"')

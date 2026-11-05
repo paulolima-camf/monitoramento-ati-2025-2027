@@ -10,7 +10,7 @@ outra ATI recebe 404; a CAMF baixa).
 import io
 import tempfile
 import zipfile
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest import mock
 from decimal import Decimal
 
@@ -1107,7 +1107,7 @@ class IndicadorPanorama(MonitoramentoBase):
         self._com_entrega_datada()
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
         self.assertContains(r, '22/10/2026')
-        self.assertContains(r, 'prazo-trimestre')
+        self.assertContains(r, 'prazo-tri')  # linha do tempo do prazo (04/11/2026)
 
     def test_ver_nota_do_trimestre_mostra_meta_concluida(self):
         """Fase 6, item H (19/10/2026) — a própria ATI vê a síntese do trimestre corrente, mesmo
@@ -1185,16 +1185,49 @@ class IndicadorPanorama(MonitoramentoBase):
         self.assertNotIn('Disponível a partir de', quadro)
 
     def test_entrega_de_mes_futuro_fica_nao_clicavel(self):
-        """Um mês que ainda nem começou (dentro do mesmo trimestre, mas depois do mês corrente)
-        continua indisponível — "Disponível a partir de `<mês>`", sem link, com destaque visual
-        de linha desabilitada (pedido do João, 23/10/2026)."""
+        """Um mês que ainda nem começou, com a JANELA da entrega ainda fechada, continua
+        indisponível — "Disponível a partir de <mês>" (o mês, não a data do vencimento, desde
+        03/11/2026), sem link, com destaque visual de linha desabilitada (pedido do João,
+        23/10/2026). Duas entregas no trimestre: a de 15/12 só abre depois do mês da de 31/10.
+        Data fixada em outubro: com a data real, o teste quebrou em 01/11/2026."""
         meta_prazo.objects.create(
-            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-11-15')
-        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-31')
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=3, data_prevista='2026-12-15')
+        with mock.patch('django.utils.timezone.now', return_value=datetime(2026, 10, 20, 12, 0)):
+            r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
         quadro = r.content.decode().split('Ver nota do trimestre', 1)[1].split('</details>', 1)[0]
-        self.assertIn('Disponível a partir de 15/11/2026', quadro)
+        self.assertIn('Disponível a partir de Dezembro de 2026', quadro)
         self.assertIn('linha-indisponivel', quadro)
         self.assertNotIn('linha-alerta', quadro)  # provisório, não é alerta vermelho
+
+    def test_entrega_futura_com_janela_aberta_ja_pode_registrar(self):
+        """Achado do João, 03/11/2026: a tabela de fichas já deixa registrar (janela aberta, "Vence
+        em 15/11") — o quadro não pode dizer "Disponível a partir de"; a linha abre a ficha do mês
+        corrente e não entra na média."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-11-15')
+        with mock.patch('django.utils.timezone.now', return_value=datetime(2026, 10, 20, 12, 0)):
+            r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        quadro = r.content.decode().split('Ver nota do trimestre', 1)[1].split('</details>', 1)[0]
+        self.assertIn('Vence em 15/11 · já pode registrar o andamento', quadro)
+        self.assertNotIn('Disponível a partir de', quadro)
+        self.assertNotIn('linha-indisponivel', quadro)
+        self.assertIn(f'mes=2026-10&meta={self.meta_pad.id}', quadro)
+
+    def test_entrega_futura_mostra_ficha_aberta_antes(self):
+        """Ficha "Em andamento" registrada em outubro para a entrega de 15/11 aparece na linha."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-11-15')
+        registro_entrega.objects.create(
+            id_externo='jan1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-10', dt_prevista='2026-11-15', n_entrega=2,
+            situacao_execucao='em_andamento')
+        with mock.patch('django.utils.timezone.now', return_value=datetime(2026, 10, 20, 12, 0)):
+            r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        quadro = r.content.decode().split('Ver nota do trimestre', 1)[1].split('</details>', 1)[0]
+        self.assertIn('Vence em 15/11 · registrada em Outubro de 2026', quadro)
+        self.assertIn('Em andamento/', quadro)
 
     def test_sem_registro_nao_usa_cor_de_alerta(self):
         """Achado do João, 23/10/2026: "Em branco/Sem Registro" (provisório) estava usando a mesma
@@ -1802,6 +1835,21 @@ class CarryOverAtrasada(MonitoramentoBase):
         self.assertEqual(reg.periodo_avaliatorio, '2026-09')
         self.assertEqual(regras.nota_prazo(reg), Decimal('0'))  # bem fora do período avaliatório
 
+    def test_concluida_no_proprio_mes_e_enviada_depois_nao_vira_atrasada(self):
+        """Achado do João, 03/11/2026 (NACAB, meta 5 mensal e PI-3): ficha de setembro Concluída no
+        prazo e enviada só no mês seguinte não é carry-over — não aparece em outubro."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-30')
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista='2026-10-31')
+        registro_entrega.objects.create(
+            id_externo='nativo_ok', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            dt_prevista='2026-09-30', dt_entrega='2026-09-25', enviado_em=timezone.now())
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        self.assertNotContains(r, 'atrasada desde Setembro')
+        self.assertNotContains(r, 'Atrasada desde Setembro')
+
     def test_registrar_atrasada_mostra_mes_fixo_e_grava_no_original(self):
         meta_prazo.objects.create(
             meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
@@ -2058,7 +2106,7 @@ class ReorganizacaoSemData(MonitoramentoBase):
         self.assertContains(r, 'Disponível a partir de')
         self.assertNotContains(r, 'class="linha-clicavel"')
         # e não conta no "X de Y preenchidas" do cabeçalho — só é prevista, não está na janela.
-        self.assertContains(r, '<strong>0 de 0</strong> preenchidas')
+        self.assertNotContains(r, 'Preenchimento do mês')  # sem meta ativa, o cartão não aparece (04/11/2026)
 
     def test_meta_mista_aparece_em_sob_demanda_pela_entrega_sem_data(self):
         meta_prazo.objects.create(
@@ -2130,7 +2178,7 @@ class OrdenacaoNumericaPanorama(MonitoramentoBase):
         # Só a tabela do panorama mensal (depois do quadro "Ver nota do trimestre", que também
         # pode citar os mesmos códigos de meta — 22/10/2026, achado ao mudar a célula "ID Meta"
         # pra só o código, sem a descrição junto, o que passou a bater `>10<` de lá também).
-        html = r.content.decode().split('</details>', 1)[1]
+        html = r.content.decode().split('Ver nota do trimestre', 1)[1].split('</details>', 1)[1]
         self.assertLess(html.index('>7<'), html.index('>10<'))   # "7" vem ANTES de "10"
 
 

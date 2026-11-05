@@ -130,3 +130,45 @@ class GrupoCriadoPeloSeed(CenarioDevolucao):
         with self.assertRaises(SystemExit):
             call_command('seed_grupos_permissoes', '--check', stdout=StringIO(), stderr=StringIO())
         self.assertFalse(Group.objects.filter(name=GRUPO_GESTOR_ATI).exists())
+
+
+class EnvioEmLote(CenarioDevolucao):
+    """04/11/2026 (mockup aprovado): o gestor envia várias fichas de uma vez pela tela Relatório
+    mensal — mesma regra do envio de uma ficha."""
+
+    def _rascunhos(self):
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2026-09-15')
+        return [registro_entrega.objects.create(
+            id_externo=f'lote{i}', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio=f'2026-0{i}',
+            situacao_execucao='nao_iniciada', situacao_prazo='dentro') for i in (8, 9)]
+
+    def test_gestor_envia_varias_de_uma_vez(self):
+        regs = self._rascunhos()
+        r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_enviar_lote'), {
+            'mes': '2026-09', 'registros': [str(x.pk) for x in regs]}, follow=True)
+        self.assertContains(r, '2 ficha(s) enviada(s)')
+        for x in regs:
+            x.refresh_from_db()
+            self.assertIsNotNone(x.enviado_em)
+            self.assertTrue(registro_entrega_historico.objects.filter(
+                registro_entrega=x, tipo_evento='enviado', usuario=self.user_nacab).exists())
+
+    def test_analista_nao_envia_em_lote(self):
+        regs = self._rascunhos()
+        r = self.entrar(self.analista_nacab).post(reverse('portal:relatorio_enviar_lote'), {
+            'mes': '2026-09', 'registros': [str(x.pk) for x in regs]}, follow=True)
+        self.assertContains(r, 'gestor da ATI')
+        self.assertFalse(registro_entrega.objects.filter(pk__in=[x.pk for x in regs], enviado_em__isnull=False).exists())
+
+    def test_lote_ignora_ficha_ja_enviada_e_de_outra_ati(self):
+        regs = self._rascunhos()
+        enviada = self._enviado(id_externo='ja')
+        momento = enviada.enviado_em
+        self.entrar(self.user_nacab).post(reverse('portal:relatorio_enviar_lote'), {
+            'registros': [str(regs[0].pk), str(enviada.pk), '999999']})
+        enviada.refresh_from_db()
+        self.assertEqual(enviada.enviado_em, momento)
+        regs[0].refresh_from_db()
+        self.assertIsNotNone(regs[0].enviado_em)

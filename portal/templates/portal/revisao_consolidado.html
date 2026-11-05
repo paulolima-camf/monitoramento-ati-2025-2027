@@ -1,4 +1,5 @@
 {% extends 'portal/_base_app.html' %}
+{% load portal_extras %}
 {% block titulo %}Consolidado Trimestral{% endblock %}
 {% block titulo_pagina %}Consolidado Trimestral{% endblock %}
 {% block subtitulo_pagina %}{{ regiao_sel.codigo|default:"—" }} · {{ periodo_sel|default:"—" }}{% endblock %}
@@ -51,7 +52,7 @@
       <thead><tr><th>ID Meta</th><th>Prazo</th><th>Execução/Status</th><th>Nota (contribuição)</th><th>Peso</th><th></th></tr></thead>
       <tbody>
         {% for l in b.linhas %}
-        <tr {% if l.definitivo %}class="linha-alerta"{% endif %}>
+        <tr {% if l.definitivo and not l.desconsiderada %}class="linha-alerta"{% endif %}>
           {% if l.tipo == 'registro' %}
           <td><a href="{% url 'portal:revisao_detalhe' l.reg.pk %}" title="{{ l.reg.meta_padrao_monitoramento.descricao }}">{{ l.reg.meta_padrao_monitoramento.codigo }}</a></td>
           <td>{{ l.reg.dt_prevista|date:"d/m/Y"|default:l.reg.periodo_avaliatorio }}</td>
@@ -62,38 +63,28 @@
             {% elif l.reg.status == 'rejeitado' %}<span class="pill pill-bad">Rejeitado{% if l.reg.complementacao_prazo is None %} (rascunho){% endif %}</span>
             {% elif l.reg.enviado_em %}<span class="pill pill-accent" title="Enviado — aguardando revisão da CAMF.">Pendente</span>
             {% else %}<span class="pill pill-muted" title="Ainda não enviado.">Pendente</span>{% endif %}
+            {% if l.desconsiderada %}<span class="pill pill-muted" title="{{ l.desconsideracao.justificativa }}">Desconsiderada</span>{% endif %}
           </td>
-          <td>{% if l.atrasada_demais %}<span class="pill pill-bad" title="Entregue após o prazo contratual — contribuição travada em 0 pra este trimestre">0 — entregue após o prazo</span>{% else %}{{ l.reg.nota_item|default_if_none:"—" }}{% endif %}</td>
+          <td>{% if l.desconsiderada %}<span class="field-hint">fora da nota</span>{% elif l.atrasada_demais %}<span class="pill pill-bad" title="Entregue após o prazo contratual — contribuição travada em 0 pra este trimestre">0 — entregue após o prazo</span>{% else %}{{ l.reg.nota_item|default_if_none:"—" }}{% endif %}</td>
           <td>{{ l.peso }}</td>
-          <td></td>
+          <td>{% include 'portal/_desconsiderar_acao.html' with pode=True %}</td>
           {% else %}
           <td title="{{ l.meta.descricao }}">{{ l.meta.codigo }}</td>
           <td>{{ l.data_prevista|date:"d/m/Y"|default:l.periodo }}</td>
           <td colspan="1">
             {% if l.registro and l.registro.situacao_execucao %}{{ l.registro.get_situacao_execucao_display }}/{% endif %}
-            {% if not l.disponivel %}<span class="pill pill-muted" title="Prazo ainda não chegou — prévia informativa.">Disponível a partir de {{ l.data_prevista|date:"d/m/Y" }}</span>
+            {% if l.janela_aberta %}<span class="pill pill-muted" title="O prazo ainda não chegou, mas a ATI já pode registrar o andamento.">Vence em {{ l.data_prevista|date:"d/m" }} · janela aberta</span>
+            {% elif not l.disponivel %}<span class="pill pill-muted" title="Prazo ainda não chegou — prévia informativa.">Disponível a partir de {{ l.data_prevista|mes_extenso }}</span>
             {% elif l.situacao == 'nao_entregue' and l.definitivo %}<span class="pill pill-bad" title="Prazo contratual já vencido — trava a nota em 0 pra sempre neste trimestre.">Não entregue</span>
             {% elif l.situacao == 'nao_entregue' %}<a href="{% url 'portal:revisao_individual' l.registro.pk %}"><span class="pill pill-muted" title="Rascunho da ATI existe, ainda não concluído — nota 0 por ora, mas vira nota real sozinha se for concluída antes do prazo contratual.">Não entregue</span></a>
             {% else %}<span class="pill pill-muted" title="Mês já vencido, nenhum registro da ATI ainda — provisório, dá tempo até o prazo contratual acima.">Em branco/Sem Registro</span>{% endif %}
+            {% if l.desconsiderada %}<span class="pill pill-muted" title="{{ l.desconsideracao.justificativa }}">Desconsiderada</span>{% endif %}
             {% if l.observacao %}<div class="field-hint">{{ l.observacao }}</div>{% endif %}
           </td>
-          <td>{{ l.nota_contribuicao|default_if_none:"—" }}</td>
+          <td>{% if l.desconsiderada %}<span class="field-hint">fora da nota</span>{% else %}{{ l.nota_contribuicao|default_if_none:"—" }}{% endif %}</td>
           <td>{{ l.peso }}</td>
           <td>
-            {% if l.definitivo %}
-            <details>
-              <summary class="field-hint" style="cursor:pointer;">Desconsiderar</summary>
-              <form method="post" action="{% url 'portal:revisao_desconsiderar' %}" class="inline-form" style="margin-top:6px;">
-                {% csrf_token %}
-                <input type="hidden" name="regiao" value="{{ regiao_sel.id }}">
-                <input type="hidden" name="periodo" value="{{ periodo_sel }}">
-                <input type="hidden" name="meta_id" value="{{ l.meta.id }}">
-                <input type="hidden" name="periodo_meta" value="{{ l.periodo }}">
-                <textarea name="justificativa" rows="2" style="width:220px;" placeholder="Justificativa (obrigatória)" required></textarea>
-                <button type="submit" class="btn btn-ghost btn-sm">Tirar do cálculo deste trimestre</button>
-              </form>
-            </details>
-            {% endif %}
+            {% include 'portal/_desconsiderar_acao.html' with pode=l.disponivel %}
           </td>
           {% endif %}
         </tr>
