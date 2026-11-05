@@ -609,8 +609,14 @@ class SegundaRodadaDaComplementacao(CenarioDevolucao):
         self.assertContains(r, '<span class="pill pill-accent">novo</span> nova.pdf')
 
     def test_painel_do_que_a_ati_alterou_desde_a_devolutiva(self):
-        from camf.models import registro_entrega_edicao
+        from camf.models import registro_entrega_edicao, registro_entrega_historico
         reg = self._recusar_criterio_e_devolver(self._enviado())
+        # O painel só lista edição com dt_edicao ESTRITAMENTE maior que a devolutiva. As duas são
+        # auto_now_add e, criadas em sequência, o relógio do Windows pode dar o mesmo instante às
+        # duas — o painel some e o teste falha de vez em quando. Recua a devolutiva.
+        registro_entrega_historico.objects.filter(
+            registro_entrega=reg, tipo_evento='revisado').update(
+            dt_evento=timezone.now() - timedelta(minutes=5))
         registro_entrega_edicao.objects.create(
             registro_entrega=reg, usuario=self.user_nacab, campo='metodologia', origem='ati',
             valor_anterior='antes', valor_novo='depois da complementação')
