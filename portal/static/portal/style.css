@@ -989,6 +989,16 @@ td.col-sel { cursor: pointer; }
 td.col-sel input.sel-lote { width: 16px; height: 16px; accent-color: var(--accent-strong); cursor: pointer; }
 td.col-sel:has(input:disabled) { cursor: default; }
 td.col-sel input.sel-lote-off { width: 16px; height: 16px; cursor: not-allowed; opacity: .4; }
+/* 05/11/2026 — duas pessoas na mesma ficha: campo de texto que outra pessoa está editando fica
+   cinza, sem edição, com a frase "Usuário X está editando esse campo" logo abaixo. */
+textarea.campo-em-edicao { background: color-mix(in srgb, var(--ink) 13%, var(--surface)); color: var(--muted); border-color: color-mix(in srgb, var(--ink) 25%, var(--surface)); cursor: not-allowed; }
+.edicao-aviso { margin-top: 4px; }
+.edicao-aviso-trava { color: var(--warn); font-weight: 600; }
+.edicao-rascunho { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; padding: 6px 10px; border: 1px solid var(--line); background: var(--warn-soft); color: var(--ink); font-size: 13px; }
+.edicao-rascunho[hidden], .edicao-aviso[hidden], .edicao-aviso-geral[hidden] { display: none; }
+.edicao-restaurar, .edicao-descartar { white-space: nowrap; }
+.edicao-aviso-geral { position: fixed; right: 16px; bottom: 16px; z-index: 50; max-width: 520px; margin: 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; border: 1px solid var(--line); }
+@media (max-width: 600px) { .edicao-aviso-geral { left: 16px; max-width: none; } }
 /* 05/11/2026: no relatório mensal só a descrição abre a ficha — a cor no hover mostra que é clicável. */
 a.link-meta { text-decoration: none; }
 a.link-meta:hover, a.link-meta:focus-visible { color: var(--accent-strong); text-decoration: underline; text-underline-offset: 2px; }

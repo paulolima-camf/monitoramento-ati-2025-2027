@@ -38,6 +38,7 @@ from camf.models import (criterio_qualidade_meta, meta_padrao_monitoramento,
                          registro_entrega_historico)
 
 from .views import e_gestor, escopo_do_usuario, instituicoes_do_usuario, msg_so_gestor
+from . import edicao_campo
 
 # Campos de texto do relatório (nome do input = nome do campo no model).
 CAMPOS_TEXTO = ['justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos',
@@ -911,8 +912,16 @@ def relatorio_enviar_view(request, pk):
     evento 'enviado' do histórico."""
     insts = instituicoes_do_usuario(request.user)
     registro = get_object_or_404(_registros_da_conta(insts), pk=pk)
+    outros = edicao_campo.travas_ativas(registro, excluir_usuario=request.user)
     if request.method == 'POST' and not e_gestor(request.user):
         messages.error(request, msg_so_gestor('O envio para a CAMF é feito pelo gestor da ATI.'))
+    elif request.method == 'POST' and registro.enviado_em is None and outros:
+        # 05/11/2026: depois do envio a ficha trava, e o texto que a outra pessoa ainda está
+        # digitando seria recusado — o envio espera ela terminar.
+        messages.error(request, 'Ainda não dá para enviar: ' + edicao_campo.aviso_travas(outros)
+                       + '. Aguarde a pessoa terminar de digitar (o campo libera sozinho em até 1 minuto parado).')
+        if request.POST.get('voltar') == 'ficha':
+            return redirect('portal:relatorio_editar', pk=pk)
     elif request.method == 'POST' and registro.enviado_em is None:
         faltando = _enviar_registro(registro, request.user)
         if faltando:
@@ -964,14 +973,21 @@ def relatorio_enviar_lote_view(request):
         return redirect(volta)
     insts = instituicoes_do_usuario(request.user)
     ids = {int(x) for x in request.POST.getlist('registros') if x.isdigit()}
-    enviadas, incompletas = 0, []
+    enviadas, incompletas, em_edicao = 0, [], []
     for registro in _registros_da_conta(insts).filter(pk__in=ids, enviado_em__isnull=True):
+        # 05/11/2026: ficha com campo aberto por outra pessoa fica de fora do lote.
+        if edicao_campo.travas_ativas(registro, excluir_usuario=request.user):
+            em_edicao.append(registro.meta_padrao_monitoramento.codigo)
+            continue
         if _enviar_registro(registro, request.user):
             incompletas.append(registro.meta_padrao_monitoramento.codigo)
         enviadas += 1
-    if not enviadas:
+    if em_edicao:
+        messages.warning(request, 'Não enviada(s) porque alguém ainda está digitando: Meta '
+                         + ', '.join(em_edicao) + '. Envie de novo quando a pessoa terminar.')
+    if not enviadas and not em_edicao:
         messages.info(request, 'Nenhuma ficha enviada: selecione ao menos uma ficha pronta para envio.')
-    else:
+    elif enviadas:
         texto = f'{enviadas} ficha(s) enviada(s) à CAMF — a edição fica travada até a revisão.'
         if incompletas:
             texto += ' Enviada(s) como incompleta(s): Meta ' + ', '.join(incompletas) + '.'
@@ -1337,6 +1353,67 @@ def relatorio_heartbeat_view(request, pk):
     return JsonResponse({'ok': True})
 
 
+def _ficha_editavel_json(request, pk):
+    """Mesma régua do heartbeat para as rotas JSON da edição por campo (05/11/2026): só POST, só
+    ficha da conta, só quem pode editar. Devolve `(registro, None)` ou `(None, JsonResponse)`."""
+    if request.method != 'POST':
+        return None, JsonResponse({'ok': False}, status=405)
+    insts = instituicoes_do_usuario(request.user)
+    registro = get_object_or_404(_registros_da_conta(insts), pk=pk)
+    if _inst_unica(insts) is None:
+        return None, JsonResponse({'ok': False}, status=403)
+    if registro.enviado_em is not None:
+        return None, JsonResponse({'ok': False, 'enviado': True}, status=409)
+    return registro, None
+
+
+@login_required(login_url='portal:login')
+def relatorio_campo_view(request, pk):
+    """Um campo de texto da ficha (05/11/2026, `portal/edicao_campo.py`): `acao` = `pegar` (ao
+    clicar no campo), `soltar` (ao sair dele, ou `campo` vazio = todos, ao fechar a aba) ou
+    `salvar` (2 s depois de parar de digitar — grava SÓ este campo)."""
+    registro, erro = _ficha_editavel_json(request, pk)
+    if erro:
+        return erro
+    acao, campo = request.POST.get('acao'), request.POST.get('campo') or ''
+    if acao == 'soltar':
+        edicao_campo.soltar(registro, request.user, campo or None)
+        return JsonResponse({'ok': True})
+    if campo not in edicao_campo.CAMPOS_TRAVAVEIS:
+        return JsonResponse({'ok': False}, status=400)
+    # Devolvida como "Incompleto" (US-5.5): só a contestação (`comentario_entrega_ati`) é editável.
+    if _criterios_editaveis_na_devolucao(registro) is not None and campo != 'comentario_entrega_ati':
+        return JsonResponse({'ok': False}, status=403)
+    if acao == 'pegar':
+        ok, dono = edicao_campo.pegar(registro, campo, request.user)
+        return JsonResponse({'ok': ok} if ok else {'ok': False, 'frase': edicao_campo.frase(dono)})
+    if acao == 'salvar':
+        r = edicao_campo.salvar_campo(registro, campo, request.POST.get('valor'),
+                                      request.POST.get('base'), request.user, _registrar_edicoes)
+        if r['ok']:
+            r['hora'] = edicao_campo.hora(timezone.now())
+        return JsonResponse(r)
+    return JsonResponse({'ok': False}, status=400)
+
+
+@login_required(login_url='portal:login')
+def relatorio_estado_view(request, pk):
+    """Consulta da tela a cada ~5 s (05/11/2026): quem está com qual campo e os valores atuais.
+    `campo` + `ativo=1` = a pessoa está digitando nesse campo há menos de 1 minuto: renova o
+    bloqueio dela (ou o retoma, se venceu e ninguém pegou)."""
+    registro, erro = _ficha_editavel_json(request, pk)
+    if erro:
+        return erro
+    campo = request.POST.get('campo') or ''
+    minha = None
+    if campo in edicao_campo.CAMPOS_TRAVAVEIS and request.POST.get('ativo') == '1':
+        ok, _dono = edicao_campo.pegar(registro, campo, request.user)
+        minha = campo if ok else None
+    dados = edicao_campo.estado(registro, request.user)
+    dados['minha'] = minha
+    return JsonResponse(dados)
+
+
 @login_required(login_url='portal:login')
 def relatorio_editar_view(request, pk):
     insts = instituicoes_do_usuario(request.user)
@@ -1356,25 +1433,33 @@ def relatorio_editar_view(request, pk):
 
     erros = []
     if request.method == 'POST' and pode_editar:
-        # Aviso de sobrescrita (item 3b, 27/10/2026) — mesmo padrão já usado do lado CAMF
-        # (`portal/revisao.py`): `dt_atualizacao` (já existe, auto_now) como token de versão, sem
-        # schema novo. Só bloqueia quando o token veio preenchido — os mini-formulários de
-        # evidência (forms separados, sem esse campo) não são afetados.
-        token_esperado = request.POST.get('dt_atualizacao_esperada', '')
-        if token_esperado and token_esperado != registro.dt_atualizacao.isoformat():
-            messages.warning(request, 'Outra pessoa salvou este relatório enquanto você editava — '
-                                      'confira o que mudou (seção "Edições de campo") antes de salvar de novo.')
-            return redirect('portal:relatorio_editar', pk=pk)
         acao = request.POST.get('acao')
-        if criterios_editaveis is not None and acao not in (
-                'evidencia', 'remover_evidencia', 'declarar_atendido_por_produto'):
+        mini_formulario = acao in ('evidencia', 'remover_evidencia', 'declarar_atendido_por_produto')
+        if request.POST.get('mesclar') == '1':
+            # 05/11/2026 (duas pessoas na mesma ficha, `portal/edicao_campo.py`): a tela manda
+            # junto o que o banco tinha quando ela carregou, e só vale o que a pessoa MUDOU — o
+            # resto fica com o valor atual do banco. Substitui o aviso de sobrescrita abaixo, que
+            # recusava o "Salvar" inteiro sempre que outra pessoa tinha salvo qualquer coisa.
+            post = edicao_campo.mesclar_post(request.POST, registro, request.user,
+                                             formulario_completo=not mini_formulario)
+        else:
+            # Tela aberta antes de 05/11 (sem `mesclar`): aviso de sobrescrita do item 3b
+            # (27/10/2026) — `dt_atualizacao` como token de versão. Só bloqueia quando o token
+            # veio preenchido; os mini-formulários de evidência não têm esse campo.
+            token_esperado = request.POST.get('dt_atualizacao_esperada', '')
+            if token_esperado and token_esperado != registro.dt_atualizacao.isoformat():
+                messages.warning(request, 'Outra pessoa salvou este relatório enquanto você editava — '
+                                          'confira o que mudou (seção "Edições de campo") antes de salvar de novo.')
+                return redirect('portal:relatorio_editar', pk=pk)
+            post = request.POST
+        if criterios_editaveis is not None and not mini_formulario:
             # "Salvar rascunho" na devolução restrita (US-5.5): os campos travados não mudam, e o
             # que é editável (anexo de critério recusado) já foi gravado ao anexar.
             # Item 8 (contestação, 27/10/2026): `comentario_entrega_ati` é a única exceção a essa
             # trava — serve pra ATI contestar por escrito prazo/quantidade revisados pela CAMF sem
             # poder sobrescrever os valores já oficializados.
-            if 'comentario_entrega_ati' in request.POST:
-                novo = (request.POST.get('comentario_entrega_ati') or '').strip() or None
+            if 'comentario_entrega_ati' in post:
+                novo = (post.get('comentario_entrega_ati') or '').strip() or None
                 if novo != registro.comentario_entrega_ati:
                     antigo = {'comentario_entrega_ati': registro.comentario_entrega_ati}
                     registro.comentario_entrega_ati = novo
@@ -1388,8 +1473,8 @@ def relatorio_editar_view(request, pk):
             if bloqueio:
                 messages.error(request, bloqueio)
                 return redirect('portal:relatorio_editar', pk=pk)
-        elif acao in ('evidencia', 'remover_evidencia', 'declarar_atendido_por_produto'):
-            _autosave_pendente(registro, request.POST, request.user)
+        elif mini_formulario:
+            _autosave_pendente(registro, post, request.user)
         if acao == 'evidencia':
             erros = _adicionar_evidencia(request, registro)
             if not erros:
@@ -1446,8 +1531,8 @@ def relatorio_editar_view(request, pk):
             # mudarem no caminho, sem duplicar lógica.
             valores_antigos_ati = {c: getattr(registro, c) for c in CAMPOS_AUDITADOS_ATI}
             with transaction.atomic():
-                _aplicar_campos(registro, request.POST)
-                registro.periodo_avaliatorio = (request.POST.get('periodo_avaliatorio')
+                _aplicar_campos(registro, post)
+                registro.periodo_avaliatorio = (post.get('periodo_avaliatorio')
                                                 or registro.periodo_avaliatorio)[:30]
                 registro.preenchido_por = request.user
                 # Qual processo decisório (meta 7/17/14, achado do João 14/10/2026): diferente de
@@ -1456,7 +1541,7 @@ def relatorio_editar_view(request, pk):
                 rotulos_meta = list(meta_prazo.objects.filter(
                     meta_padrao_monitoramento=registro.meta_padrao_monitoramento, rotulo__isnull=False))
                 if rotulos_meta:
-                    n_escolhido = request.POST.get('entrega_rotulo')
+                    n_escolhido = post.get('entrega_rotulo')
                     if n_escolhido and any(str(p.n_entrega) == n_escolhido for p in rotulos_meta):
                         registro.n_entrega = int(n_escolhido)
                 # Voltar Execução pra "— escolha —" (pedido do João, 22/10/2026, achado real: os
@@ -1509,7 +1594,7 @@ def relatorio_editar_view(request, pk):
                     registro_entrega_atividade.objects.filter(registro_entrega=registro).delete()
                     registro_entrega_espaco.objects.filter(registro_entrega=registro).delete()
                 else:
-                    _sincronizar_vinculos(registro, inst, request.POST)
+                    _sincronizar_vinculos(registro, inst, post)
             if ficou_em_branco:
                 msg_branco = ('Relatório salvo — como a Execução voltou pra "— escolha —", a '
                               'ficha foi esvaziada (textos, entrega, evidências e vínculos '
@@ -1538,6 +1623,11 @@ def relatorio_editar_view(request, pk):
             if faltando:
                 messages.warning(request, 'Ainda falta preencher: '
                                  + ', '.join(f['rotulo'] for f in faltando) + '.')
+            # 05/11/2026: quem salva fica sabendo quem mais está com campo aberto nesta ficha.
+            outros = edicao_campo.travas_ativas(registro, excluir_usuario=request.user)
+            if outros:
+                messages.info(request, 'Atenção: ' + edicao_campo.aviso_travas(outros)
+                              + ' — o texto será salvo quando a pessoa terminar de digitar.')
             return redirect('portal:relatorio_editar', pk=pk)
 
     # Indicador de presença "Em preenchimento" (item 3b, 27/10/2026): quem já tinha a ficha
@@ -1717,6 +1807,17 @@ def relatorio_editar_view(request, pk):
         'editando': True, 'registro': registro, 'erros': erros, 'dados': dados,
         'dt_atualizacao_token': registro.dt_atualizacao.isoformat(),
         'quem_esta_editando': quem_esta_editando,
+        # Edição por campo (05/11/2026): o que o banco tem agora (a "base" que a tela manda de volta
+        # ao salvar) e quem já está com algum campo — a tela pinta de cinza antes do primeiro clique.
+        'edicao_config': {
+            'url_campo': reverse('portal:relatorio_campo', args=[registro.pk]),
+            'url_estado': reverse('portal:relatorio_estado', args=[registro.pk]),
+            'base': edicao_campo.valores_atuais(registro),
+            'travas': {c: edicao_campo.frase(u) for c, u in
+                       edicao_campo.travas_ativas(registro, excluir_usuario=request.user).items()},
+            'campos': edicao_campo.CAMPOS_TRAVAVEIS,
+            'segundos_parado': edicao_campo.SEGUNDOS_PARADO,
+        } if pode_editar else None,
         'prazo_sugerido': prazo_sugerido,
         'exec_sugerido': exec_sugerido,
         'comentarios_anteriores': _comentarios_anteriores(registro),

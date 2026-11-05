@@ -405,7 +405,7 @@ class TelasRelatorio(MonitoramentoBase):
 
         r_outra_pessoa = self.entrar(outro).get(reverse('portal:relatorio_editar', args=[reg.pk]))
         self.assertIsNotNone(r_outra_pessoa.context['quem_esta_editando'])
-        self.assertContains(r_outra_pessoa, 'já está com esta ficha aberta')
+        self.assertContains(r_outra_pessoa, 'também está com esta ficha aberta')
 
     def test_banner_em_preenchimento_nao_aparece_depois_de_expirar(self):
         reg = registro_entrega.objects.create(
