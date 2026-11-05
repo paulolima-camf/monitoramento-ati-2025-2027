@@ -13,10 +13,14 @@
 
 {% if quem_esta_editando %}
 <div class="aviso-provisorio">
-  <strong>{{ quem_esta_editando.usuario.get_username }}</strong> já está com esta ficha aberta
-  (desde {{ quem_esta_editando.desde|date:"d/m H:i" }}) — combine antes de salvar, pra não perder o
-  que a outra pessoa já preencheu.
+  <strong>{{ quem_esta_editando.usuario.get_username }}</strong> também está com esta ficha aberta
+  (desde {{ quem_esta_editando.desde|date:"d/m H:i" }}). Cada um pode preencher um campo diferente:
+  o campo que a outra pessoa estiver editando fica cinza, e o texto dela aparece aqui quando ela
+  terminar de digitar.
 </div>
+{% endif %}
+{% if editando and pode_editar and edicao_config %}
+<div class="aviso-provisorio edicao-aviso-geral" id="edicao-aviso-geral" role="status" hidden></div>
 {% endif %}
 
 {% comment %}Avaliação concluída (04/11/2026, desenho aprovado): Validada, ou Incompleto/Rejeitado sem
@@ -937,7 +941,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
   {% if devolvida and e_gestor %}
   <form method="post" action="{% url 'portal:relatorio_enviar' registro.pk %}" class="form-inline"
         onsubmit="return confirm('Enviar a devolutiva para a CAMF? A edição fica travada até a nova avaliação.')">
-    {% csrf_token %}<button type="submit" class="btn btn-primary">Enviar devolutiva</button>
+    {% csrf_token %}<input type="hidden" name="voltar" value="ficha"><button type="submit" class="btn btn-primary">Enviar devolutiva</button>
   </form>
   {% elif devolvida %}
   <span class="field-hint">Depois de corrigir, o gestor da ATI envia a devolutiva para a CAMF.</span>
@@ -1312,44 +1316,315 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
   })();
 </script>
 
-{% if editando and pode_editar and not devolucao_restrita %}
+{% if editando and pode_editar and edicao_config %}
+{{ edicao_config|json_script:"edicao-config" }}
 <script>
-  // Salvamento automático dos campos de texto (US-4.1, 20/10/2026): 2 s depois de a pessoa parar
-  // de digitar, manda só os textos para o servidor (acao=autosave, resposta JSON, sem recarregar).
-  // Complementa o "leva junto" dos mini-formulários acima — aquele cobre o anexo, este cobre fechar
-  // a aba, cair a conexão ou esquecer de salvar.
+  // Duas pessoas na mesma ficha (decisão do Paulo, 05/11/2026 — `portal/edicao_campo.py`).
+  // Substitui o salvamento automático de 20/10, que mandava os 7 textos juntos e apagava o que a
+  // outra pessoa tinha escrito.
+  //  · Clicou num campo de texto: ele fica com esta pessoa; para as outras, cinza com a frase
+  //    "Usuário X está editando esse campo".
+  //  · 2 s depois de parar de digitar (ou ao sair do campo): salva SÓ este campo.
+  //  · 1 minuto sem digitar: o campo é solto (volta a ser pego no próximo toque, se estiver livre).
+  //  · A cada 5 s: pergunta ao servidor quem está com o quê e traz o texto salvo pelos outros.
+  //  · Execução, Prazo, data, quantidade e as caixinhas: salvam na hora (envia o formulário), sem
+  //    bloqueio — e o servidor só aplica o que esta pessoa mudou (`base_*` + `mesclar=1`).
+  //  · Texto ainda não salvo fica guardado neste navegador até o servidor confirmar.
   (function () {
+    var cfg = JSON.parse(document.getElementById('edicao-config').textContent);
     var form = document.getElementById('form-relatorio');
+    var csrf = form.querySelector('[name=csrfmiddlewaretoken]').value;
     var status = document.getElementById('autosave-status');
-    var nomes = ['justificativa', 'metodologia', 'desafios', 'estrategias', 'proximos_passos', 'acomp_camf_descricao',
-                 'comentario_entrega_ati'];
-    var timer = null;
-    function salvar() {
-      var dados = new FormData();
-      dados.append('csrfmiddlewaretoken', form.querySelector('[name=csrfmiddlewaretoken]').value);
-      dados.append('acao', 'autosave');
-      nomes.forEach(function (n) { var el = document.getElementById(n); if (el) { dados.append(n, el.value); } });
-      if (status) { status.textContent = 'Salvando…'; }
-      fetch(window.location.pathname, {method: 'POST', body: dados, credentials: 'same-origin'})
-        .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
-        .then(function (j) {
-          // O autosave muda `dt_atualizacao`: sem trocar o token, o "Salvar rascunho" seguinte
-          // daria o aviso de sobrescrita contra a própria pessoa (28/10/2026).
-          var tok = form.querySelector('[name=dt_atualizacao_esperada]');
-          if (tok && j.token) { tok.value = j.token; }
-          if (status) { status.textContent = 'Rascunho salvo automaticamente às ' + j.hora; }
-        })
-        .catch(function () { if (status) { status.textContent = 'Não foi possível salvar automaticamente — clique em "Salvar rascunho".'; } });
+    var avisoGeral = document.getElementById('edicao-aviso-geral');
+    var base = cfg.base;
+    var PARADO_MS = cfg.segundos_parado * 1000;
+    var meu = null, ultimaAtividade = 0, soltoPorInatividade = false;
+    var sujo = {}, timers = {}, campos = {};
+
+    function enviar(url, dados) {
+      var d = new FormData();
+      d.append('csrfmiddlewaretoken', csrf);
+      Object.keys(dados).forEach(function (k) { d.append(k, dados[k]); });
+      return fetch(url, {method: 'POST', body: d, credentials: 'same-origin'}).then(function (r) {
+        return r.json().catch(function () { return {ok: false}; }).then(function (j) { j._status = r.status; return j; });
+      });
     }
-    nomes.forEach(function (n) {
-      var el = document.getElementById(n);
-      if (!el) { return; }
+    function setStatus(t) { if (status) { status.textContent = t; } }
+
+    // --- rascunho no navegador (pode falhar em janela privada: tudo em try/catch) ---
+    function chave(c) { return 'rascunho:' + location.pathname + ':' + c; }
+    function guardar(c, v) { try { localStorage.setItem(chave(c), v); } catch (e) {} }
+    function lerRascunho(c) { try { return localStorage.getItem(chave(c)); } catch (e) { return null; } }
+    function apagar(c) { try { localStorage.removeItem(chave(c)); } catch (e) {} }
+
+    // --- aparência de cada campo ---
+    function travar(c, frase) {
+      var k = campos[c];
+      k.el.readOnly = true;
+      k.el.classList.add('campo-em-edicao');
+      k.aviso.textContent = frase;
+      k.aviso.className = 'field-hint edicao-aviso edicao-aviso-trava';
+      k.aviso.hidden = false;
+      k.travado = true;
+      mostrarRascunho(c);
+    }
+    function destravar(c) {
+      var k = campos[c];
+      if (!k.travado) { return; }
+      k.el.readOnly = false;
+      k.el.classList.remove('campo-em-edicao');
+      k.aviso.hidden = true;
+      k.travado = false;
+      if (k.infoPendente) { informar(c, k.infoPendente); k.infoPendente = null; }
+      mostrarRascunho(c);
+    }
+    function informar(c, texto) {
+      var k = campos[c];
+      // Com o campo ainda cinza (a outra pessoa salva 2 s depois de parar, antes de sair dele), a
+      // frase de quem está editando continua; o "Atualizado por" aparece quando o campo liberar.
+      if (k.travado) { k.infoPendente = texto; return; }
+      k.aviso.textContent = texto;
+      k.aviso.className = 'field-hint edicao-aviso';
+      k.aviso.hidden = false;
+      clearTimeout(k.timerInfo);
+      k.timerInfo = setTimeout(function () { if (!k.travado) { k.aviso.hidden = true; } }, 10000);
+    }
+    function mostrarRascunho(c) {
+      var k = campos[c], r = lerRascunho(c);
+      if (r === null || r === k.el.value || r === base[c]) {
+        if (r !== null && r === base[c]) { apagar(c); }
+        k.barra.hidden = true;
+        return;
+      }
+      k.barra.hidden = false;
+      k.barra.querySelector('.edicao-restaurar').disabled = k.travado;
+    }
+
+    // --- salvar um campo ---
+    function salvar(c) {
+      var k = campos[c];
+      clearTimeout(timers[c]);
+      if (!sujo[c]) { return Promise.resolve(); }
+      var valor = k.el.value;
+      setStatus('Salvando…');
+      return enviar(cfg.url_campo, {acao: 'salvar', campo: c, valor: valor, base: base[c]}).then(function (j) {
+        if (j.ok) {
+          base[c] = j.valor;
+          if (k.el.value === valor) { sujo[c] = false; apagar(c); }
+          setStatus('Salvo automaticamente às ' + j.hora);
+        } else if (j.motivo === 'travado') {
+          guardar(c, valor); sujo[c] = false; k.el.value = base[c];
+          if (meu === c) { meu = null; k.el.blur(); }
+          travar(c, j.frase);
+          setStatus('Não salvo: outra pessoa está com este campo. Seu texto ficou guardado neste navegador.');
+        } else if (j.motivo === 'mudou') {
+          guardar(c, valor); sujo[c] = false;
+          base[c] = j.valor_atual; k.el.value = j.valor_atual;
+          mostrarRascunho(c);
+          setStatus('Outra pessoa alterou este campo enquanto você digitava — seu texto ficou guardado; use "Restaurar" se quiser mantê-lo.');
+        } else if (j.enviado) {
+          setStatus('Esta ficha foi enviada à CAMF — recarregue a página.');
+        } else {
+          setStatus('Não foi possível salvar agora — o texto está guardado neste navegador e será enviado no próximo salvamento.');
+        }
+      }).catch(function () {
+        setStatus('Sem conexão — o texto está guardado neste navegador e será enviado no próximo salvamento.');
+      });
+    }
+
+    cfg.campos.forEach(function (c) {
+      var el = document.getElementById(c);
+      if (!el || el.matches(':disabled')) { return; }
+      var aviso = document.createElement('div');
+      aviso.hidden = true;
+      aviso.setAttribute('aria-live', 'polite');
+      var barra = document.createElement('div');
+      barra.className = 'edicao-rascunho';
+      barra.hidden = true;
+      barra.innerHTML = '<span>Há um texto deste campo que não foi salvo, guardado neste navegador.</span>' +
+        '<button type="button" class="btn btn-secondary btn-sm edicao-restaurar">Restaurar</button>' +
+        '<button type="button" class="btn btn-ghost btn-sm edicao-descartar">Descartar</button>';
+      el.insertAdjacentElement('afterend', barra);
+      el.insertAdjacentElement('afterend', aviso);
+      campos[c] = {el: el, aviso: aviso, barra: barra, travado: false};
+
+      el.addEventListener('focus', function () {
+        meu = c; ultimaAtividade = Date.now(); soltoPorInatividade = false;
+        enviar(cfg.url_campo, {acao: 'pegar', campo: c}).then(function (j) {
+          if (j.ok) { destravar(c); }
+          else if (j.frase) { if (meu === c) { meu = null; } travar(c, j.frase); el.blur(); }
+        });
+      });
       el.addEventListener('input', function () {
-        clearTimeout(timer);
-        if (status) { status.textContent = 'Alterações não salvas…'; }
-        timer = setTimeout(salvar, 2000);
+        if (campos[c].travado) { return; }
+        meu = c; ultimaAtividade = Date.now(); soltoPorInatividade = false;
+        sujo[c] = true;
+        guardar(c, el.value);
+        setStatus('Alterações não salvas…');
+        clearTimeout(timers[c]);
+        timers[c] = setTimeout(function () { salvar(c); }, 2000);
+      });
+      el.addEventListener('blur', function () {
+        if (meu === c) { meu = null; }
+        salvar(c).then(function () {
+          if (meu !== c) { enviar(cfg.url_campo, {acao: 'soltar', campo: c}); }
+        });
+      });
+      barra.querySelector('.edicao-restaurar').addEventListener('click', function () {
+        var r = lerRascunho(c);
+        if (r === null || campos[c].travado) { return; }
+        el.focus();
+        el.value = r;
+        el.dispatchEvent(new Event('input'));
+        barra.hidden = true;
+      });
+      barra.querySelector('.edicao-descartar').addEventListener('click', function () {
+        apagar(c); barra.hidden = true;
       });
     });
+
+    Object.keys(cfg.travas).forEach(function (c) { if (campos[c]) { travar(c, cfg.travas[c]); } });
+    Object.keys(campos).forEach(mostrarRascunho);
+
+    // --- consulta a cada 5 s ---
+    var ROTULOS_ESCOLHA = {situacao_execucao: 'Execução', situacao_prazo: 'Situação em relação ao prazo',
+      dt_entrega: 'Data de entrega', qtd_metas_aplicadas: 'Quantidade aplicada', entrega_rotulo: 'Processo decisório',
+      necessita_acomp_camf: 'Necessita acompanhamento da CAMF', sem_demanda_no_mes: 'Sem demanda no mês',
+      atividades: 'Atividades secundárias', espacos: 'Espaços participativos'};
+    function mesmoValor(a, b) {
+      if (Array.isArray(a) || Array.isArray(b)) { return (a || []).slice().sort().join(',') === (b || []).slice().sort().join(','); }
+      return String(a === null || a === undefined ? '' : a) === String(b === null || b === undefined ? '' : b);
+    }
+    var consultando = false, parou = false;
+    function consultar() {
+      if (consultando || parou || document.hidden) { return; }
+      var ativo = meu && (Date.now() - ultimaAtividade) < PARADO_MS;
+      if (meu && !ativo && !soltoPorInatividade) {
+        // Decisão 2: 1 minuto sem digitar solta o campo (o próximo toque tenta pegar de novo).
+        soltoPorInatividade = true;
+        salvar(meu);
+        enviar(cfg.url_campo, {acao: 'soltar', campo: meu});
+      }
+      consultando = true;
+      enviar(cfg.url_estado, {campo: ativo ? meu : '', ativo: ativo ? '1' : ''}).then(function (j) {
+        consultando = false;
+        if (j.enviado) {
+          parou = true;
+          avisoGeral.textContent = 'Esta ficha foi enviada à CAMF e a edição está travada — recarregue a página.';
+          avisoGeral.hidden = false;
+          return;
+        }
+        if (!j.ok) { return; }
+        Object.keys(campos).forEach(function (c) {
+          if (j.travas[c]) {
+            if (c === meu) {
+              // Outra pessoa pegou o campo depois que o desta pessoa venceu (1 min parada).
+              if (sujo[c]) { guardar(c, campos[c].el.value); sujo[c] = false; }
+              meu = null; campos[c].el.blur();
+            }
+            travar(c, j.travas[c]);
+          } else { destravar(c); }
+          var v = j.valores[c];
+          if (c !== meu && !sujo[c] && !mesmoValor(v, base[c])) {
+            base[c] = v;
+            campos[c].el.value = v;
+            var u = j.ultimos[c];
+            if (u) { informar(c, 'Atualizado por ' + u.usuario + ' às ' + u.hora); }
+            mostrarRascunho(c);
+          }
+        });
+        var mudaram = Object.keys(ROTULOS_ESCOLHA).filter(function (c) {
+          return (c in j.valores) && (c in base) && !mesmoValor(j.valores[c], base[c]);
+        });
+        if (mudaram.length) {
+          avisoGeral.innerHTML = '';
+          avisoGeral.appendChild(document.createTextNode('Outra pessoa alterou nesta ficha: ' +
+            mudaram.map(function (c) { return ROTULOS_ESCOLHA[c]; }).join(', ') + '. '));
+          var bt = document.createElement('button');
+          bt.type = 'button'; bt.className = 'btn btn-secondary btn-sm'; bt.textContent = 'Recarregar a página';
+          bt.addEventListener('click', function () { location.reload(); });
+          avisoGeral.appendChild(bt);
+          avisoGeral.hidden = false;
+        }
+      }).catch(function () { consultando = false; });
+    }
+    setInterval(consultar, 5000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { consultar(); } });
+    window.addEventListener('pagehide', function () {
+      var d = new FormData();
+      d.append('csrfmiddlewaretoken', csrf); d.append('acao', 'soltar'); d.append('campo', '');
+      try { navigator.sendBeacon(cfg.url_campo, d); } catch (e) {}
+    });
+
+    // --- todo envio de formulário leva a "base": o servidor só aplica o que esta pessoa mudou ---
+    function hidden(f, nome, valor) {
+      var i = document.createElement('input');
+      i.type = 'hidden'; i.name = nome; i.value = valor; i.className = 'edicao-base';
+      f.appendChild(i);
+    }
+    function anexarBase(f, completo) {
+      f.querySelectorAll('input.edicao-base').forEach(function (i) { i.remove(); });
+      hidden(f, 'mesclar', '1');
+      Object.keys(base).forEach(function (c) {
+        if (Array.isArray(base[c])) {
+          if (!completo) { return; }
+          hidden(f, 'base_' + c + '_veio', '1');
+          base[c].forEach(function (v) { hidden(f, 'base_' + c, v); });
+        } else {
+          hidden(f, 'base_' + c, base[c]);
+        }
+      });
+    }
+    var autoEnvio = null;
+    form.addEventListener('submit', function (e) {
+      if (e.defaultPrevented) {
+        // A confirmação (ex.: sair de "Concluída") foi cancelada: a escolha volta ao que está salvo.
+        if (autoEnvio) {
+          var el = autoEnvio; autoEnvio = null;
+          if (el.type === 'checkbox') { el.checked = !!base[el.name]; } else { el.value = base[el.name] || ''; }
+          el.dispatchEvent(new Event('change'));
+        }
+        return;
+      }
+      anexarBase(form, true);
+      // Só no salvamento automático de uma escolha a página volta ao mesmo ponto; no "Salvar
+      // rascunho" ela abre no topo, onde aparecem as mensagens (inclusive quem está editando o quê).
+      if (autoEnvio) {
+        try { sessionStorage.setItem('rolagem:' + location.pathname, String(window.scrollY)); } catch (err) {}
+      }
+    });
+    document.querySelectorAll('.panel-body form').forEach(function (f) {
+      if (f.id !== 'form-relatorio') { f.addEventListener('submit', function () { anexarBase(f, false); }); }
+    });
+
+    // Decisão 3: escolhas salvam na hora, sem bloqueio. Data e quantidade ao sair do campo (a data
+    // digitada dispara "change" a cada dígito do ano).
+    function salvarNaHora(el) {
+      if (autoEnvio) { return; }
+      autoEnvio = el;
+      if (form.requestSubmit) { form.requestSubmit(); } else { form.submit(); }
+    }
+    ['situacao_execucao', 'situacao_prazo', 'entrega-rotulo-edit', 'sem_demanda_no_mes'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && !el.matches(':disabled')) { el.addEventListener('change', function (e) { if (e.isTrusted) { salvarNaHora(el); } }); }
+    });
+    var acomp = form.querySelector('input[name="necessita_acomp_camf"]');
+    if (acomp && !acomp.matches(':disabled')) { acomp.addEventListener('change', function (e) { if (e.isTrusted) { salvarNaHora(acomp); } }); }
+    ['dt_entrega', 'qtd_metas_aplicadas'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el || el.matches(':disabled')) { return; }
+      el.addEventListener('blur', function () {
+        if (!mesmoValor(el.value, base[id]) && !(id === 'qtd_metas_aplicadas'
+            && Number(String(el.value).replace(',', '.')) === Number(base[id]) && base[id] !== '')) {
+          salvarNaHora(el);
+        }
+      });
+    });
+
+    try {
+      var y = sessionStorage.getItem('rolagem:' + location.pathname);
+      if (y !== null) { sessionStorage.removeItem('rolagem:' + location.pathname); window.scrollTo(0, Number(y)); }
+    } catch (err) {}
   })();
 </script>
 {% endif %}

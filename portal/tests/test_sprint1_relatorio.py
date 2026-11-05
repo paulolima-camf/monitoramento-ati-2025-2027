@@ -592,12 +592,16 @@ class SegundaRodadaDaComplementacao(CenarioDevolucao):
         self.assertContains(r, 'Comentário anterior, até a devolutiva de')
 
     def test_evidencia_nova_no_criterio_recusado_volta_a_contar(self):
-        from camf.models import registro_entrega_criterio_revisao
+        from camf.models import registro_entrega_criterio_revisao, registro_entrega_historico
         from portal.revisao import notas_vigentes
         reg = self._recusar_criterio_e_devolver(self._enviado())
         self.assertEqual(notas_vigentes(reg)['nota_qualidade'], Decimal('0'))
         registro_entrega_criterio_revisao.objects.filter(registro_entrega=reg).update(
             dt_atualizacao=timezone.now() - timedelta(minutes=5))
+        # A pílula "novo" exige evidência ESTRITAMENTE posterior à devolutiva; criadas em
+        # sequência, o relógio do Windows às vezes dá o mesmo instante às duas (05/11/2026).
+        registro_entrega_historico.objects.filter(registro_entrega=reg, tipo_evento='revisado').update(
+            dt_evento=timezone.now() - timedelta(minutes=5))
         registro_entrega_evidencia.objects.create(
             registro_entrega=reg, tipo='criterio', criterio_qualidade_meta=self.criterio,
             arquivo='atis/monitoramento/nova.pdf')

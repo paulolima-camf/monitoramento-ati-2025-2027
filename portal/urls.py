@@ -31,6 +31,8 @@ urlpatterns = [
     path('relatorio/<int:pk>/enviar/', relatorio.relatorio_enviar_view, name='relatorio_enviar'),
     path('relatorio/enviar-lote/', relatorio.relatorio_enviar_lote_view, name='relatorio_enviar_lote'),
     path('relatorio/<int:pk>/heartbeat/', relatorio.relatorio_heartbeat_view, name='relatorio_heartbeat'),
+    path('relatorio/<int:pk>/campo/', relatorio.relatorio_campo_view, name='relatorio_campo'),
+    path('relatorio/<int:pk>/estado/', relatorio.relatorio_estado_view, name='relatorio_estado'),
     path('relatorio/pdf/', relatorio_pdf.relatorio_pdf_view, name='relatorio_pdf'),
 
     # Um grupo, uma URL, um template. As duas listagens são a mesma mecânica, mas assuntos

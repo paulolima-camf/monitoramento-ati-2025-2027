@@ -805,6 +805,37 @@ class registro_entrega_edicao(models.Model):
         ordering = ['registro_entrega', 'dt_edicao']
 
 
+class registro_entrega_campo_em_edicao(models.Model):
+    """Bloqueio de UM campo de texto da ficha enquanto alguém digita nele (decisão do Paulo,
+    05/11/2026 — ver `demandas.md` da raiz, "duas pessoas na mesma ficha").
+
+    Antes, duas pessoas na mesma ficha apagavam o texto uma da outra: o salvamento automático
+    mandava os 7 campos de texto juntos, do jeito que estavam na tela de quem digitou. Agora quem
+    clica num campo fica com ele; para os outros o campo fica cinza com "Usuário X está editando
+    esse campo", e cada pessoa salva só o campo que digitou.
+
+    Uma linha por campo bloqueado, apagada ao liberar. Sem renovação por `SEGUNDOS_TRAVA`
+    (`portal/edicao_campo.py`), a linha vale como livre — cobre aba fechada e internet caída; a
+    tela para de renovar depois de 1 minuto sem digitar. Mora no banco, e não em memória, porque o
+    gunicorn roda vários processos e a memória de um não é vista pelos outros.
+
+    Não é a trilha de auditoria (essa continua em `registro_entrega_edicao`) nem o aviso de
+    presença da ficha inteira (`registro_entrega.editando_por`, item 3b)."""
+    id = models.AutoField(primary_key=True)
+    registro_entrega = models.ForeignKey(registro_entrega, models.CASCADE, verbose_name='Registro de entrega')
+    campo = models.CharField(max_length=50, verbose_name='Campo')
+    usuario = models.ForeignKey(User, models.CASCADE, related_name='+', verbose_name='Quem está editando')
+    desde = models.DateTimeField(verbose_name='Desde')
+    renovado_em = models.DateTimeField(verbose_name='Última renovação',
+                                       db_comment='Sem renovação recente, o bloqueio vale como livre (aba fechada, internet caída, 1 min sem digitar).')
+    def __str__(self):
+        return f'{self.registro_entrega_id} - {self.campo} - {self.usuario}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Monitoramento - Campo em edição', 'Monitoramento - Campos em edição'
+        unique_together = (('registro_entrega', 'campo'),)
+        ordering = ['registro_entrega', 'campo']
+
+
 class registro_entrega_criterio_revisao(models.Model):
     """Fase 5, item B (per-critério, 17/10/2026) — a CAMF pode aceitar/recusar um critério de
     qualidade específico mesmo que a ATI tenha anexado evidência pra ele (ex.: evidência não
