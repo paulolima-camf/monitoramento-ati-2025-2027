@@ -106,6 +106,8 @@ ativ-principal, sec-dd*, meta-desc, entrega-rotulo-edit.{% endcomment %}
     <div class="painel-entrega-extra">
       {% if entrega_info.rotulos_opcoes %}
       {% if pode_editar %}
+      {% comment %}Mesmo bloco `.field` da criação (05/11/2026): sem ele o seletor ficava sem estilo depois de salvar.{% endcomment %}
+      <div class="field">
       <label for="entrega-rotulo-edit">Qual processo decisório está sendo relatado?</label>
       <select name="entrega_rotulo" id="entrega-rotulo-edit" form="form-relatorio" required>
         <option value="">— escolha —</option>
@@ -113,6 +115,7 @@ ativ-principal, sec-dd*, meta-desc, entrega-rotulo-edit.{% endcomment %}
         <option value="{{ op.n }}" {% if op.n == entrega_info.n_atual %}selected{% endif %}>{{ op.rotulo }}</option>
         {% endfor %}
       </select>
+      </div>
       <div class="aviso-correlacao" id="aviso-espelho-edit"></div>
       {{ entrega_info.avisos_espelho|json_script:"avisos-espelho-edit" }}
       {{ entrega_info.descricoes_dinamicas|json_script:"descricoes-dinamicas-edit" }}
@@ -163,7 +166,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
     <div class="meta-topo">
       <div class="meta-topo-principal">
         <div class="meta-id">Meta {{ topo_pre.meta.codigo }}</div>
-        <div class="meta-desc">{{ topo_pre.meta.descricao }}</div>
+        <div class="meta-desc" id="meta-desc">{{ topo_pre.meta.descricao }}</div>
         <div class="meta-ativ">
           <div><div class="rotulo-mini">ID Atividade</div><div class="valor-fixo">{{ topo_pre.atividade.codigo|default:"—" }}</div></div>
           <div><div class="rotulo-mini">Atividade do Plano</div><div class="valor-fixo">{{ topo_pre.atividade.descricao|default:"—" }}</div>
@@ -180,6 +183,9 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
         </div>
       </div>
     </div>
+    {% comment %}05/11/2026 (achado do João): o processo decisório da Meta 7 e os avisos de correlação tinham
+    ficado de fora daqui. O mesmo script da busca monta o conteúdo; a data prevista não se repete (está no Prazo).{% endcomment %}
+    <div class="painel-entrega-extra" id="entrega-extra" data-sem-data-prevista="1"></div>
   </div>
 </div>
 <div hidden>
@@ -275,7 +281,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
         </div>
         <div class="field">
           <label>Descrição da meta</label>
-          <div class="valor-fixo" id="meta-desc">—</div>
+          <div class="valor-fixo">—</div>
         </div>
         {% endif %}
       </div>
@@ -284,7 +290,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
 </div>
 {% else %}
 <div class="panel panel-com-dropdown">
-  <div class="panel-head"><div><h3>1. Identificação</h3></div></div>
+  <div class="panel-head"><div><h3>1. Identificação</h3>{% if modo_busca %}<div class="panel-subtitulo">Escolha a região, o mês e a meta para abrir a ficha</div>{% endif %}</div></div>
   <div class="panel-body pad">
       <div class="form-grid">
         {% if editando %}
@@ -389,7 +395,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
 </div>
 {% endif %}
 
-<div class="panel">
+<div class="panel"{% if modo_busca %} hidden{% endif %}>
   <div class="panel-head"><div><h3>2. Execução e acompanhamento</h3></div></div>
   <div class="panel-body pad">
       <div class="form-grid">
@@ -760,7 +766,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
   <!-- "Continuar" só quando Concluída está selecionada (é quando tem mais coisa — entrega,
        anexos, nota — pra continuar preenchendo); nas outras situações é só "Salvar" mesmo,
        não tem bloco 3 nenhum esperando. Texto trocado ao vivo pelo script de visibilidade. -->
-  <button type="submit" form="form-relatorio" class="btn btn-primary" id="botao-salvar-novo">Salvar</button>
+  <button type="submit" form="form-relatorio" class="btn btn-primary" id="botao-salvar-novo"{% if modo_busca %} hidden{% endif %}>Salvar</button>
 </div>
 {% endif %}
 
@@ -1678,6 +1684,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
 {{ metas_info|json_script:"metas-info" }}
 {{ registros_existentes|json_script:"registros-existentes" }}
 <span id="url-relatorio-editar-template" data-url="{% url 'portal:relatorio_editar' pk=999999 %}" hidden></span>
+{% if modo_busca %}<span id="url-relatorio-novo" data-url="{% url 'portal:relatorio_novo' %}" hidden></span>{% endif %}
 <script>
   // Coordena os seletores do 'novo'. Região e Mês definem quais metas valem (o mês filtra pelo
   // cronograma). ID Atividade e ID Meta são dois caminhos para o MESMO par meta↔atividade principal:
@@ -1875,13 +1882,16 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
         // meta "sem data" (info) não tem dt_prevista — mostra o aviso de cronograma externo.
         var ents = meta ? ((catalogo[mes()] || {})[meta]) : null;
         var dtPrevista = (ents && ents.length === 1) ? ents[0].data : null;
+        var semLinhaData = extra.dataset.semDataPrevista === '1';
         // Aviso de registro já existente (Fase 1c, item C): antes só avisava no POST, redirecionando
         // sozinho. Agora avisa assim que região+meta+mês batem com algo que a ATI já criou, com um
         // botão explícito — ela decide se quer abrir, não é levada pra lá sem perceber.
         var chaveExistente = (regiao() && meta && mes()) ? (regiao() + '|' + meta + '|' + mes()) : null;
         var existente = chaveExistente ? registrosExistentes[chaveExistente] : null;
         if (blocoContexto) { blocoContexto.hidden = !(info || dtPrevista || existente); }
-        if (dtPrevista) {
+        if (semLinhaData) {
+          // topo novo: o quadro Prazo já mostra a data (ou "Sem data prevista")
+        } else if (dtPrevista) {
           var linhaData = document.createElement('div'); linhaData.className = 'contexto-data-prevista';
           linhaData.innerHTML = 'Data prevista: <strong>' + dtPrevista.split('-').reverse().join('/') + '</strong>';
           extra.appendChild(linhaData);
@@ -1956,6 +1966,21 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
         }
       }
     }
+
+    // Buscar ou registrar meta (05/11/2026): escolhidas região, mês e meta sem ficha existente, vai
+    // pro mesmo link da linha da meta, que abre a ficha com o topo novo. Com ficha existente fica o
+    // aviso acima, com o botão "Abrir registro existente". Só reage a escolha da pessoa (change),
+    // nunca ao carregar a página.
+    var urlNovo = document.getElementById('url-relatorio-novo');
+    function irParaFicha() {
+      if (!urlNovo || !regiao() || !selM.value || !mes()) { return; }
+      if (registrosExistentes[regiao() + '|' + selM.value + '|' + mes()]) { return; }
+      window.location.href = urlNovo.dataset.url + '?regiao=' + encodeURIComponent(regiao())
+        + '&mes=' + encodeURIComponent(mes()) + '&meta=' + encodeURIComponent(selM.value);
+    }
+    [selR, selP, selM].forEach(function (s) {
+      if (s) { s.addEventListener('change', function () { setTimeout(irParaFicha, 0); }); }
+    });
 
     function reconstruir() { montarAtividades(); montarMetas(); }
     if (selR) { selR.addEventListener('change', reconstruir); }

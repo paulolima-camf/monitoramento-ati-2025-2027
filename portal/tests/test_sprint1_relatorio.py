@@ -700,3 +700,35 @@ class TopoNaCriacaoPelaLinha(MonitoramentoBase):
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_novo'))
         self.assertNotContains(r, 'id="topo-pre-criacao"')
         self.assertContains(r, 'id="plano-tipo"')
+
+    def test_busca_so_escolhe_a_meta_e_leva_ao_topo_novo(self):
+        """05/11/2026: na busca, o resto da ficha fica escondido até escolher região, mês e meta;
+        o JS então vai pro link da linha (topo novo)."""
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_novo'))
+        self.assertContains(r, 'Escolha a região, o mês e a meta para abrir a ficha')
+        self.assertContains(r, 'id="url-relatorio-novo"')
+        self.assertContains(r, 'id="botao-salvar-novo" hidden')
+        h = r.content.decode()
+        self.assertIn('<div class="panel" hidden>', h[:h.index('2. Execução e acompanhamento')][-80:])
+
+    def test_topo_novo_traz_o_processo_decisorio(self):
+        """05/11/2026 (achado do João): pela linha da Meta 7, o topo novo não mostrava o seletor do
+        processo decisório — faltava a área que o script preenche."""
+        meta_prazo.objects.create(meta_padrao_monitoramento=self.meta_pad, n_entrega=1, rotulo='(1) Priorização de danos')
+        url = reverse('portal:relatorio_novo') + f'?regiao={self.r3.id}&mes=2026-09&meta={self.meta_pad.id}'
+        r = self.entrar(self.user_nacab).get(url)
+        h = r.content.decode()
+        topo = h[h.index('id="topo-pre-criacao"'):h.index('<div hidden>')]
+        self.assertIn('id="entrega-extra" data-sem-data-prevista="1"', topo)
+        self.assertIn('id="meta-desc"', topo)
+        self.assertEqual(h.count('id="meta-desc"'), 1)
+        self.assertContains(r, '(1) Prioriza')   # vai no JSON que monta o seletor (acento escapado)
+
+    def test_link_da_linha_e_post_com_erro_mostram_a_ficha_inteira(self):
+        url = reverse('portal:relatorio_novo') + f'?regiao={self.r3.id}&mes=2026-09&meta={self.meta_pad.id}'
+        r = self.entrar(self.user_nacab).get(url)
+        self.assertNotContains(r, 'id="url-relatorio-novo"')
+        self.assertNotContains(r, 'id="botao-salvar-novo" hidden')
+        r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_novo'), {'regiao': self.r3.id})
+        self.assertNotContains(r, 'id="url-relatorio-novo"')
+        self.assertNotContains(r, 'id="botao-salvar-novo" hidden')
