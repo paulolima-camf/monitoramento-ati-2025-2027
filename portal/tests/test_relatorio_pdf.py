@@ -76,8 +76,8 @@ class RelatorioPdf(MonitoramentoBase):
 
     def test_cabecalho_e_nome_do_arquivo(self):
         r, dados = self._dados(self.user_nacab)
-        self.assertEqual(dados['titulo'], 'Relatório Mensal — NACAB · Região 3 · Outubro/2026')
-        self.assertEqual(dados['rodape'], 'NACAB · Região 3 · Outubro/2026 — Relatório Mensal')
+        self.assertEqual(dados['titulo'], 'Relatório Parcial Mensal — NACAB · Região 3 · Outubro/2026')
+        self.assertEqual(dados['rodape'], 'NACAB · Região 3 · Outubro/2026 — Relatório Parcial Mensal')
         self.assertEqual(dados['autor'], 'NACAB')
         self.assertIn('Relatorio_Mes_NACAB_R3_2026-10.pdf', r['Content-Disposition'])
         self.assertEqual(r['Content-Type'], 'application/pdf')
@@ -172,7 +172,7 @@ class RelatorioPdf(MonitoramentoBase):
             texto = ' '.join(p.extract_text() for p in leitor.pages)
             self.assertIn('Meta 7', texto)
             self.assertIn('#set page(paper: "a5") *negrito* $x$', texto)
-            self.assertEqual(leitor.metadata.title, 'Relatório Mensal — NACAB · Região 3 · Outubro/2026')
+            self.assertEqual(leitor.metadata.title, 'Relatório Parcial Mensal — NACAB · Região 3 · Outubro/2026')
             self.assertEqual(leitor.metadata.author, 'NACAB')
 
     @skipUnless(pypdf, 'pypdf não instalado')

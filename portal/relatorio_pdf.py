@@ -281,11 +281,11 @@ def dados_relatorio_mes(inst, reg_obj, ano, mes, plano_sel, mostrar_conteudo, ag
     mes_ano = f'{MESES[mes - 1]}/{ano}'
     logo = LOGO_CAMF if (Path(settings.BASE_DIR) / LOGO_CAMF).exists() else ''
     return {
-        'titulo': f'Relatório Mensal — {sigla} · Região {numero_regiao} · {mes_ano}',
+        'titulo': f'Relatório Parcial Mensal — {sigla} · Região {numero_regiao} · {mes_ano}',
         'autor': sigla,
         'plano': PLANO_MAP.get(plano_sel) or 'Anexo I.1 e Participação Informada',
         'gerado_em': agora.strftime('%d/%m/%Y às %H:%M'),
-        'rodape': f'{sigla} · Região {numero_regiao} · {mes_ano} — Relatório Mensal',
+        'rodape': f'{sigla} · Região {numero_regiao} · {mes_ano} — Relatório Parcial Mensal',
         'trimestre': trimestre_label,
         'trimestre_fim': _d(tri_fim),
         'prazo_limite': _d(prazo_limite),
