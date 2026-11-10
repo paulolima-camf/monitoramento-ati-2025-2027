@@ -1304,9 +1304,14 @@ def relatorio_novo_view(request):
         if mes_ref:
             referente_mes_original = cat.mes_display(*mes_ref)
 
+    topo_pre = _topo_pre_criacao(regioes, dados) if request.method == 'GET' else None
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': False, 'erros': erros, 'dados': dados,
-        'topo_pre': _topo_pre_criacao(regioes, dados) if request.method == 'GET' else None,
+        'topo_pre': topo_pre,
+        # "Buscar ou registrar meta" (05/11/2026): sem região/mês/meta no link, a página só escolhe
+        # a meta — o resto da ficha fica escondido e, escolhidas as três, o JS leva pro mesmo link
+        # da linha da meta (topo novo). No POST com erro a ficha aparece inteira, como antes.
+        'modo_busca': request.method == 'GET' and topo_pre is None,
         'hoje_iso': timezone.now().date().isoformat(),
         'referente_mes_original': referente_mes_original,
         'regioes': regioes,
