@@ -566,19 +566,34 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
     <div class="aviso-correlacao"><strong>Comentário da CAMF — prazo:</strong> {{ comentario_prazo_camf }}</div>
     {% endif %}
 
+    {% if permite_sem_demanda %}
+    <!-- "Sem demanda no mês" (Fase 5, item D, redesenho 16/10/2026): reaproveita a estrutura de
+         "Outros documentos" abaixo — não é mais um bloco/slot dedicado. Marcar aqui dispensa
+         produto principal, critério de qualidade e quantidade (avisos nos blocos acima); a CAMF
+         decide na revisão se aceita a declaração ou se exige o envio normal. -->
+    <div class="field field-wide">
+      <label class="chk"><input type="checkbox" name="sem_demanda_no_mes" id="sem_demanda_no_mes" form="form-relatorio" {% if dados.sem_demanda_no_mes %}checked{% endif %} {% if devolucao_restrita %}disabled{% endif %}> Não houve demanda/ocorrência este mês</label>
+      <div class="aviso-correlacao" id="aviso-sem-demanda" {% if not dados.sem_demanda_no_mes %}hidden{% endif %}>
+        Anexe o documento de declaração abaixo, em "Outros documentos", com o tipo "Declaração de
+        sem demanda".
+        {% if modelo_declaracao_sem_demanda %}{{ modelo_declaracao_sem_demanda }}{% endif %}
+      </div>
+    </div>
+    {% endif %}
+
     {% comment %}Seção 3 em cartões (desenho aprovado, 04/11/2026): cada exigência com etiqueta de situação, um
     arquivo por linha com a descrição à vista, a área de anexar embaixo e o comentário da CAMF dentro.{% endcomment %}
     <div class="anexo-slot evid-card" id="produto-principal">
       <div class="evid-etiqueta">{% if evidencias_produto_principal %}<span class="pill pill-good">Anexado</span>{% else %}<span class="pill pill-warn">Falta evidência</span>{% endif %}</div>
       <div class="anexo-slot-info">Produto principal
         {% if registro.meta_padrao_monitoramento.produto_principal %}<div class="anexo-slot-apoio">Esperado: {{ registro.meta_padrao_monitoramento.produto_principal }}</div>{% endif %}
-        {% if permite_sem_demanda %}<div class="anexo-slot-apoio">Dispensado se "Não houve demanda/ocorrência este mês" (abaixo) estiver marcado e aceito pela CAMF.</div>{% endif %}
+        {% if permite_sem_demanda %}<div class="anexo-slot-apoio">Dispensado se "Não houve demanda/ocorrência este mês" (acima) estiver marcado e aceito pela CAMF.</div>{% endif %}
       </div>
       <div class="anexo-slot-arquivos">
         {% for ev in evidencias_produto_principal %}
         <div class="arquivo-linha">
           <div class="arquivo-info"><a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener">{{ ev.nome_arquivo }}</a>{% if ev.descricao %}<div class="arquivo-desc">{{ ev.descricao }}</div>{% endif %}{% if ev.anexado_por %}<div class="arquivo-meta">Anexado por {{ ev.anexado_por }}</div>{% endif %}</div>
-          {% if pode_editar and not devolucao_restrita %}
+          {% if pode_editar and not devolucao_restrita and not ev.protegida %}
           <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
             {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
             <button type="submit" aria-label="Remover {{ ev.nome_arquivo }}">Remover</button>
@@ -603,7 +618,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
     </div>
 
     <div data-bloco="criterios_qualidade">
-      {% if permite_sem_demanda %}<p class="field-hint">Os critérios abaixo ficam dispensados se "Não houve demanda/ocorrência este mês" (perto de "Outros documentos") estiver marcado e aceito pela CAMF.</p>{% endif %}
+      {% if permite_sem_demanda %}<p class="field-hint">Os critérios abaixo ficam dispensados se "Não houve demanda/ocorrência este mês" (acima, logo abaixo da data de entrega) estiver marcado e aceito pela CAMF.</p>{% endif %}
       {% for info in criterios_info %}
       <div class="anexo-slot evid-card{% if info.recusado %} evid-recusado{% endif %}" id="criterio-{{ info.criterio_qualidade.id }}">
         <div class="evid-etiqueta">{% if info.recusado %}<span class="pill pill-bad">Recusado pela CAMF</span>{% elif info.evidencias %}<span class="pill pill-good">Anexado</span>{% else %}<span class="pill pill-warn">Falta evidência</span>{% endif %}</div>
@@ -618,7 +633,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
           {% for ev in info.evidencias %}
           <div class="arquivo-linha">
             <div class="arquivo-info"><a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener">{{ ev.nome_arquivo }}</a>{% if ev.descricao %}<div class="arquivo-desc">{{ ev.descricao }}</div>{% endif %}{% if ev.anexado_por %}<div class="arquivo-meta">Anexado por {{ ev.anexado_por }}</div>{% endif %}</div>
-            {% if info.editavel %}
+            {% if info.editavel and not ev.protegida %}
             <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
               {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
               <button type="submit" aria-label="Remover {{ ev.nome_arquivo }}">Remover</button>
@@ -653,29 +668,13 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
       {% empty %}<p class="field-hint">Esta meta não exige critério de qualidade.</p>{% endfor %}
     </div>
 
-    {% if permite_sem_demanda %}
-    <!-- "Sem demanda no mês" (Fase 5, item D, redesenho 16/10/2026): reaproveita a estrutura de
-         "Outros documentos" abaixo — não é mais um bloco/slot dedicado. Marcar aqui dispensa
-         produto principal, critério de qualidade e quantidade (avisos nos blocos acima); a CAMF
-         decide na revisão se aceita a declaração ou se exige o envio normal. -->
-    <div class="field field-wide">
-      <label class="chk"><input type="checkbox" name="sem_demanda_no_mes" id="sem_demanda_no_mes" form="form-relatorio" {% if dados.sem_demanda_no_mes %}checked{% endif %} {% if devolucao_restrita %}disabled{% endif %}> Não houve demanda/ocorrência este mês</label>
-      <div class="aviso-correlacao" id="aviso-sem-demanda" {% if not dados.sem_demanda_no_mes %}hidden{% endif %}>
-        Anexe o documento de declaração abaixo, em "Outros documentos", com o tipo "Declaração de
-        sem demanda".
-        {% if modelo_declaracao_sem_demanda %}{{ modelo_declaracao_sem_demanda }}
-        {% else %}Modelo a definir — a CAMF vai enviar.{% endif %}
-      </div>
-    </div>
-    {% endif %}
-
     <div class="anexo-slot evid-card" id="outros-documentos">
       <div class="anexo-slot-info">Outros documentos<div class="anexo-slot-apoio">Qualquer outro arquivo que ajude a CAMF a avaliar a entrega.</div></div>
       <div class="anexo-slot-arquivos">
         {% for ev in evidencias_outras %}
         <div class="arquivo-linha">
           <div class="arquivo-info"><a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener">{{ ev.get_tipo_display }}: {{ ev.nome_arquivo }}</a>{% if ev.descricao %}<div class="arquivo-desc">{{ ev.descricao }}</div>{% endif %}{% if ev.anexado_por %}<div class="arquivo-meta">Anexado por {{ ev.anexado_por }}</div>{% endif %}</div>
-          {% if pode_editar and not devolucao_restrita %}
+          {% if pode_editar and not devolucao_restrita and not ev.protegida %}
           <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
             {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
             <button type="submit" aria-label="Remover {{ ev.nome_arquivo }}">Remover</button>

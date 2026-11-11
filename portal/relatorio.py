@@ -95,6 +95,46 @@ def _registrar_edicoes_avulsas(registro, antes, depois, usuario, origem):
                                 for campo in set(antes) | set(depois)}, usuario, origem)
 
 
+_ROTULOS_VINCULOS = {
+    'outras_atividades': 'Outras atividades',
+    'espacos_participativos': 'Espaços participativos',
+    'processo_decisorio': 'Processo decisório',
+}
+
+
+def _estado_vinculos(registro):
+    """Texto de Outras atividades, espaços participativos e processo decisório pra trilha (João,
+    05/11/2026: esses três ficavam fora de "Edições de campo"). Não são colunas comuns de
+    `registro_entrega` — vínculos M:N e o `n_entrega` lido pelo rótulo —, por isso entram via
+    `_registrar_edicoes_avulsas`, com o valor já pronto pra exibir."""
+    secundarias = (registro_entrega_atividade.objects
+                   .filter(registro_entrega=registro, principal=False)
+                   .select_related('atividade').order_by('atividade__codigo', 'atividade_id'))
+    espacos = (registro_entrega_espaco.objects.filter(registro_entrega=registro)
+               .select_related('espaco_participativo__categoria_espaco_participativo')
+               .order_by('espaco_participativo__dt_inicio', 'espaco_participativo_id'))
+    rotulo = None
+    if registro.n_entrega is not None:
+        rotulo = (meta_prazo.objects
+                  .filter(meta_padrao_monitoramento=registro.meta_padrao_monitoramento,
+                          n_entrega=registro.n_entrega, rotulo__isnull=False)
+                  .values_list('rotulo', flat=True).first())
+
+    def ativ(v):
+        a = v.atividade
+        return f'{a.codigo} — {a.descricao}' if a.codigo else a.descricao
+
+    def esp(v):
+        e = v.espaco_participativo
+        return f'{e.categoria_espaco_participativo} ({e.dt_inicio:%d/%m/%Y})'
+
+    return {
+        'outras_atividades': '; '.join(ativ(v) for v in secundarias) or None,
+        'espacos_participativos': '; '.join(esp(v) for v in espacos) or None,
+        'processo_decisorio': rotulo,
+    }
+
+
 def _gravar_mudancas(registro, mudancas, usuario, origem):
     """`mudancas` = `{campo: (antigo, novo)}` já serializados. Grava uma linha por campo que
     mudou, agrupando com a linha anterior da mesma pessoa (ver `_registrar_edicoes`)."""
@@ -267,6 +307,8 @@ def _exibir_edicao(edicao):
         return 'Comentário sobre a entrega (arquivado na devolutiva)', edicao.valor_anterior, None
     if edicao.campo.startswith('evidencia:'):
         return 'Evidência', edicao.valor_anterior, edicao.valor_novo
+    if edicao.campo in _ROTULOS_VINCULOS:
+        return _ROTULOS_VINCULOS[edicao.campo], edicao.valor_anterior, edicao.valor_novo
     if edicao.campo.startswith('criterio:'):
         def situacao(valor):
             return valor or 'Aceito'
@@ -1200,6 +1242,8 @@ def relatorio_novo_view(request):
                 registro_entrega_historico.objects.create(
                     registro_entrega=r, tipo_evento='criado', usuario=request.user)
                 _sincronizar_vinculos(r, inst, dados)
+                _registrar_edicoes_avulsas(
+                    r, {}, _estado_vinculos(r), request.user, 'ati')
             if r.situacao_execucao == 'concluida':
                 messages.success(request, 'Relatório iniciado. Agora anexe as evidências e confira a nota.')
             else:
@@ -1499,6 +1543,11 @@ def relatorio_editar_view(request, pk):
                     ancora = 'outros-documentos'
                 return redirect(f"{reverse('portal:relatorio_editar', args=[pk])}#{ancora}")
         elif acao == 'remover_evidencia':
+            if request.POST.get('evidencia_id', '').isdigit() and \
+                    int(request.POST['evidencia_id']) in _evidencias_protegidas(registro):
+                messages.error(request, 'Na devolutiva, os arquivos já enviados à CAMF não podem ser '
+                                        'removidos — anexe a complementação junto deles.')
+                return redirect('portal:relatorio_editar', pk=pk)
             for ev in registro_entrega_evidencia.objects.filter(
                     registro_entrega=registro, id=request.POST.get('evidencia_id')).select_related('criterio_qualidade_meta'):
                 _registrar_evidencia(registro, ev, request.user, 'ati', removida=True)
@@ -1540,6 +1589,7 @@ def relatorio_editar_view(request, pk):
             # cobrir também o que `_limpar_conteudo_preenchido`/a limpeza de "sair de Concluída"
             # mudarem no caminho, sem duplicar lógica.
             valores_antigos_ati = {c: getattr(registro, c) for c in CAMPOS_AUDITADOS_ATI}
+            vinculos_antes = _estado_vinculos(registro)
             with transaction.atomic():
                 _aplicar_campos(registro, post)
                 registro.periodo_avaliatorio = (post.get('periodo_avaliatorio')
@@ -1605,6 +1655,8 @@ def relatorio_editar_view(request, pk):
                     registro_entrega_espaco.objects.filter(registro_entrega=registro).delete()
                 else:
                     _sincronizar_vinculos(registro, inst, post)
+                _registrar_edicoes_avulsas(registro, vinculos_antes, _estado_vinculos(registro),
+                                           request.user, 'ati')
             if ficou_em_branco:
                 msg_branco = ('Relatório salvo — como a Execução voltou pra "— escolha —", a '
                               'ficha foi esvaziada (textos, entrega, evidências e vínculos '
@@ -1689,9 +1741,11 @@ def relatorio_editar_view(request, pk):
     # (meta_padrao_monitoramento_criterio.texto_apoio) e as evidências já anexadas àquele critério.
     evidencias = list(registro_entrega_evidencia.objects.filter(registro_entrega=registro))
     anexado_por = _anexado_por(registro)
+    protegidas = _evidencias_protegidas(registro)
     for e in evidencias:
         e.nome_arquivo = e.nome_exibicao
         e.anexado_por = anexado_por.get(e.id)
+        e.protegida = e.id in protegidas
     criterios_info = list(
         meta_padrao_monitoramento_criterio.objects
         .filter(meta_padrao_monitoramento=registro.meta_padrao_monitoramento)
@@ -1952,6 +2006,23 @@ def _regravar_notas(registro, salvar=True):
         setattr(registro, campo, valor)
     if salvar:
         registro.save()
+
+
+def _evidencias_protegidas(registro):
+    """Ids das evidências que a ATI NÃO pode remover (João, 09/11/2026): na devolutiva, o que já
+    foi enviado à CAMF fica — a ATI complementa, não apaga. Apagar o original quebraria a trilha
+    (o que foi enviado antes × depois da devolução). Arquivos anexados nesta complementação
+    continuam removíveis (anexou o arquivo errado). Fora da devolutiva, conjunto vazio."""
+    if not _devolvida(registro):
+        return set()
+    ultimo_envio = (registro_entrega_historico.objects
+                    .filter(registro_entrega=registro, tipo_evento='enviado')
+                    .order_by('-dt_evento').values_list('dt_evento', flat=True).first())
+    qs = registro_entrega_evidencia.objects.filter(registro_entrega=registro)
+    if ultimo_envio is not None:
+        qs = qs.filter(dt_criacao__lte=ultimo_envio)
+    # Sem evento de envio registrado (dado antigo): protege tudo o que já existe.
+    return set(qs.values_list('id', flat=True))
 
 
 def _devolvida(registro):
