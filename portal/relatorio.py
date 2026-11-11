@@ -653,6 +653,8 @@ def _painel_do_mes(insts, regioes_mostrar, ano, mes):
         # Lista "Sob Demanda": metas sem data genuinamente sob demanda (11) ou mistas (8 — entrega
         # datada já cumprida + uma sem data) — exclui as de tratamento próprio e as espelho acima.
         for meta in sorted(cat.metas_sob_demanda(reg), key=lambda m: _chave_codigo(m.codigo)):
+            if not cat.sob_demanda_no_mes(meta, ano, mes):
+                continue  # mista ainda com entrega datada por vir — está na tabela do mês (11/11/2026)
             registro = feitos.get((reg.id, meta.id))
             liberada = cat.metas_sem_data_liberada_no_mes(meta, ano, mes, reg.grupo_plano_trabalho)
             estado = estado_de(registro)
@@ -1229,14 +1231,17 @@ def relatorio_novo_view(request):
     # Liberadas em qualquer mês, exceto periodicidade especial ('ultimo_mes_trimestre', ex. meta
     # 16) — aí só no mês que fecha o trimestre.
     reg_do_grupo = regioes.filter(grupo_plano_trabalho=grupo).first()
-    metas_sem_data = (list(cat.metas_sob_demanda(reg_do_grupo))
-                      + list(cat.metas_especiais_sem_data(reg_do_grupo))) if reg_do_grupo else []
+    sob_demanda = list(cat.metas_sob_demanda(reg_do_grupo)) if reg_do_grupo else []
+    metas_sem_data = sob_demanda + (list(cat.metas_especiais_sem_data(reg_do_grupo))
+                                    if reg_do_grupo else [])
+    ids_sob_demanda = {m.id for m in sob_demanda}
     sem_data_por_mes = {}
     for m in meses:
         ano_m, mes_m = cat.parse_mes(m['valor'])
         sem_data_por_mes[m['valor']] = [
             meta.id for meta in metas_sem_data
-            if cat.metas_sem_data_liberada_no_mes(meta, ano_m, mes_m, grupo)]
+            if cat.metas_sem_data_liberada_no_mes(meta, ano_m, mes_m, grupo)
+            and (meta.id not in ids_sob_demanda or cat.sob_demanda_no_mes(meta, ano_m, mes_m))]
     # Conteúdo do painel "Informações da Entrega" pras metas sem data: rótulo por processo
     # decisório (meta 7), nota de redundância (12/17) e aviso de periodicidade (16). Só entra
     # aqui quem tem ALGUMA coisa pra mostrar de fato — 'mensal' (ex. PI-3, achado do João,

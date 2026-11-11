@@ -375,6 +375,19 @@ def metas_sob_demanda(regiao):
             .order_by('codigo'))
 
 
+def sob_demanda_no_mes(meta, ano, mes):
+    """A meta entra em "Sob Demanda" no mês (ano, mes)? Meta MISTA (entregas datadas + uma sem data)
+    só entra DEPOIS do mês da última entrega datada (decisão do Paulo, 11/11/2026, meta 10 do
+    padrão: tem vencimentos, mas depois de concluída continua podendo ser preenchida sob demanda).
+    Antes disso ela já está na tabela normal do mês pela entrega datada — aparecer nos dois lugares
+    deixava a ATI registrar pela linha errada, sem o vínculo com a entrega do cronograma. Meta 100%
+    sem data: sempre."""
+    ultima = (meta_prazo.objects
+              .filter(meta_padrao_monitoramento=meta, data_prevista__isnull=False)
+              .order_by('-data_prevista').values_list('data_prevista', flat=True).first())
+    return ultima is None or _idx(ano, mes) > _idx_data(ultima)
+
+
 def metas_especiais_sem_data(regiao):
     """Metas com tratamento próprio (meta 7 — rótulo; 16 — periodicidade 'ultimo_mes_trimestre';
     17 — nota de redundância; PI-3 — periodicidade 'mensal') — aparecem na tabela normal do mês do
@@ -410,7 +423,15 @@ MESES_JANELA_PREENCHIMENTO = 3   # quantos meses (incluindo o corrente) ficam di
 # de 3 meses deixava setembro aberto em novembro. Padrão: outubro/2026 é o 1º mês do 4º trimestre.
 # R1/R2: o 3º trimestre deles (ago–out) é do legado; outubro/2026 fica aberto SÓ COMO TESTE — no
 # fim do teste, trocar para (2026, 11).
-PRIMEIRO_MES_SISTEMA = {'padrao': (2026, 10), 'r1r2': (2026, 10)}
+# 10/11/2026, reunião com ADAI e IBGP: agosto e setembro abertos na R1/R2 para que as ATIs possam
+# registrar as metas concluídas do 3º trimestre (ago–out) no sistema, se assim decidirem (prazo do
+# trimestral: 24/11). O trimestre segue em TRIMESTRES_DE_TESTE até a ATI confirmar que este registro
+# vale como entrega oficial. Depois do fechamento, voltar para (2026, 11).
+PRIMEIRO_MES_SISTEMA = {'padrao': (2026, 10), 'r1r2': (2026, 8)}
+
+# Janela maior por grupo (10/11/2026): com 3 meses, em novembro a R1/R2 só via set–nov e agosto
+# ficava de fora. Temporário, junto com o PRIMEIRO_MES_SISTEMA da R1/R2 acima.
+MESES_JANELA_POR_GRUPO = {'r1r2': 4}
 
 
 # Trimestres abertos no sistema novo SÓ COMO TESTE (29/10/2026): a avaliação oficial deles é pelo
@@ -448,7 +469,8 @@ def meses_disponiveis(grupo):
     # ambiente de desenvolvimento como fica o mês seguinte (pedido do João, 29/10/2026).
     adiante = getattr(settings, 'MESES_FUTUROS_NO_SELETOR', 0)
     fim = min(_idx_data(max(datas)), _idx(hoje.year, hoje.month) + adiante)
-    ini = max(_idx_data(min(datas)), fim - (MESES_JANELA_PREENCHIMENTO - 1))
+    janela = MESES_JANELA_POR_GRUPO.get(grupo, MESES_JANELA_PREENCHIMENTO)
+    ini = max(_idx_data(min(datas)), fim - (janela - 1))
     if grupo in PRIMEIRO_MES_SISTEMA:
         ini = max(ini, _idx(*PRIMEIRO_MES_SISTEMA[grupo]))
     itens = []
