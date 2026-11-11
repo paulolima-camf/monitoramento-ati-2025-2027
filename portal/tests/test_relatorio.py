@@ -2116,9 +2116,48 @@ class ReorganizacaoSemData(MonitoramentoBase):
             meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista='2025-11-30')
         meta_prazo.objects.create(
             meta_padrao_monitoramento=self.meta_pad, n_entrega=2, data_prevista=None)
+        self._estender_catalogo()
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-09'})
         self.assertContains(r, 'Sob Demanda —')
         self.assertContains(r, self.meta_pad.codigo)
+
+    def _meta_mista_ate_outubro(self):
+        """Mesmo formato da meta 10 do padrão (11/11/2026): 3 entregas datadas, a última em
+        30/10/2026, + uma sem data."""
+        meta = meta_padrao_monitoramento.objects.create(
+            grupo_plano_trabalho='padrao', codigo='10t', descricao='Formações de microcrédito (teste)',
+            produto_principal='x', peso=1)
+        for n, d in [(1, '2025-11-30'), (2, '2026-03-31'), (3, '2026-10-30'), (4, None)]:
+            meta_prazo.objects.create(meta_padrao_monitoramento=meta, n_entrega=n, data_prevista=d)
+        self._estender_catalogo()
+        return meta
+
+    def _estender_catalogo(self):
+        """O catálogo real vai até 2027; sem uma entrega mais adiante o seletor de mês para no
+        último mês do catálogo de teste (`meses_disponiveis`) e o `?mes=` pedido é ignorado."""
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=meta_padrao_monitoramento.objects.create(
+                grupo_plano_trabalho='padrao', codigo='99t', descricao='Outra (teste)',
+                produto_principal='x', peso=1),
+            n_entrega=1, data_prevista='2027-06-30')
+
+    def test_meta_mista_so_entra_em_sob_demanda_depois_da_ultima_entrega_datada(self):
+        meta = self._meta_mista_ate_outubro()
+        self.assertFalse(cat.sob_demanda_no_mes(meta, 2026, 10))
+        self.assertTrue(cat.sob_demanda_no_mes(meta, 2026, 11))
+        # meta 100% sem data: sempre
+        meta_prazo.objects.create(
+            meta_padrao_monitoramento=self.meta_pad, n_entrega=1, data_prevista=None)
+        self.assertTrue(cat.sob_demanda_no_mes(self.meta_pad, 2026, 10))
+
+    def test_meta_mista_no_painel_outubro_na_tabela_novembro_em_sob_demanda(self):
+        self._meta_mista_ate_outubro()
+        r_out = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-10'})
+        self.assertContains(r_out, 'Formações de microcrédito (teste)')  # tabela do mês (entrega 3)
+        self.assertNotContains(r_out, 'Sob Demanda —')
+        r_nov = self.entrar(self.user_nacab).get(reverse('portal:relatorio'), {'mes': '2026-11'})
+        self.assertContains(r_nov, 'Sob Demanda —')
+        self.assertContains(r_nov, 'Formações de microcrédito (teste)')
 
     def test_meta_sem_marcador_fica_em_sob_demanda(self):
         meta_prazo.objects.create(

@@ -375,6 +375,19 @@ def metas_sob_demanda(regiao):
             .order_by('codigo'))
 
 
+def sob_demanda_no_mes(meta, ano, mes):
+    """A meta entra em "Sob Demanda" no mês (ano, mes)? Meta MISTA (entregas datadas + uma sem data)
+    só entra DEPOIS do mês da última entrega datada (decisão do Paulo, 11/11/2026, meta 10 do
+    padrão: tem vencimentos, mas depois de concluída continua podendo ser preenchida sob demanda).
+    Antes disso ela já está na tabela normal do mês pela entrega datada — aparecer nos dois lugares
+    deixava a ATI registrar pela linha errada, sem o vínculo com a entrega do cronograma. Meta 100%
+    sem data: sempre."""
+    ultima = (meta_prazo.objects
+              .filter(meta_padrao_monitoramento=meta, data_prevista__isnull=False)
+              .order_by('-data_prevista').values_list('data_prevista', flat=True).first())
+    return ultima is None or _idx(ano, mes) > _idx_data(ultima)
+
+
 def metas_especiais_sem_data(regiao):
     """Metas com tratamento próprio (meta 7 — rótulo; 16 — periodicidade 'ultimo_mes_trimestre';
     17 — nota de redundância; PI-3 — periodicidade 'mensal') — aparecem na tabela normal do mês do
