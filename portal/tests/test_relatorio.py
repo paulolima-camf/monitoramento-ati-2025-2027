@@ -367,6 +367,41 @@ class TelasRelatorio(MonitoramentoBase):
         r = c.get(url)
         self.assertContains(r, 'Removeu Critério')
 
+    def test_devolutiva_nao_remove_arquivo_ja_enviado(self):
+        """João, 09/11/2026: na devolutiva a ATI complementa, não apaga o que já mandou — senão
+        some o "antes x depois" da trilha. O que ela anexou NESTA complementação continua
+        removível (anexou o arquivo errado)."""
+        from datetime import timedelta
+        from django.utils import timezone
+        from camf.models import registro_entrega_historico
+        reg = registro_entrega.objects.create(
+            id_externo='y-dev', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            status='rejeitado', complementacao_prazo='2026-11-20')
+        original = registro_entrega_evidencia.objects.create(
+            registro_entrega=reg, tipo='produto_principal', arquivo='original.pdf')
+        envio = registro_entrega_historico.objects.create(
+            registro_entrega=reg, tipo_evento='enviado', usuario=self.user_nacab)
+        nova = registro_entrega_evidencia.objects.create(
+            registro_entrega=reg, tipo='produto_principal', arquivo='nova.pdf')
+        registro_entrega_evidencia.objects.filter(pk=original.pk).update(
+            dt_criacao=envio.dt_evento - timedelta(minutes=5))
+        registro_entrega_evidencia.objects.filter(pk=nova.pk).update(
+            dt_criacao=timezone.now() + timedelta(minutes=5))
+        c = self.entrar(self.user_nacab)
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+
+        r = c.get(url)
+        self.assertNotContains(r, f'name="evidencia_id" value="{original.id}"')
+        self.assertContains(r, f'name="evidencia_id" value="{nova.id}"')
+
+        r = c.post(url, {'acao': 'remover_evidencia', 'evidencia_id': original.id}, follow=True)
+        self.assertContains(r, 'não podem ser removidos')
+        self.assertTrue(registro_entrega_evidencia.objects.filter(pk=original.pk).exists())
+
+        c.post(url, {'acao': 'remover_evidencia', 'evidencia_id': nova.id})
+        self.assertFalse(registro_entrega_evidencia.objects.filter(pk=nova.pk).exists())
+
     def test_legenda_de_edicao_aparece_no_campo(self):
         """Item 3 (27/10/2026): legenda "Preenchido por Fulano em DD/MM HH:MM" embaixo do campo,
         a partir da última linha de `registro_entrega_edicao` daquele campo."""
@@ -2323,6 +2358,39 @@ class ProcessoDecisorioEditavel(MonitoramentoBase):
         self.assertEqual(reg.n_entrega, 2)
 
 
+    def test_processo_atividades_e_espacos_entram_na_trilha(self):
+        """João, 05/11/2026: Outras atividades, espaços participativos e processo decisório não
+        apareciam em "Edições de campo"."""
+        from camf.models import registro_entrega_edicao
+        reg = registro_entrega.objects.create(
+            id_externo='pd3', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', n_entrega=4,
+            situacao_execucao='em_andamento', situacao_prazo='dentro')
+        c = self.entrar(self.user_nacab)
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        c.post(url, {'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'em_andamento',
+                     'situacao_prazo': 'dentro', 'entrega_rotulo': '2',
+                     'atividades': [self.atv.id], 'espacos': [self.esp.id]})
+        trilha = {e.campo: e for e in registro_entrega_edicao.objects.filter(registro_entrega=reg)}
+        self.assertEqual(trilha['processo_decisorio'].valor_anterior, '(4) Processo D')
+        self.assertEqual(trilha['processo_decisorio'].valor_novo, '(2) Processo B')
+        self.assertIsNone(trilha['espacos_participativos'].valor_anterior)
+        self.assertTrue(trilha['espacos_participativos'].valor_novo)
+        secundaria = registro_entrega_atividade.objects.filter(
+            registro_entrega=reg, principal=False).exists()
+        self.assertEqual('outras_atividades' in trilha, secundaria)
+        r = c.get(url)
+        self.assertContains(r, 'Processo decisório')
+        self.assertContains(r, 'Espaços participativos')
+
+        # Salvar de novo sem mudar nada não gera linha nova.
+        antes = registro_entrega_edicao.objects.filter(registro_entrega=reg).count()
+        c.post(url, {'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'em_andamento',
+                     'situacao_prazo': 'dentro', 'entrega_rotulo': '2',
+                     'atividades': [self.atv.id], 'espacos': [self.esp.id]})
+        self.assertEqual(registro_entrega_edicao.objects.filter(registro_entrega=reg).count(), antes)
+
+
 class AvisoSimetricoEDescricaoDinamica(MonitoramentoBase):
     """14/10/2026, achado do João: (a) escolher processo 1-3 na meta 7 avisa que o seletor da meta
     correlacionada (17/14) vem pré-selecionado; (b) a "Descrição da meta" fica curta e dinâmica,
@@ -2496,7 +2564,8 @@ class SemDemandaNoMes(MonitoramentoBase):
     def test_placeholder_aparece_sem_modelo_e_texto_real_quando_preenchido(self):
         reg = self._registro_sem_demanda()
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
-        self.assertContains(r, 'Modelo a definir — a CAMF vai enviar.')
+        # Sem modelo cadastrado, nada de placeholder (João, 11/11/2026).
+        self.assertNotContains(r, 'Modelo a definir')
 
         self.meta_elegivel.modelo_declaracao_sem_demanda = 'Anexe a ata da reunião de conselho.'
         self.meta_elegivel.save()
