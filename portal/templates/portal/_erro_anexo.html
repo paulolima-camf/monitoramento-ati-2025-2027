@@ -1,0 +1,14 @@
+{% comment %}
+Erro ao anexar evidência, mostrado DENTRO do quadro onde a pessoa anexou (16/11/2026).
+Recebe do contexto: erro_anexo ({'slot', 'erros', 'criterio_id'}) e formatos_evidencia.
+O envio é tudo ou nada — a mensagem diz isso, porque era o que a ATI não entendia: via 19 de 22
+arquivos certos e achava que eles tinham entrado.
+{% endcomment %}
+<div class="erro-box erro-anexo" role="alert">
+  <h4>Nenhum arquivo foi anexado</h4>
+  <p>{% if erro_anexo.erros|length == 1 %}Há 1 problema{% else %}Há {{ erro_anexo.erros|length }} problemas{% endif %}
+    nesta seleção. Como os arquivos são gravados todos juntos ou nenhum, nada foi salvo, nem os
+    arquivos que estavam certos. Corrija o que está abaixo e anexe de novo.</p>
+  <ul>{% for e in erro_anexo.erros %}<li>{{ e }}</li>{% endfor %}</ul>
+  <p class="erro-anexo-rodape">Formatos aceitos: {{ formatos_evidencia }}. Até 40 MB por arquivo.</p>
+</div>

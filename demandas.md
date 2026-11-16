@@ -1,5 +1,23 @@
 # Demandas — painel
 
+## 16/11/2026 — Evidência do relatório mensal: .pptx e erro de anexo claro
+
+Origem: a NACAB não conseguiu anexar um `.zip` de mobilização e não entendeu o erro. O zip tinha 3
+áudios (`.mp3`/`.ogg`/`.mpeg`). Pela regra do tudo ou nada, os outros 19 arquivos também não
+entraram, e o aviso "3 problema(s)" aparecia no topo da ficha, longe do botão.
+
+- `.pptx` entra em `EXTENSOES_EVIDENCIA`. O texto exibido à ATI fica em `FORMATOS_EVIDENCIA_TEXTO`:
+  mantenha os dois juntos.
+- O erro de anexo vai para `erro_anexo` (não `erros`) e é exibido dentro do quadro do slot
+  (`_erro_anexo.html`). O form posta para `#<âncora>`. A mensagem diz que nada foi salvo e nomeia
+  arquivo + `.zip` de origem.
+- `seguranca.extrair_arquivos_zip`: nome em cp850 do zip do Windows corrigido (`_nome_legivel`);
+  lixo de sistema (`Thumbs.db`, `__MACOSX/`, `~$*`…) ignorado.
+- JS na ficha confere formato, 40 MB/arquivo e **45 MB/envio** antes do upload. Esse é o
+  `client_max_body_size` do nginx; acima dele a ATI via a página crua 413. Se o nginx mudar, mude
+  a constante `LIMITE_ENVIO` em `relatorio_form.html`.
+- Em aberto: aceitar áudio como evidência é decisão do Paulo.
+
 ## 🚀 20–21/10/2026 — Relatório mensal v2, e-mail, regras do envio, avisos para a CAMF
 
 > Backlog montado em Scrum em 20/10 e validado pelo Paulo; implementado, testado no localhost pelo

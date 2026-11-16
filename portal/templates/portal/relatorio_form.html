@@ -602,8 +602,9 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
         </div>
         {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
       </div>
+      {% if erro_anexo.slot == 'produto-principal' %}{% include 'portal/_erro_anexo.html' %}{% endif %}
       {% if pode_editar and not devolucao_restrita %}
-      <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
+      <form method="post" action="#produto-principal" enctype="multipart/form-data" class="anexo-slot-form">
         {% csrf_token %}
         <input type="hidden" name="acao" value="evidencia">
         <input type="hidden" name="tipo" value="produto_principal">
@@ -642,8 +643,9 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
           </div>
           {% empty %}<span class="anexo-slot-vazio">nenhum arquivo</span>{% endfor %}
         </div>
+        {% if erro_anexo.criterio_id and erro_anexo.criterio_id == info.criterio_qualidade.id %}{% include 'portal/_erro_anexo.html' %}{% endif %}
         {% if info.editavel %}
-        <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
+        <form method="post" action="#criterio-{{ info.criterio_qualidade.id }}" enctype="multipart/form-data" class="anexo-slot-form">
           {% csrf_token %}
           <input type="hidden" name="acao" value="evidencia">
           <input type="hidden" name="tipo" value="criterio">
@@ -683,8 +685,9 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
         </div>
         {% empty %}<span class="anexo-slot-vazio">nenhum documento extra</span>{% endfor %}
       </div>
+      {% if erro_anexo.slot == 'outros-documentos' %}{% include 'portal/_erro_anexo.html' %}{% endif %}
       {% if pode_editar and not devolucao_restrita %}
-      <form method="post" enctype="multipart/form-data" class="anexo-slot-form">
+      <form method="post" action="#outros-documentos" enctype="multipart/form-data" class="anexo-slot-form">
         {% csrf_token %}
         <input type="hidden" name="acao" value="evidencia">
         <select name="tipo" class="anexo-slot-tipo">
@@ -700,7 +703,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
     </div>
 
     {% if pode_editar %}
-    <p class="field-hint">PDF, imagem, Word, Excel ou CSV, até 40 MB cada. Pode selecionar vários
+    <p class="field-hint">{{ formatos_evidencia }}, até 40 MB cada. Pode selecionar vários
       arquivos de uma vez, ou subir um .zip com vários arquivos — cada um vira uma evidência
       separada, no tipo/critério do slot onde foi anexado.</p>
     {% endif %}
@@ -2028,7 +2031,88 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
       alvo.classList.add('campo-pendente');
       if (!primeiro) { primeiro = alvo; }
     });
-    if (primeiro) { primeiro.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    // Com erro de anexo na tela, quem manda é ele (16/11/2026): a pessoa acabou de clicar em
+    // "Anexar" e precisa ver por que não entrou, não ser levada a outro campo.
+    if (primeiro && !document.querySelector('.erro-anexo')) {
+      primeiro.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  })();
+</script>
+
+{{ extensoes_evidencia|json_script:"extensoes-evidencia" }}
+<script>
+  // Conferência do anexo ANTES de enviar (16/11/2026). O servidor continua conferindo tudo — isto
+  // só poupa a espera do upload e, principalmente, cobre o que o servidor não consegue explicar:
+  // acima de 45 MB por envio o nginx da VM (`client_max_body_size 45M`) recusa o pedido antes de
+  // ele chegar ao Django, e a pessoa via a página crua "413 Request Entity Too Large".
+  // O conteúdo de um .zip só o servidor confere.
+  (function () {
+    var aceitas = JSON.parse(document.getElementById('extensoes-evidencia').textContent);
+    var LIMITE_ENVIO = 45 * 1024 * 1024;
+    var LIMITE_ARQUIVO = 40 * 1024 * 1024;
+    function mb(n) { return (n / 1048576).toFixed(1).replace('.', ',') + ' MB'; }
+    function extensao(nome) { var i = nome.lastIndexOf('.'); return i < 0 ? '' : nome.slice(i + 1).toLowerCase(); }
+
+    function mostrar(form, problemas) {
+      var velha = form.parentNode.querySelector('.erro-anexo');
+      if (velha) { velha.remove(); }
+      var caixa = document.createElement('div');
+      caixa.className = 'erro-box erro-anexo';
+      caixa.setAttribute('role', 'alert');
+      var h = document.createElement('h4');
+      h.textContent = 'Nenhum arquivo foi enviado';
+      var p = document.createElement('p');
+      p.textContent = (problemas.length === 1 ? 'Há 1 problema' : 'Há ' + problemas.length + ' problemas') +
+        ' nesta seleção. Corrija o que está abaixo e anexe de novo.';
+      var ul = document.createElement('ul');
+      problemas.forEach(function (t) { var li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+      var rodape = document.createElement('p');
+      rodape.className = 'erro-anexo-rodape';
+      rodape.textContent = 'Formatos aceitos: {{ formatos_evidencia|escapejs }}. Até 40 MB por arquivo.';
+      caixa.append(h, p, ul, rodape);
+      form.parentNode.insertBefore(caixa, form);
+      caixa.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    document.querySelectorAll('form.anexo-slot-form input[type=file]').forEach(function (input) {
+      var form = input.form;
+      form.addEventListener('submit', function (ev) {
+        var problemas = [], total = 0;
+        Array.prototype.forEach.call(input.files, function (f) {
+          total += f.size;
+          var ext = extensao(f.name);
+          if (ext === 'zip') { return; }
+          if (!ext) {
+            problemas.push(f.name + ': o nome do arquivo não tem extensão (.pdf, .jpg…), então o sistema não sabe que tipo de arquivo é. Renomeie incluindo a extensão.');
+          } else if (aceitas.indexOf(ext) < 0) {
+            problemas.push(f.name + ': o formato .' + ext + ' não é aceito.' +
+              (ext === 'ppt' ? ' Abra no PowerPoint e use "Salvar como" .pptx.' : ''));
+          } else if (f.size > LIMITE_ARQUIVO) {
+            problemas.push(f.name + ': o arquivo tem ' + mb(f.size) + ' e o limite é 40 MB por arquivo. Comprima ou divida antes de enviar.');
+          }
+        });
+        if (total > LIMITE_ENVIO) {
+          problemas.push('Os arquivos selecionados somam ' + mb(total) + ' e o limite é 45 MB por envio. ' +
+            'Anexe em mais de uma vez' + (input.files.length === 1 ? ' (divida o arquivo ou o .zip).' : '.'));
+        }
+        if (problemas.length) {
+          ev.preventDefault();
+          mostrar(form, problemas);
+          return;
+        }
+        // Upload de vários MB demora: sem isto a tela parecia travada e a pessoa clicava de novo.
+        var botao = form.querySelector('button[type=submit]');
+        if (botao) { botao.disabled = true; botao.textContent = 'Enviando…'; }
+      });
+    });
+    // Voltar pelo histórico traz a página do cache com o botão ainda travado.
+    window.addEventListener('pageshow', function () {
+      document.querySelectorAll('form.anexo-slot-form button[type=submit]').forEach(function (b) {
+        if (b.disabled && b.textContent === 'Enviando…') { b.disabled = false; b.textContent = 'Anexar'; }
+      });
+    });
+    var erroServidor = document.querySelector('.erro-anexo');
+    if (erroServidor) { erroServidor.scrollIntoView({ block: 'center' }); }
   })();
 </script>
 {% endif %}

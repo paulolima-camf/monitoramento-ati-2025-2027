@@ -707,7 +707,8 @@ class AcessoEvidencia(MonitoramentoBase):
             'acao': 'evidencia', 'tipo': 'produto_principal',
             'arquivo': SimpleUploadedFile('malicioso.exe', b'x', 'application/octet-stream')})
         self.assertEqual(r.status_code, 200)
-        self.assertContains(r, 'não aceita')
+        self.assertContains(r, 'malicioso.exe: o formato .exe não é aceito.')
+        self.assertContains(r, 'Nenhum arquivo foi anexado')
 
     @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
     def test_evidencia_varios_arquivos_de_uma_vez(self):
@@ -758,7 +759,9 @@ class AcessoEvidencia(MonitoramentoBase):
         r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_editar', args=[reg.pk]), {
             'acao': 'evidencia', 'tipo': 'produto_principal', 'arquivo': zip_up})
         self.assertEqual(r.status_code, 200)
-        self.assertContains(r, 'não aceita')
+        # 16/11/2026: diz de qual .zip veio o arquivo recusado e que nem os certos entraram.
+        self.assertContains(r, 'malicioso.exe (dentro de lote.zip): o formato .exe não é aceito.')
+        self.assertContains(r, 'nada foi salvo, nem os')
         self.assertEqual(registro_entrega_evidencia.objects.filter(registro_entrega=reg).count(), 0)
 
     @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
@@ -787,7 +790,78 @@ class AcessoEvidencia(MonitoramentoBase):
         r = self.entrar(self.user_nacab).post(reverse('portal:relatorio_editar', args=[reg.pk]), {
             'acao': 'evidencia', 'tipo': 'produto_principal', 'arquivo': zip_up})
         self.assertEqual(r.status_code, 200)
-        self.assertContains(r, 'vazio')
+        self.assertContains(r, 'vazio.zip: o .zip está vazio — não há nenhum arquivo dentro dele.')
+
+    # --- 16/11/2026: .pptx, mensagens claras e zip do Windows -----------------------------------
+    # Origem: a NACAB tentou anexar dois .zip de mobilização. Um tinha 3 áudios (.mp3/.ogg/.mpeg)
+    # e foi recusado com "3 problema(s)" no topo da ficha, longe do botão e sem dizer que os outros
+    # 19 arquivos também não tinham entrado. O outro veio vazio (só o cabeçalho do zip, 22 bytes).
+
+    def _registro(self, sufixo):
+        return registro_entrega.objects.create(
+            id_externo=f'z16nov{sufixo}', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+
+    def _anexar(self, reg, arquivo, tipo='produto_principal', **extra):
+        return self.entrar(self.user_nacab).post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'acao': 'evidencia', 'tipo': tipo, 'arquivo': arquivo, **extra})
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_pptx_aceito(self):
+        reg = self._registro('pptx')
+        self._anexar(reg, SimpleUploadedFile('apresentacao.pptx', b'pk', 'application/octet-stream'))
+        self.assertEqual(registro_entrega_evidencia.objects.filter(registro_entrega=reg).count(), 1)
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_ppt_antigo_recusado_com_dica(self):
+        r = self._anexar(self._registro('ppt'), SimpleUploadedFile('velho.ppt', b'x'))
+        self.assertContains(r, 'velho.ppt: o formato .ppt não é aceito. Abra no PowerPoint e use')
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_erro_aparece_no_quadro_do_criterio_onde_anexou(self):
+        """O erro vai para dentro do quadro do critério (e o form posta para a âncora dele, para o
+        navegador voltar rolado até lá) — não para a caixa do topo da ficha."""
+        reg = self._registro('slot')
+        r = self._anexar(reg, SimpleUploadedFile('audio.mp3', b'x'), tipo='criterio',
+                         criterio=self.criterio.id)
+        html = r.content.decode()
+        quadro = html.index(f'id="criterio-{self.criterio.id}"')
+        erro = html.index('Nenhum arquivo foi anexado')
+        self.assertGreater(erro, quadro)
+        self.assertIn(f'action="#criterio-{self.criterio.id}"', html)
+        self.assertNotIn('<div class="erro-box"><h4>', html)  # a caixa do topo não aparece
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_zip_feito_no_windows_mantem_acentos_no_nome(self):
+        """"Enviar para → Pasta compactada" do Windows grava o nome em cp850 sem a marca UTF-8; o
+        Python lê como cp437 e `Mobilização` virava `Mobilizaç╞o`."""
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, 'w') as zf:
+            zf.writestr('MobilizaXYo/Convite_SXYo.pdf', b'conteudo')
+        # troca o marcador pelos bytes cp850 de "çã" (nome) e "ã" + 1 byte (mesmo comprimento)
+        bruto = buffer.getvalue().replace(b'MobilizaXYo', 'Mobilização'.encode('cp850')) \
+                                 .replace(b'Convite_SXYo', 'Convite_Sãoo'.encode('cp850'))
+        zip_up = SimpleUploadedFile('lote.zip', bruto, 'application/zip')
+        self._anexar(self._registro('cp850'), zip_up)
+        ev = registro_entrega_evidencia.objects.get(registro_entrega__id_externo='z16novcp850')
+        self.assertEqual(ev.nome_original, 'Convite_Sãoo.pdf')
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_zip_ignora_lixo_do_sistema(self):
+        """`Thumbs.db` barrava o lote inteiro ("formato .db") sem a ATI enxergar o arquivo; o
+        `__MACOSX/._foto.jpg` do Mac entrava como evidência de lixo."""
+        zip_up = self._zip({'foto.jpg': b'1', 'Thumbs.db': b'x', 'desktop.ini': b'x',
+                            '__MACOSX/._foto.jpg': b'x', '.DS_Store': b'x', '~$rascunho.docx': b'x'})
+        reg = self._registro('lixo')
+        self._anexar(reg, zip_up)
+        self.assertEqual(
+            list(registro_entrega_evidencia.objects.filter(registro_entrega=reg)
+                 .values_list('nome_original', flat=True)), ['foto.jpg'])
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_zip_corrompido_explica(self):
+        r = self._anexar(self._registro('ruim'), SimpleUploadedFile('ruim.zip', b'nao sou zip'))
+        self.assertContains(r, 'ruim.zip: não foi possível abrir este arquivo como .zip')
 
 
 class ProdutoPrincipalAtendeCriterio(MonitoramentoBase):
