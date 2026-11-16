@@ -324,6 +324,7 @@ class espaco_participativo(models.Model):
     - Quatro campos de texto novos, todos bem preenchidos na planilha (P10).
     """
     id = models.AutoField(primary_key=True)
+    id_externo = models.CharField(max_length=100, blank=True, null=True, verbose_name='ID externo (da ATI)', db_comment='O id que a ATI usa no sistema de origem dela (ex.: NACAB manda 6328). NÃO é o id do sistema — este continua no bloco de milhão da ATI. Identidade do espaço = (id_externo + atividade principal): a MESMA atividade com o MESMO id_externo é a MESMA linha (reenviar atualiza). Vários espaços podem compartilhar o id_externo com atividades principais diferentes (ex.: um espaço rateado entre MG00A e MG00R). Vazio = sem dedup, sempre insere. Decisão de 2026-11-16.')
     atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade principal', db_comment='OBRIGATÓRIA de novo desde 2026-10-21 (volta à decisão P12 de 14/08). Resolvida no envio por região + plano + código da atividade (ex.: R3 · Anexo I.1 · MA04). Entre 08/10 e 21/10 foi opcional, com texto livre e uma tela de vínculo da CAMF — descartada por inútil.')
     categoria_espaco_participativo = models.ForeignKey(categoria_espaco_participativo, models.PROTECT, verbose_name='Categoria')
     modalidade = models.CharField(max_length=10, choices=MODALIDADE_ESPACO_PARTICIPATIVO_CHOICES, verbose_name='Modalidade')
@@ -344,6 +345,17 @@ class espaco_participativo(models.Model):
     class Meta:
         managed, verbose_name, verbose_name_plural = True, 'Espaço participativo', 'Espaços participativos'
         ordering = ['-dt_inicio']
+        constraints = [
+            # Identidade do espaço = (id_externo + atividade principal). Decisão de 2026-11-16.
+            # Sem `condition` de propósito: MySQL não suporta índice único parcial, e tanto MySQL
+            # quanto SQLite já tratam NULL como distinto num índice único — então vários espaços
+            # SEM id_externo nunca colidem (sempre inserem), que é exatamente o comportamento
+            # desejado. A dedup/atualização só vale para quem manda id_externo.
+            models.UniqueConstraint(
+                fields=['id_externo', 'atividade'],
+                name='espaco_id_externo_atividade_unico',
+            ),
+        ]
 
 class espaco_participativo_comunidade(models.Model):
     """Quantas pessoas de cada comunidade vieram a um espaço (decisão P7, opção A).

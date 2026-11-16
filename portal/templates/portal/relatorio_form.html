@@ -443,7 +443,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
           <label>Espaços participativos vinculados (ID de espaço participativo)</label>
           <div class="checkbox-lista" id="espacos-checkbox-lista">
             {% for e in espacos %}
-            <label class="chk"><input type="checkbox" name="espacos" value="{{ e.id }}" {% if e.id in sel_espacos %}checked{% endif %}> {{ e.id }} · {{ e.dt_inicio|date:"d/m/y" }} · {{ e.atividade.codigo }} · {{ e.categoria_espaco_participativo.nome }}</label>
+            <label class="chk"><input type="checkbox" name="espacos" value="{{ e.id }}" {% if e.id in sel_espacos %}checked{% endif %}> {{ e.id }} · {{ e.dt_inicio|date:"d/m/y" }} · {{ e.atividade.codigo }} · {{ e.categoria_espaco_participativo.nome }}{% if e.id in espacos_reconhecidos %} <span class="pill pill-muted" title="O sistema reconheceu este espaço como desta meta e já o marcou — confira e ajuste se preciso.">reconhecido</span>{% endif %}</label>
             {% empty %}<div class="field-hint">Nenhum espaço participativo cadastrado ainda.</div>{% endfor %}
           </div>
           {% if espacos %}

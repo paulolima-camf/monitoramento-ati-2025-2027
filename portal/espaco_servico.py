@@ -45,7 +45,7 @@ from ati_acomp.models import (
     espaco_participativo_comunidade, espaco_participativo_participante,
     espaco_participativo_profissional, participante,
 )
-from camf.models import comunidade
+from camf.models import comunidade, registro_entrega_espaco
 
 # `modalidade` da tela chega em português; o banco guarda o valor curto (choices do model).
 MODALIDADES = {
@@ -77,11 +77,15 @@ ORIGENS_DEMANDA_SUGERIDAS = [
 # não basta — no Guaicuy o mesmo código existe no Anexo I.1 e na PI, e R4/R5 repetem os códigos.
 # Código que não existe = linha recusada, com a lista de códigos válidos daquele plano.
 COLUNAS = [
-    'regiao', 'plano', 'atividade', 'categoria_atividade', 'modalidade_atividade',
+    'id_externo', 'regiao', 'plano', 'atividade', 'categoria_atividade', 'modalidade_atividade',
     'municipio', 'origem_demanda', 'inicio', 'fim', 'n_participantes', 'total_profissionais',
     'pautas', 'encaminhamento_demandas', 'comunidade', 'equipe_executora', 'id_participantes',
     'atividades_secundarias', 'observacao',
 ]
+
+# `plano` deixou de ser coluna obrigatória na planilha (16/11/2026): o "Novo Modelo" da NACAB tirou
+# a coluna de Plano (atividades rateadas), e o sistema deduz o plano pelo código da atividade (ver
+# `_plano_do_codigo`). Continua obrigatório conhecer o plano — só a FONTE dele mudou.
 
 # Nomes antigos de coluna que continuam aceitos — planilha montada no modelo de 08/10 não quebra.
 _SINONIMOS = {
@@ -91,6 +95,7 @@ _SINONIMOS = {
 
 # Uma linha de exemplo, para o download de modelo (feedback do Paulo, 28/09).
 EXEMPLO_LINHA = {
+    'id_externo': '6328',
     'regiao': 'R3',
     'plano': 'Anexo I.1',
     'atividade': 'MA04',
@@ -204,6 +209,7 @@ class RegistroEspaco:
     num_profissionais_ati: int
     pauta: str
     atividade: object
+    id_externo: str = None
     municipio: str = None
     encaminhamento_demandas: str = None
     origem_demanda: str = None
@@ -214,12 +220,199 @@ class RegistroEspaco:
     participantes: list = field(default_factory=list)    # [id_externo]
 
 
-def preparar(dados, inst):
-    """Valida UMA linha lógica (dict com as chaves de COLUNAS). Devolve (RegistroEspaco, []) quando
-    tudo casa, ou (None, [erros]) com mensagens legíveis — nunca levanta por dado da ATI.
+# --------------------------------------------------------------------------- layout da NACAB/João
+# O "Novo Modelo Planilha Espaços Participativos" (distribuído às ATIs) usa cabeçalho legível em vez
+# dos nomes curtos de COLUNAS, e põe DUAS linhas de descrição logo abaixo do cabeçalho. Desde
+# 16/11/2026 o sistema aprende esses nomes (apelidos), pula as linhas de descrição, deduz o plano
+# pelo código e aceita os formatos da NACAB — sem mudar schema. Ver demandas.md 16/11 (2).
 
-    A REGIÃO diz de quem é o espaço (checada contra a instituição de quem envia); PLANO + CÓDIGO
-    dizem a atividade (21/10/2026 — ver o comentário de COLUNAS)."""
+import unicodedata
+
+
+def _norm_cab(s):
+    """Normaliza um nome de coluna para casar apelidos: minúsculo, sem acento, só alfanumérico."""
+    t = unicodedata.normalize('NFKD', str(s or '')).encode('ascii', 'ignore').decode('ascii')
+    return re.sub(r'[^a-z0-9]+', ' ', t.lower()).strip()
+
+
+# Colunas da NACAB/João que exigem fusão — tratadas à parte em `normalizar_linha`.
+_COL_ASSUNTO, _COL_RELATO = '__assunto__', '__relato__'
+_COL_DEMANDAS, _COL_ENCAMINHAMENTOS = '__demandas__', '__encaminhamentos__'
+
+# apelido normalizado -> coluna canônica (ou pseudo-coluna de fusão).
+_APELIDOS = {
+    'id espaco participativo': 'id_externo',
+    'id unico do espaco participativo': 'id_externo',
+    'id nome da atividade': 'atividade',
+    'nome da atividade do plano de trabalho': 'atividade',
+    'data hora do espaco inicio': 'inicio',
+    'data hora do espaco fim': 'fim',
+    'categoria do espaco participativo': 'categoria_atividade',
+    'modalidade da atividade': 'modalidade_atividade',
+    'municipio realizado': 'municipio',
+    'origem da demanda opcional': 'origem_demanda',
+    'origem da demanda': 'origem_demanda',
+    'numero de participantes': 'n_participantes',
+    'id participantes': 'id_participantes',
+    'numero de profissionais': 'total_profissionais',
+    'equipe por funcao': 'equipe_executora',
+    'id outras atividades': 'atividades_secundarias',
+    'pauta': 'pautas',
+    'assunto': _COL_ASSUNTO,
+    'relato da atividade': _COL_RELATO,
+    'demandas': _COL_DEMANDAS,
+    'encaminhamentos': _COL_ENCAMINHAMENTOS,
+    # Nomes antigos (modelo de 08/10) continuam aceitos — ver `_SINONIMOS`.
+    'plano bruto': 'plano',
+    'atividade bruta': 'atividade',
+}
+# As colunas canônicas também casam consigo mesmas (formulário manual e modelo de 08/10).
+_CANON = {_norm_cab(c): c for c in COLUNAS}
+_CANON.update(_APELIDOS)
+
+
+def _coluna_canonica(chave):
+    """Nome canônico (ou pseudo-coluna de fusão) de um cabeçalho; None se desconhecido."""
+    return _CANON.get(_norm_cab(chave))
+
+
+# Código do PTr 07 da NACAB -> categoria do catálogo (de-para aprovado em 16/11/2026). EPL e EPR são
+# provisórios (confirmar a legenda A/B/G com a NACAB), mas os NOMES-alvo já existem no catálogo.
+_CATEGORIA_POR_CODIGO = {
+    'VCA': 'Trabalho de Base/Visitas em Campo',
+    'AIN': 'Atividades Internas',
+    'AEX': 'Atividades Externas',
+    'ATE': 'Atendimento no Escritório',
+    'EPC': 'Reunião de Comissão',
+    'EPL': 'Reunião Local',
+    'EPR': 'Reunião da Instância Regional',
+}
+
+
+def _categoria_do_codigo(bruto):
+    """"VCA-A Visita Em Campo" -> "Trabalho de Base/Visitas em Campo". Devolve o texto original
+    quando não começa por um código conhecido (deixa o catálogo decidir e, se não existir, recusar)."""
+    t = _norm(bruto)
+    m = re.match(r'^([A-Za-z]{2,4})', t)
+    if m:
+        alvo = _CATEGORIA_POR_CODIGO.get(m.group(1).upper())
+        if alvo:
+            return alvo
+    return t
+
+
+def pares_comunidade(bruto):
+    """Aceita os DOIS formatos de comunidade:
+      · novo (NACAB/João): `"Nome (3), Outra (1)"` — a quantidade é sempre `(n)` ao FIM de cada item,
+        e o nome pode ter vírgula e parênteses dentro ("Cachoeirinha (São José da Varginha) (1)");
+      · antigo: `"Nome: 3;Outra: 1"` — delegado a `pares()`.
+    """
+    texto = _norm(bruto)
+    if re.search(r'\(\s*\d+\s*\)', texto):
+        out = []
+        for m in re.finditer(r'(.+?)\(\s*(\d+)\s*\)(?:\s*,\s*|\s*$)', texto):
+            nome = _norm(m.group(1))
+            if nome and nome not in COMUNIDADE_IGNORAR:
+                out.append((nome, int(m.group(2))))
+        return out
+    return pares(texto)
+
+
+def pares_equipe(bruto):
+    """Equipe da NACAB vem por vírgula (`"Facilitador: 1, Relatoria: 1"`); o padrão histórico é `;`.
+    A vírgula vira `;` (função não tem vírgula dentro), e `pares()` faz o resto."""
+    return pares(str(bruto or '').replace(',', ';'))
+
+
+def _plano_do_codigo(codigo):
+    """Deduz o tipo de plano pelo código da atividade, quando a planilha não traz coluna Plano.
+    Devolve (tipo_plano, None) ou (None, mensagem de erro). MP = Plano do Processo (fora do escopo,
+    recusado com mensagem específica — decisão de 16/11/2026)."""
+    c = _norm(codigo).upper()
+    if c.startswith('MP'):
+        return None, (f'A atividade "{codigo}" é do Plano do Processo, que está fora do escopo do '
+                      f'monitoramento — o sistema não registra espaços desse plano.')
+    if c.startswith(('MG00A', 'MF00A')):
+        return 'anexo_i1', None
+    if c.startswith(('MG00R', 'MF00R')):
+        return 'participacao_informada', None
+    if c.startswith(('MG00', 'MF00')):
+        return None, (f'A atividade "{codigo}" existe nos dois planos (Anexo I.1 e Participação '
+                      f'Informada) — mande o código com a letra do plano: {codigo}A ou {codigo}R.')
+    if c.startswith('MA'):
+        return 'anexo_i1', None
+    if c.startswith('MR'):
+        return 'participacao_informada', None
+    return None, (f'Não consegui deduzir o plano pelo código "{codigo}". Informe a coluna "plano" '
+                  f'("Anexo I.1" ou "Participação Informada").')
+
+
+def _plano_por_tipo(inst, reg, tipo):
+    """O plano da instituição naquela região e tipo, ou None."""
+    return plano.objects.filter(instituicao=inst, regiao=reg, tipo_plano=tipo).first()
+
+
+def normalizar_linha(dados):
+    """Traduz os nomes de coluna do modelo da NACAB/João para as chaves canônicas de COLUNAS, e
+    FUNDE as colunas que o banco guarda juntas: Assunto + Relato da atividade -> `observacao` (com
+    rótulo, decisão de 16/11); Demandas + Encaminhamentos -> `encaminhamento_demandas` (com rótulo).
+    Idempotente para quem já manda as chaves canônicas (formulário manual, modelo de 08/10)."""
+    out, esp = {}, {}
+    for chave, valor in dados.items():
+        canon = _coluna_canonica(chave)
+        if canon is None:
+            continue
+        if canon in (_COL_ASSUNTO, _COL_RELATO, _COL_DEMANDAS, _COL_ENCAMINHAMENTOS):
+            esp[canon] = valor
+        elif _norm(valor) or canon not in out:
+            out[canon] = valor
+
+    # Assunto + Relato -> observacao (preserva uma observacao canônica, se vier).
+    obs_partes = []
+    if _norm(esp.get(_COL_ASSUNTO)):
+        obs_partes.append('Assunto: ' + _norm(esp[_COL_ASSUNTO]))
+    if _norm(esp.get(_COL_RELATO)):
+        obs_partes.append('Relato: ' + _norm(esp[_COL_RELATO]))
+    if _norm(out.get('observacao')):
+        obs_partes.append(_norm(out['observacao']))
+    if obs_partes:
+        out['observacao'] = '\n'.join(obs_partes)
+
+    # Demandas + Encaminhamentos -> encaminhamento_demandas (só se a canônica não veio preenchida).
+    if not _norm(out.get('encaminhamento_demandas')):
+        enc_partes = []
+        if _norm(esp.get(_COL_DEMANDAS)):
+            enc_partes.append('Demandas: ' + _norm(esp[_COL_DEMANDAS]))
+        if _norm(esp.get(_COL_ENCAMINHAMENTOS)):
+            enc_partes.append('Encaminhamentos: ' + _norm(esp[_COL_ENCAMINHAMENTOS]))
+        if enc_partes:
+            out['encaminhamento_demandas'] = '\n'.join(enc_partes)
+
+    # "N/A" em município (campo texto livre) vira vazio.
+    if _norm(out.get('municipio')) in COMUNIDADE_IGNORAR:
+        out['municipio'] = ''
+    return out
+
+
+def e_linha_descricao(dados):
+    """True quando a linha é uma das linhas de DESCRIÇÃO do modelo do João (as linhas 2 e 3, lidas
+    como dado): sem região plausível E sem data de início reconhecível. Usada para pular o cabeçalho
+    estendido no começo do arquivo, sem recusá-lo como erro."""
+    d = normalizar_linha(dados)
+    if re.match(r'(?i)^\s*R\d', _norm(d.get('regiao'))):
+        return False
+    return parse_dt(d.get('inicio')) is None
+
+
+def preparar(dados, inst):
+    """Valida UMA linha lógica (dict com as chaves de COLUNAS, OU com os nomes do modelo da NACAB/
+    João — ver `normalizar_linha`). Devolve (RegistroEspaco, []) quando tudo casa, ou (None, [erros])
+    com mensagens legíveis — nunca levanta por dado da ATI.
+
+    A REGIÃO diz de quem é o espaço (checada contra a instituição de quem envia); o PLANO vem da
+    coluna `plano` OU é deduzido do CÓDIGO da atividade (16/11/2026), e PLANO + CÓDIGO dizem a
+    atividade (21/10/2026 — ver o comentário de COLUNAS)."""
+    dados = normalizar_linha(dados)
     erros = []
 
     reg_cod = _norm(dados.get('regiao'))
@@ -234,22 +427,39 @@ def preparar(dados, inst):
 
     principal, secundarias = None, []
     plano_txt, ativ_txt = _campo(dados, 'plano'), _campo(dados, 'atividade')
-    if not plano_txt:
-        erros.append('Falta o plano de trabalho (plano): "Anexo I.1" ou "Participação Informada".')
     if not ativ_txt:
         erros.append('Falta o código da atividade principal (atividade), como está no plano de '
                      'trabalho — ex.: MA04.')
-    if plano_txt and reg is not None:
-        pl, erro_plano = _plano(inst, reg, plano_txt)
-        if erro_plano:
-            erros.append(erro_plano)
+
+    # O plano vem da coluna `plano` OU é deduzido do código da atividade (a NACAB não manda a coluna
+    # Plano — atividades rateadas). Decisão de 16/11/2026.
+    tipo_plano = None
+    if plano_txt:
+        tipo_plano = _tipo_plano_do_texto(plano_txt)
+        if tipo_plano is None:
+            erros.append(f'Plano "{plano_txt}" não reconhecido — use "Anexo I.1" ou '
+                         f'"Participação Informada".')
+    elif ativ_txt:
+        tipo_plano, erro_ded = _plano_do_codigo(_extrair_codigo(ativ_txt))
+        if erro_ded:
+            erros.append(erro_ded)
+
+    if tipo_plano and reg is not None:
+        pl = _plano_por_tipo(inst, reg, tipo_plano)
+        if pl is None:
+            erros.append(f'Sua instituição não tem plano "{_ROTULO_PLANO[tipo_plano]}" na região '
+                         f'{reg.codigo}.')
         else:
             if ativ_txt:
                 principal, erro = _atividade(pl, ativ_txt)
                 if erro:
                     erros.append(erro)
             for item in re.split(r'[;,]', _norm(dados.get('atividades_secundarias'))):
-                if not _norm(item):
+                item = _norm(item)
+                if not item:
+                    continue
+                # MP (Plano do Processo) como secundária: retira em silêncio (16/11), não trava a linha.
+                if _extrair_codigo(item).upper().startswith('MP'):
                     continue
                 sec, erro = _atividade(pl, item)
                 if erro:
@@ -257,7 +467,7 @@ def preparar(dados, inst):
                 elif sec != principal and sec not in secundarias:
                     secundarias.append(sec)
 
-    cat_nome = normalizar_categoria(dados.get('categoria_atividade'))
+    cat_nome = normalizar_categoria(_categoria_do_codigo(dados.get('categoria_atividade')))
     cat = categoria_espaco_participativo.objects.filter(nome=cat_nome).first() if cat_nome else None
     if not cat_nome:
         erros.append('Falta a categoria (categoria_atividade).')
@@ -283,7 +493,7 @@ def preparar(dados, inst):
         erros.append('A pauta é obrigatória.')
 
     comunidades, faltando_com = [], []
-    for nome, qtd in pares(dados.get('comunidade')):
+    for nome, qtd in pares_comunidade(dados.get('comunidade')):
         com = comunidade.objects.filter(nome=nome).first()
         if com is None:
             faltando_com.append(nome)
@@ -293,8 +503,19 @@ def preparar(dados, inst):
         erros.append('Comunidade(s) fora do catálogo: ' + ', '.join(faltando_com) +
                      '. Confira o nome ou peça à CAMF para cadastrar.')
 
-    profissionais = [(funcao[:100], qtd or 0) for funcao, qtd in pares(dados.get('equipe_executora'))]
+    profissionais = [(funcao[:100], qtd or 0) for funcao, qtd in pares_equipe(dados.get('equipe_executora'))]
     participantes = list(dict.fromkeys(i[:50] for i in _ids(dados.get('id_participantes'))))
+
+    # Identidade do espaço = (id_externo + atividade principal). Reenviar o mesmo par ATUALIZA
+    # (ver `_criar_um`) — mas não quando o espaço já está numa ficha de relatório mensal ENVIADA:
+    # a CAMF já recebeu aquele dado. Decisão de 16/11/2026.
+    id_externo = _norm(dados.get('id_externo'))[:100] or None
+    if not erros and id_externo and principal is not None:
+        existente = espaco_participativo.objects.filter(
+            id_externo=id_externo, atividade=principal).first()
+        if existente is not None and _em_ficha_enviada(existente):
+            erros.append('Este espaço já consta num relatório mensal ENVIADO à CAMF '
+                         '(mesmo id_externo + atividade) e não pode ser atualizado por reenvio.')
 
     if erros:
         return None, erros
@@ -315,6 +536,7 @@ def preparar(dados, inst):
         num_participantes=_inteiro(dados.get('n_participantes')),
         num_profissionais_ati=num_profissionais_ati,
         pauta=pauta,
+        id_externo=id_externo,
         municipio=(_norm(dados.get('municipio'))[:200] or None),
         encaminhamento_demandas=(_norm(dados.get('encaminhamento_demandas')) or None),
         origem_demanda=(_norm(dados.get('origem_demanda')) or None),
@@ -325,24 +547,61 @@ def preparar(dados, inst):
     return registro, []
 
 
+def _em_ficha_enviada(esp):
+    """True se o espaço está vinculado a alguma ficha de relatório mensal já ENVIADA à CAMF."""
+    return registro_entrega_espaco.objects.filter(
+        espaco_participativo=esp, registro_entrega__enviado_em__isnull=False).exists()
+
+
 def _criar_um(inst, r):
     """Grava um `RegistroEspaco` e suas filhas. Chamar DENTRO de transação — é ela que trava a
-    faixa de ids do bloco contra envio simultâneo da mesma ATI."""
-    esp = espaco_participativo(
-        atividade=r.atividade, categoria_espaco_participativo=r.categoria,
-        modalidade=r.modalidade, regiao=r.regiao,
-        dt_inicio=r.dt_inicio, dt_fim=r.dt_fim, municipio=r.municipio,
-        num_participantes=r.num_participantes, num_profissionais_ati=r.num_profissionais_ati,
-        pauta=r.pauta, encaminhamento_demandas=r.encaminhamento_demandas,
-        origem_demanda=r.origem_demanda, observacao=r.observacao,
-    )
-    # Id no bloco da ATI (regra de 25/09). Sem bloco (Entidade Gestora), segue no auto-increment.
-    limites = faixa_do_bloco(inst)
-    if limites is not None:
-        esp.pk = proximo_id_livre(espaco_participativo, limites, travar=True)
-        esp.save(force_insert=True)
-    else:
+    faixa de ids do bloco contra envio simultâneo da mesma ATI.
+
+    Quando `id_externo` está preenchido e já existe um espaço com o mesmo (id_externo + atividade),
+    ATUALIZA esse espaço no lugar — mantém o `id` do bloco e as ligações com o relatório mensal, e
+    não duplica (decisão de 16/11/2026). A recusa sobre ficha ENVIADA é feita em `preparar`."""
+    existente = None
+    if r.id_externo:
+        existente = (espaco_participativo.objects
+                     .filter(id_externo=r.id_externo, atividade=r.atividade).first())
+
+    if existente is not None:
+        esp = existente
+        esp.categoria_espaco_participativo = r.categoria
+        esp.modalidade = r.modalidade
+        esp.regiao = r.regiao
+        esp.dt_inicio, esp.dt_fim = r.dt_inicio, r.dt_fim
+        esp.municipio = r.municipio
+        esp.num_participantes = r.num_participantes
+        esp.num_profissionais_ati = r.num_profissionais_ati
+        esp.pauta = r.pauta
+        esp.encaminhamento_demandas = r.encaminhamento_demandas
+        esp.origem_demanda = r.origem_demanda
+        esp.observacao = r.observacao
         esp.save()
+        # Regrava as filhas do zero (a composição pode ter mudado no reenvio). As ligações com o
+        # relatório mensal (`registro_entrega_espaco`) NÃO são tocadas: apontam para o `id`, que fica.
+        espaco_participativo_atividade.objects.filter(espaco_participativo=esp).delete()
+        espaco_participativo_comunidade.objects.filter(espaco_participativo=esp).delete()
+        espaco_participativo_profissional.objects.filter(espaco_participativo=esp).delete()
+        espaco_participativo_participante.objects.filter(espaco_participativo=esp).delete()
+    else:
+        esp = espaco_participativo(
+            id_externo=r.id_externo,
+            atividade=r.atividade, categoria_espaco_participativo=r.categoria,
+            modalidade=r.modalidade, regiao=r.regiao,
+            dt_inicio=r.dt_inicio, dt_fim=r.dt_fim, municipio=r.municipio,
+            num_participantes=r.num_participantes, num_profissionais_ati=r.num_profissionais_ati,
+            pauta=r.pauta, encaminhamento_demandas=r.encaminhamento_demandas,
+            origem_demanda=r.origem_demanda, observacao=r.observacao,
+        )
+        # Id no bloco da ATI (regra de 25/09). Sem bloco (Entidade Gestora), segue no auto-increment.
+        limites = faixa_do_bloco(inst)
+        if limites is not None:
+            esp.pk = proximo_id_livre(espaco_participativo, limites, travar=True)
+            esp.save(force_insert=True)
+        else:
+            esp.save()
 
     for sec in r.secundarias:
         espaco_participativo_atividade.objects.get_or_create(espaco_participativo=esp, atividade=sec)
@@ -434,6 +693,27 @@ def gerar_exemplo_csv():
     writer = csv.writer(buffer)
     writer.writerow(COLUNAS)
     writer.writerow([EXEMPLO_LINHA.get(c, '') for c in COLUNAS])
+    return buffer.getvalue()
+
+
+def gerar_recusadas_xlsx(colunas, linhas):
+    """Planilha só com as linhas RECUSADAS, com as colunas `linha` (nº no Excel) e `motivo` na
+    frente e o resto do conteúdo original — a ATI corrige e reenvia só essas (Etapa 1, 16/11/2026).
+    `linhas` é uma lista de dicts com `_linha`, `_motivo` e as colunas originais."""
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'recusadas'
+    cabec = ['linha', 'motivo'] + list(colunas)
+    ws.append(cabec)
+    for d in linhas:
+        ws.append([d.get('_linha', ''), d.get('_motivo', '')] + [d.get(c, '') for c in colunas])
+    for celula in ws[1]:
+        celula.font = openpyxl.styles.Font(bold=True)
+    ws.freeze_panes = 'A2'
+    buffer = io.BytesIO()
+    wb.save(buffer)
     return buffer.getvalue()
 
 

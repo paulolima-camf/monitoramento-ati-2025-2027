@@ -1355,6 +1355,17 @@ def relatorio_novo_view(request):
             referente_mes_original = cat.mes_display(*mes_ref)
 
     topo_pre = _topo_pre_criacao(regioes, dados) if request.method == 'GET' else None
+
+    # Pré-marca os espaços participativos RECONHECIDOS da meta, só na PRIMEIRA abertura da ficha
+    # (fluxo "Novo", GET com meta escolhida) — decisão do Paulo, 16/11/2026. "Reconhecido" = o espaço
+    # tem atividade principal da MESMA meta da ficha. Depois de salvar, a edição respeita a escolha
+    # manual (não repassa por aqui). Não desfaz nada: só sugere o checkbox marcado.
+    espacos_reconhecidos = set()
+    principal_pre = topo_pre.get('atividade') if topo_pre else None
+    if principal_pre is not None and getattr(principal_pre, 'meta_id', None):
+        espacos_reconhecidos = {e.id for e in espacos_novo
+                                if e.atividade_id and e.atividade.meta_id == principal_pre.meta_id}
+
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': False, 'erros': erros, 'dados': dados,
         'topo_pre': topo_pre,
@@ -1383,7 +1394,8 @@ def relatorio_novo_view(request):
         'espacos': espacos_novo,
         'espacos_info': _espacos_info(espacos_novo),
         'espacos_trimestre': None, 'espacos_trimestre_total': None, 'espacos_trimestre_label': None,
-        'sel_atividades': set(), 'sel_espacos': set(),
+        'sel_atividades': set(), 'sel_espacos': espacos_reconhecidos,
+        'espacos_reconhecidos': espacos_reconhecidos,
         'situacao_execucao_choices': _choices('situacao_execucao'),
         'situacao_prazo_choices': _choices('situacao_prazo'),
         'mapa_visibilidade': regras.mapa_visibilidade(),
@@ -1932,6 +1944,8 @@ def relatorio_editar_view(request, pk):
         'sel_ids': sel_ids,
         'sel_espacos': set(registro_entrega_espaco.objects
                            .filter(registro_entrega=registro).values_list('espaco_participativo_id', flat=True)),
+        # Pré-marca só vale na primeira abertura (fluxo "Novo"); na edição a escolha salva manda.
+        'espacos_reconhecidos': set(),
         'situacao_execucao_choices': _choices('situacao_execucao'),
         'situacao_prazo_choices': _choices('situacao_prazo'),
         'mapa_visibilidade': regras.mapa_visibilidade(),

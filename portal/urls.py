@@ -22,6 +22,7 @@ urlpatterns = [
     path('espaco/', espaco.espaco_lista_view, name='espaco'),
     path('espaco/novo/', espaco.espaco_novo_view, name='espaco_novo'),
     path('espaco/enviar/', espaco.espaco_upload_view, name='espaco_upload'),
+    path('espaco/recusadas/', espaco.espaco_recusadas_view, name='espaco_recusadas'),
     path('espaco/exemplo/<str:formato>/', espaco.espaco_exemplo_view, name='espaco_exemplo'),
 
     # Relatório mensal (Frente B). Ver portal/relatorio.py.

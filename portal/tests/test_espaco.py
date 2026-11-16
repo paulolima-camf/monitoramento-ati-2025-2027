@@ -87,12 +87,17 @@ class EspacoParticipativo(CenarioPortal):
         self.assertEqual(espaco_participativo_participante.objects.filter(espaco_participativo=esp).count(), 3)
         self.assertEqual(participante.objects.filter(instituicao=self.nacab).count(), 3)
 
-    def test_sem_plano_ou_sem_atividade_recusado(self):
-        for faltando in ('plano', 'atividade'):
-            with self.subTest(faltando=faltando):
-                _reg, erros = servico.preparar(self._dados_validos(**{faltando: ''}), self.nacab)
-                self.assertTrue(erros)
+    def test_sem_atividade_recusado(self):
+        _reg, erros = servico.preparar(self._dados_validos(atividade=''), self.nacab)
+        self.assertTrue(erros)
         self.assertEqual(espaco_participativo.objects.count(), 0)
+
+    def test_sem_plano_deduz_pelo_codigo(self):
+        """16/11: a planilha da NACAB não traz coluna Plano (atividades rateadas). O plano é deduzido
+        do código: MA* -> Anexo I.1, MR* -> Participação Informada."""
+        registro, erros = servico.preparar(self._dados_validos(plano=''), self.nacab)
+        self.assertEqual(erros, [])
+        self.assertEqual(registro.atividade, self.atv_nacab)
 
     def test_codigo_inexistente_recusado_com_a_lista_dos_validos(self):
         _reg, erros = servico.preparar(self._dados_validos(atividade='MA99'), self.nacab)
@@ -193,14 +198,26 @@ class EspacoParticipativo(CenarioPortal):
         self.assertRedirects(r, reverse('portal:espaco'))
         self.assertEqual(espaco_participativo.objects.count(), 1)
 
-    def test_upload_tudo_ou_nada(self):
+    def test_upload_grava_validas_e_lista_recusadas(self):
+        """Etapa 1 (16/11): fim do 'tudo ou nada'. A linha boa entra; a ruim é listada com o número
+        de linha DO EXCEL (cabeçalho = 1, 1ª linha de dado = 2)."""
         boa = self._dados_validos(inicio='2026-05-04 09:00', fim='2026-05-04 12:00')
         ruim = self._dados_validos(inicio='2026-05-05 09:00', fim='2026-05-05 12:00', regiao='NAO_EXISTE')
         r = self.entrar(self.user_nacab).post(reverse('portal:espaco_upload'),
                                               {'arquivo': self._csv([boa, ruim])})
         self.assertEqual(r.status_code, 200)
-        self.assertContains(r, 'Linha 2')
-        self.assertEqual(espaco_participativo.objects.count(), 0)  # nem a linha boa entrou
+        self.assertContains(r, '1 importado(s)')
+        self.assertContains(r, 'Linha 3')  # a ruim é a 2ª de dado = linha 3 do Excel
+        self.assertEqual(espaco_participativo.objects.count(), 1)  # a linha boa entrou
+
+    def test_baixar_so_as_recusadas(self):
+        boa = self._dados_validos(inicio='2026-05-04 09:00', fim='2026-05-04 12:00')
+        ruim = self._dados_validos(inicio='2026-05-05 09:00', fim='2026-05-05 12:00', regiao='NAO_EXISTE')
+        c = self.entrar(self.user_nacab)
+        c.post(reverse('portal:espaco_upload'), {'arquivo': self._csv([boa, ruim])})
+        r = c.get(reverse('portal:espaco_recusadas'))
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('spreadsheetml', r['Content-Type'])
 
     # ------------------------------------------------------------------ CAMF
     def test_camf_nao_registra_mas_ve_a_lista(self):
@@ -262,6 +279,119 @@ class EspacoParticipativo(CenarioPortal):
         r = self.entrar(self.user_nacab).post(reverse('portal:espaco_novo'), self._dados_validos(
             inicio='2026-05-04 09:00', fim='2026-05-04 12:00'))
         self.assertRedirects(r, reverse('portal:espaco'))
+
+    # ------------------------------------------------------------------ NACAB (decisões de 16/11)
+    def _plano_pi(self):
+        from decimal import Decimal
+        from ati_camf.models import plano
+        return plano.objects.create(instituicao=self.nacab, nome='PI NACAB',
+                                    tipo_plano='participacao_informada',
+                                    valor_contratado=Decimal('0'), regiao=self.r3)
+
+    def _atv(self, plano_obj, codigo):
+        return atividade.objects.create(
+            plano=plano_obj, meta=self.meta_nacab, regiao=self.r3, codigo=codigo,
+            descricao=codigo, dt_inicio='2026-05-01', dt_fim='2027-08-31',
+            situacao_atividade=self.situacao, classificacao_atividade=self.classificacao)
+
+    def test_categoria_por_codigo_do_ptr07(self):
+        categoria_espaco_participativo.objects.create(nome='Trabalho de Base/Visitas em Campo')
+        registro, erros = servico.preparar(
+            self._dados_validos(categoria_atividade='VCA-A Visita Em Campo'), self.nacab)
+        self.assertEqual(erros, [])
+        self.assertEqual(registro.categoria.nome, 'Trabalho de Base/Visitas em Campo')
+
+    def test_comunidade_formato_parenteses_com_virgula_no_nome(self):
+        comunidade.objects.create(nome='Cachoeirinha (São José da Varginha)')
+        registro, erros = servico.preparar(self._dados_validos(
+            comunidade='Shopping da Minhoca (12), Cachoeirinha (São José da Varginha) (1)'), self.nacab)
+        self.assertEqual(erros, [])
+        self.assertEqual(sorted(q for _c, q in registro.comunidades), [1, 12])
+
+    def test_equipe_por_virgula(self):
+        registro, erros = servico.preparar(
+            self._dados_validos(equipe_executora='Facilitador: 2, Relatoria: 1'), self.nacab)
+        self.assertEqual(erros, [])
+        self.assertEqual(sorted(q for _f, q in registro.profissionais), [1, 2])
+
+    def test_mg00_sem_letra_recusa_pedindo_a_letra(self):
+        self._atv(self.plano_nacab, 'MG00A')
+        _reg, erros = servico.preparar(self._dados_validos(plano='', atividade='MG00'), self.nacab)
+        self.assertTrue(any('letra do plano' in e for e in erros))
+
+    def test_mg00a_deduz_anexo_mg00r_deduz_pi(self):
+        self._atv(self.plano_nacab, 'MG00A')
+        pi = self._plano_pi()
+        atv_r = self._atv(pi, 'MG00R')
+        reg_a, erros_a = servico.preparar(self._dados_validos(plano='', atividade='MG00A'), self.nacab)
+        reg_r, erros_r = servico.preparar(self._dados_validos(plano='', atividade='MG00R'), self.nacab)
+        self.assertEqual((erros_a, erros_r), ([], []))
+        self.assertEqual(reg_a.atividade.codigo, 'MG00A')
+        self.assertEqual(reg_r.atividade, atv_r)
+
+    def test_mp_recusado_com_mensagem_de_plano_do_processo(self):
+        _reg, erros = servico.preparar(self._dados_validos(plano='', atividade='MP16'), self.nacab)
+        self.assertTrue(any('Plano do Processo' in e for e in erros))
+
+    def test_assunto_e_relato_vao_para_observacao(self):
+        dados = self._dados_validos()
+        dados['Assunto'] = 'Reunião com a prefeitura'
+        dados['Relato da atividade'] = 'Foi discutido o acesso à água.'
+        registro, erros = servico.preparar(dados, self.nacab)
+        self.assertEqual(erros, [])
+        self.assertIn('Assunto: Reunião com a prefeitura', registro.observacao)
+        self.assertIn('Relato: Foi discutido o acesso à água.', registro.observacao)
+
+    def test_demandas_e_encaminhamentos_fundidos(self):
+        dados = self._dados_validos(encaminhamento_demandas='')
+        dados['Demandas'] = 'Acesso à água'
+        dados['Encaminhamentos'] = 'Agendar visita'
+        registro, erros = servico.preparar(dados, self.nacab)
+        self.assertEqual(erros, [])
+        self.assertIn('Demandas: Acesso à água', registro.encaminhamento_demandas)
+        self.assertIn('Encaminhamentos: Agendar visita', registro.encaminhamento_demandas)
+
+    def test_apelidos_de_cabecalho_do_modelo_do_joao(self):
+        dados = {
+            'ID_espaço_participativo': '6328',
+            'ID - Nome da Atividade': 'MA04 - Assessoria',
+            'Região': 'R3',
+            'Categoria do espaço participativo': 'Comissão',
+            'Modalidade da atividade': 'Presencial',
+            'Data/Hora do espaço (inicio)': '2026-05-04 09:00',
+            'Data/Hora do espaço (fim)': '2026-05-04 12:00',
+            'Número de Participantes': '10',
+            'Pauta': 'Escuta',
+        }
+        registro, erros = servico.preparar(dados, self.nacab)
+        self.assertEqual(erros, [])
+        self.assertEqual(registro.atividade, self.atv_nacab)
+        self.assertEqual(registro.id_externo, '6328')
+
+    def test_id_externo_reenvio_atualiza_nao_duplica(self):
+        reg1, _ = servico.preparar(self._dados_validos(id_externo='6328', pautas='Primeira'), self.nacab)
+        esp1 = servico.criar(self.nacab, reg1)
+        reg2, _ = servico.preparar(self._dados_validos(id_externo='6328', pautas='Corrigida'), self.nacab)
+        esp2 = servico.criar(self.nacab, reg2)
+        self.assertEqual(espaco_participativo.objects.count(), 1)
+        self.assertEqual(esp1.pk, esp2.pk)
+        self.assertEqual(espaco_participativo.objects.get().pauta, 'Corrigida')
+
+    def test_mesmo_id_externo_com_atividades_diferentes_sao_duas_linhas(self):
+        self._atv(self.plano_nacab, 'MG00A')
+        pi = self._plano_pi()
+        self._atv(pi, 'MG00R')
+        reg_a, _ = servico.preparar(self._dados_validos(plano='', atividade='MG00A', id_externo='6328'), self.nacab)
+        servico.criar(self.nacab, reg_a)
+        reg_r, _ = servico.preparar(self._dados_validos(plano='', atividade='MG00R', id_externo='6328'), self.nacab)
+        servico.criar(self.nacab, reg_r)
+        self.assertEqual(espaco_participativo.objects.filter(id_externo='6328').count(), 2)
+
+    def test_linha_de_descricao_e_pulada(self):
+        # Linha 2 do modelo do João: descrições no lugar dos dados — sem região nem data.
+        self.assertTrue(servico.e_linha_descricao(
+            {'Região': 'Região de assessoramento', 'Data/Hora do espaço (inicio)': 'Data e hora do início'}))
+        self.assertFalse(servico.e_linha_descricao(self._dados_validos()))
 
     # ------------------------------------------------------------------ exemplos
     def test_exemplo_download(self):

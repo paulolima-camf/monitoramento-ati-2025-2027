@@ -99,6 +99,27 @@ class AtividadePrincipal(CenarioPortal):
         # Não há meta local '1' no plano PI de R4 -> mp_anexo não entra no mapa dessa região.
         self.assertNotIn((self.mp_anexo.id, self.r4.id), mapa)
 
+    # ------------------------------------------------------------------ pré-marca de espaços (16/11)
+    def test_novo_relatorio_pre_marca_espacos_reconhecidos_da_meta(self):
+        """Na primeira abertura da ficha (fluxo "Novo"), os espaços da MESMA meta vêm pré-marcados;
+        os de outra meta, não. Decisão do Paulo, 16/11/2026."""
+        from ati_acomp.models import espaco_participativo
+        from ati_camf.models import categoria_espaco_participativo
+        catg = categoria_espaco_participativo.objects.create(nome='Reunião Regional X')
+        comum = dict(categoria_espaco_participativo=catg, modalidade='presencial', regiao=self.r3,
+                     num_participantes=5, num_profissionais_ati=2, pauta='x')
+        # atv_pi_pref (MR02) é a principal da meta mp_pi; atv_sec (MR03) é de OUTRA meta.
+        e_reco = espaco_participativo.objects.create(
+            atividade=self.atv_pi_pref, dt_inicio='2026-09-10 09:00', dt_fim='2026-09-10 12:00', **comum)
+        e_outro = espaco_participativo.objects.create(
+            atividade=self.atv_sec, dt_inicio='2026-09-11 09:00', dt_fim='2026-09-11 12:00', **comum)
+        r = self.entrar(self.user_nacab).get(
+            reverse('portal:relatorio_novo'),
+            {'regiao': self.r3.id, 'meta': self.mp_pi.id, 'mes': '2026-09'})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.context['sel_espacos'], {e_reco.id})
+        self.assertNotIn(e_outro.id, r.context['espacos_reconhecidos'])
+
     # ------------------------------------------------------------------ filtro das secundárias
     def test_secundarias_dedup_e_sem_gestao(self):
         opcoes = _secundarias_do_plano(self.plano_guaicuy_r4)
