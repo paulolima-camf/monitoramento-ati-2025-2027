@@ -31,7 +31,8 @@ from ati_acomp.models import espaco_participativo
 from camf import catalogo_atividades as cat_ativ
 from camf import catalogo_datas as cat
 from camf import monitoramento_regras as regras
-from camf.models import (criterio_qualidade_meta, meta_padrao_monitoramento,
+from camf.models import (EXTENSOES_EVIDENCIA, FORMATOS_EVIDENCIA_TEXTO,
+                         criterio_qualidade_meta, meta_padrao_monitoramento,
                          meta_padrao_monitoramento_criterio, meta_prazo, meta_regra_quantidade,
                          registro_entrega, registro_entrega_atividade, registro_entrega_comentario_item,
                          registro_entrega_edicao, registro_entrega_espaco, registro_entrega_evidencia,
@@ -1486,6 +1487,7 @@ def relatorio_editar_view(request, pk):
                                 request.user)
 
     erros = []
+    erro_anexo = None
     if request.method == 'POST' and pode_editar:
         acao = request.POST.get('acao')
         mini_formulario = acao in ('evidencia', 'remover_evidencia', 'declarar_atendido_por_produto')
@@ -1530,18 +1532,25 @@ def relatorio_editar_view(request, pk):
         elif mini_formulario:
             _autosave_pendente(registro, post, request.user)
         if acao == 'evidencia':
-            erros = _adicionar_evidencia(request, registro)
-            if not erros:
+            erros_anexo = _adicionar_evidencia(request, registro)
+            tipo = request.POST.get('tipo') or 'produto_principal'
+            if tipo == 'criterio':
+                ancora = f"criterio-{request.POST.get('criterio')}"
+            elif tipo == 'produto_principal':
+                ancora = 'produto-principal'
+            else:
+                ancora = 'outros-documentos'
+            if not erros_anexo:
                 _regravar_notas(registro)
-                messages.success(request, 'Evidência anexada.')
-                tipo = request.POST.get('tipo') or 'produto_principal'
-                if tipo == 'criterio':
-                    ancora = f"criterio-{request.POST.get('criterio')}"
-                elif tipo == 'produto_principal':
-                    ancora = 'produto-principal'
-                else:
-                    ancora = 'outros-documentos'
+                n = len(request.FILES.getlist('arquivo'))
+                messages.success(request, 'Evidência anexada.' if n == 1 else 'Evidências anexadas.')
                 return redirect(f"{reverse('portal:relatorio_editar', args=[pk])}#{ancora}")
+            # 16/11/2026: o erro do anexo aparece DENTRO do quadro onde a pessoa anexou (o form
+            # posta para `#<âncora>`, então o navegador já volta rolado até lá). Antes ficava só
+            # no topo da ficha, longe do botão, e sem dizer que nada tinha sido gravado.
+            criterio_id = request.POST.get('criterio', '')
+            erro_anexo = {'slot': ancora, 'erros': erros_anexo,
+                          'criterio_id': int(criterio_id) if tipo == 'criterio' and criterio_id.isdigit() else None}
         elif acao == 'remover_evidencia':
             if request.POST.get('evidencia_id', '').isdigit() and \
                     int(request.POST['evidencia_id']) in _evidencias_protegidas(registro):
@@ -1869,6 +1878,8 @@ def relatorio_editar_view(request, pk):
 
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': True, 'registro': registro, 'erros': erros, 'dados': dados,
+        'erro_anexo': erro_anexo, 'formatos_evidencia': FORMATOS_EVIDENCIA_TEXTO,
+        'extensoes_evidencia': sorted(EXTENSOES_EVIDENCIA),
         'dt_atualizacao_token': registro.dt_atualizacao.isoformat(),
         'quem_esta_editando': quem_esta_editando,
         # Edição por campo (05/11/2026): o que o banco tem agora (a "base" que a tela manda de volta
@@ -2487,7 +2498,7 @@ def _adicionar_evidencia(request, registro):
     from . import seguranca
 
     erros = []
-    finais = []  # [(nome, arquivo_pronto_pra_salvar)]
+    finais = []  # [(nome, arquivo_pronto_pra_salvar, nome_do_zip_de_origem_ou_None)]
     for arquivo in arquivos:
         if (arquivo.name or '').lower().endswith('.zip'):
             extraidos, erros_zip = seguranca.extrair_arquivos_zip(arquivo.read(), TAMANHO_MAX_EVIDENCIA)
@@ -2495,9 +2506,9 @@ def _adicionar_evidencia(request, registro):
                 erros.extend(f'{arquivo.name}: {e}' for e in erros_zip)
                 continue
             for nome, conteudo in extraidos:
-                finais.append((nome, ContentFile(conteudo, name=nome)))
+                finais.append((nome, ContentFile(conteudo, name=nome), arquivo.name))
         else:
-            finais.append((arquivo.name, arquivo))
+            finais.append((arquivo.name, arquivo, None))
 
     if erros:
         return erros
@@ -2508,22 +2519,24 @@ def _adicionar_evidencia(request, registro):
     # zip (`seguranca.LIMITE_ARQUIVOS_ZIP`/`LIMITE_TOTAL_DESCOMPACTADO_ZIP`), pra o teto de espaço
     # em disco por envio ser previsível não importa o caminho (direto ou zip).
     if len(finais) > seguranca.LIMITE_ARQUIVOS_ZIP:
-        return [f'{len(finais)} arquivos nesta seleção — o limite é {seguranca.LIMITE_ARQUIVOS_ZIP} por envio.']
-    total = sum(p.size for _, p in finais)
+        return [f'esta seleção tem {len(finais)} arquivos e o limite é '
+                f'{seguranca.LIMITE_ARQUIVOS_ZIP} por envio. Anexe em mais de uma vez.']
+    total = sum(p.size for _, p, _ in finais)
     if total > seguranca.LIMITE_TOTAL_DESCOMPACTADO_ZIP:
-        return ['O total desta seleção passa de 200 MB — envie em lotes menores.']
+        return ['o total desta seleção passa de 200 MB. Anexe em mais de uma vez.']
 
-    for nome, pronto in finais:
+    for nome, pronto, origem in finais:
         try:
             validar_arquivo_evidencia(pronto)
         except ValidationError as e:
-            erros.extend(f'{nome}: {m}' for m in e.messages)
+            onde = f'{nome} (dentro de {origem})' if origem else nome
+            erros.extend(f'{onde}: {m}' for m in e.messages)
     if erros:
         return erros
 
     descricao = (request.POST.get('descricao') or '').strip()[:200] or None
     with transaction.atomic():
-        for nome, pronto in finais:
+        for nome, pronto, _ in finais:
             nova = registro_entrega_evidencia.objects.create(
                 registro_entrega=registro, tipo=tipo, criterio_qualidade_meta=criterio,
                 arquivo=pronto, descricao=descricao,

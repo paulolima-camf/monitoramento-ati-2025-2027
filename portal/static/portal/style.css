@@ -332,6 +332,11 @@ table.data tbody tr.linha-indisponivel:hover { background: none; }
 .erro-box h4 { font-size: 13px; margin: 0 0 8px; }
 .erro-box ul { margin: 0; padding-left: 18px; font-size: 13px; }
 .erro-box li { margin-bottom: 4px; }
+/* Erro de anexo dentro do quadro de evidência (16/11/2026). */
+.erro-box p { font-size: 13px; margin: 0 0 8px; }
+.erro-anexo { margin: 10px 0; }
+.erro-anexo li { word-break: break-word; }
+.erro-anexo .erro-anexo-rodape { margin: 8px 0 0; opacity: .85; }
 .field .errorlist { list-style: none; padding: 0; margin: 4px 0 0; color: var(--bad); font-size: 12px; }
 
 /* ---------- Formulário CRUD ---------- */

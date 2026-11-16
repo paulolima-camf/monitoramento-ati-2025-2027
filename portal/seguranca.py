@@ -344,38 +344,89 @@ def extrair_linhas_xlsx(conteudo, nome_aba=None):
 LIMITE_ARQUIVOS_ZIP = 50
 LIMITE_TOTAL_DESCOMPACTADO_ZIP = 200 * 1024 * 1024  # 200 MB somados, folga sobre o limite por arquivo
 
+# Lixo que o sistema operacional põe dentro do .zip sem a pessoa ver (16/11/2026). Sem isto, um
+# `Thumbs.db` do Windows barrava o lote inteiro com "formato .db não é aceito" — a ATI não enxerga
+# esse arquivo na pasta e não entende o erro —, e o `__MACOSX/._foto.jpg` do Mac virava evidência
+# de lixo (a extensão é .jpg, então passava). São ignorados em silêncio.
+_LIXO_DE_SISTEMA = {'thumbs.db', 'desktop.ini', '.ds_store'}
+
+
+def _e_lixo_de_sistema(caminho):
+    partes = caminho.replace('\\', '/').split('/')
+    base = partes[-1]
+    return ('__MACOSX' in partes or base.startswith('._') or base.startswith('~$')
+            or base.lower() in _LIXO_DE_SISTEMA)
+
+
+def _nome_legivel(info):
+    """Nome do arquivo dentro do zip como a pessoa o vê na pasta dela (16/11/2026).
+
+    Sem a marca UTF-8 do zip (bit 11), o Python decodifica o nome como cp437 — mas o "Enviar para →
+    Pasta compactada" do Windows em português grava em cp850, e aí `Mobilização` vira
+    `Mobilizaç╞o` na tela, no nome guardado da evidência e na mensagem de erro. Se o nome veio de um
+    campo Unicode do zip, ele não volta para cp437 e fica como está. Senão: UTF-8 (zip do 7-Zip sem
+    a marca) e, falhando, cp850 (Windows)."""
+    nome = info.filename
+    if info.flag_bits & 0x800:
+        return nome
+    try:
+        bruto = nome.encode('cp437')
+    except UnicodeEncodeError:
+        return nome
+    for codificacao in ('utf-8', 'cp850'):
+        try:
+            return bruto.decode(codificacao)
+        except UnicodeDecodeError:
+            continue
+    return nome
+
 
 def extrair_arquivos_zip(bruto, tamanho_max_por_arquivo):
     """Abre um .zip em memória e devolve (lista de (nome, conteudo_bytes), erros). Tudo ou nada:
     se QUALQUER entrada falhar (caminho suspeito, zip bomb, exceder o limite por arquivo), a lista
-    vem vazia e os erros explicam cada uma — mesmo padrão do CSV/XLSX acima. Pastas dentro do zip
-    são ignoradas; não há limite de extensão aqui (quem chama valida cada arquivo depois)."""
+    vem vazia e os erros explicam cada uma — mesmo padrão do CSV/XLSX acima. Pastas e lixo de
+    sistema (`Thumbs.db`, `__MACOSX/`) são ignorados; não há limite de extensão aqui (quem chama
+    valida cada arquivo depois).
+
+    As mensagens não repetem o nome do .zip — quem chama prefixa."""
+    from camf.models import descrever_tamanho
     try:
         zf = zipfile.ZipFile(io.BytesIO(bruto))
     except zipfile.BadZipFile:
-        return [], ['Não consegui abrir o arquivo como .zip — confira se não está corrompido.']
+        return [], ['não foi possível abrir este arquivo como .zip — ele pode estar corrompido ou '
+                    'incompleto (cópia ou download interrompido). Abra o .zip no seu computador para '
+                    'conferir e, se precisar, compacte de novo.']
 
-    infos = [i for i in zf.infolist() if not i.is_dir()]
+    infos = [i for i in zf.infolist() if not i.is_dir() and not _e_lixo_de_sistema(_nome_legivel(i))]
     if not infos:
         zf.close()
-        return [], ['O .zip está vazio.']
+        return [], ['o .zip está vazio — não há nenhum arquivo dentro dele. Isso costuma acontecer '
+                    'quando a compactação falha, ou quando os arquivos estavam só na nuvem '
+                    '(OneDrive/Google Drive) e não no computador. Abra o .zip para conferir e '
+                    'compacte de novo.']
     if len(infos) > LIMITE_ARQUIVOS_ZIP:
         zf.close()
-        return [], [f'O .zip tem {len(infos)} arquivos — o limite é {LIMITE_ARQUIVOS_ZIP} por envio.']
-    if sum(i.file_size for i in infos) > LIMITE_TOTAL_DESCOMPACTADO_ZIP:
+        return [], [f'o .zip tem {len(infos)} arquivos e o limite é {LIMITE_ARQUIVOS_ZIP} por envio. '
+                    'Divida em mais de um .zip.']
+    total = sum(i.file_size for i in infos)
+    if total > LIMITE_TOTAL_DESCOMPACTADO_ZIP:
         zf.close()
-        return [], ['O conteúdo descompactado do .zip passa de 200 MB no total — envie em lotes menores.']
+        return [], [f'descompactado, o .zip tem {descrever_tamanho(total)} e o limite é 200 MB por '
+                    'envio. Divida em mais de um .zip.']
 
     resultado, erros = [], []
     for info in infos:
+        nome = _nome_legivel(info)
         # zip slip: nunca confiar no caminho interno do zip pra decidir onde/como gravar.
-        normalizado = os.path.normpath(info.filename)
+        normalizado = os.path.normpath(nome)
         partes = normalizado.replace('\\', '/').split('/')
         if normalizado.startswith('..') or os.path.isabs(normalizado) or '..' in partes:
-            erros.append(f'{info.filename}: caminho suspeito dentro do .zip — rejeitado por segurança.')
+            erros.append(f'{nome}: caminho suspeito dentro do .zip — recusado por segurança.')
             continue
         if info.file_size > tamanho_max_por_arquivo:
-            erros.append(f'{info.filename}: arquivo acima do limite permitido.')
+            erros.append(f'{os.path.basename(normalizado)}: o arquivo tem '
+                         f'{descrever_tamanho(info.file_size)} e o limite é '
+                         f'{tamanho_max_por_arquivo // (1024 * 1024)} MB por arquivo.')
             continue
         resultado.append((os.path.basename(normalizado), zf.read(info)))
     zf.close()
@@ -383,5 +434,5 @@ def extrair_arquivos_zip(bruto, tamanho_max_por_arquivo):
     if erros:
         return [], erros
     if not resultado:
-        return [], ['Nenhum arquivo aproveitável dentro do .zip.']
+        return [], ['nenhum arquivo aproveitável dentro do .zip.']
     return resultado, []

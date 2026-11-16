@@ -641,17 +641,42 @@ TIPO_EVIDENCIA_CHOICES = [
 # contas com folga; a lista de extensões é a que a ATI de fato manda (documento, planilha, imagem
 # escaneada).
 TAMANHO_MAX_EVIDENCIA = 40 * 1024 * 1024
-EXTENSOES_EVIDENCIA = {'pdf', 'jpg', 'jpeg', 'png', 'doc', 'docx', 'xls', 'xlsx',
+# .pptx entrou em 16/11/2026 (pedido do Paulo): a ATI manda apresentação de reunião como evidência.
+EXTENSOES_EVIDENCIA = {'pdf', 'jpg', 'jpeg', 'png', 'doc', 'docx', 'xls', 'xlsx', 'pptx',
                        'csv', 'odt', 'ods', 'txt'}
+# O texto que a ATI lê na tela e nas mensagens de erro — mantenha em dia com a lista acima.
+FORMATOS_EVIDENCIA_TEXTO = 'PDF, imagem (JPG ou PNG), Word, Excel, PowerPoint (.pptx), CSV, TXT, ODT ou ODS'
+
+
+def extensao_de(nome):
+    """'Foto.JPEG' -> 'jpeg'; sem ponto (ou terminando em ponto) -> ''."""
+    nome = nome or ''
+    return nome.rsplit('.', 1)[-1].lower() if '.' in nome else ''
+
+
+def descrever_tamanho(n_bytes):
+    """5_400_000 -> '5,1 MB'. Para mensagem de erro: a pessoa compara com o limite em MB."""
+    return f'{n_bytes / (1024 * 1024):.1f} MB'.replace('.', ',')
 
 
 def validar_arquivo_evidencia(arquivo):
+    """Mensagens escritas para a ATI entender sozinha (16/11/2026): dizem o formato/tamanho que
+    veio e o que fazer, em vez de só "não aceita". O nome do arquivo é prefixado por quem chama."""
     from django.core.exceptions import ValidationError
-    ext = arquivo.name.rsplit('.', 1)[-1].lower() if '.' in arquivo.name else ''
+    ext = extensao_de(arquivo.name)
+    if not ext:
+        raise ValidationError('o nome do arquivo não tem extensão (.pdf, .jpg…), então o sistema não '
+                              'sabe que tipo de arquivo é. Renomeie incluindo a extensão.')
     if ext not in EXTENSOES_EVIDENCIA:
-        raise ValidationError(f'Extensão .{ext} não aceita. Use PDF, imagem, Word, Excel ou CSV.')
+        dica = ''
+        if ext == 'ppt':
+            dica = ' Abra no PowerPoint e use "Salvar como" .pptx.'
+        elif ext == 'zip':
+            dica = ' Há um .zip dentro do .zip: descompacte o de dentro e envie os arquivos dele.'
+        raise ValidationError(f'o formato .{ext} não é aceito.{dica}')
     if arquivo.size and arquivo.size > TAMANHO_MAX_EVIDENCIA:
-        raise ValidationError('Arquivo acima de 40 MB. Comprima ou divida antes de enviar.')
+        raise ValidationError(f'o arquivo tem {descrever_tamanho(arquivo.size)} e o limite é 40 MB '
+                              'por arquivo. Comprima ou divida antes de enviar.')
 
 
 def registro_entrega_evidencia_path(instance, filename):
