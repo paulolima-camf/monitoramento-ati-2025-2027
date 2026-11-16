@@ -19,6 +19,11 @@
       {% csrf_token %}
       <div class="form-grid">
         <div class="field">
+          <label for="id_externo">ID no seu sistema (opcional)</label>
+          <input type="text" id="id_externo" name="id_externo" value="{{ dados.id_externo|default:'' }}" placeholder="Ex.: 6328">
+          <div class="field-hint">Se você usa um id próprio para o espaço, informe-o. Reenviar o mesmo id com a mesma atividade atualiza o espaço, em vez de duplicar.</div>
+        </div>
+        <div class="field">
           <label for="regiao">Região</label>
           <select id="regiao" name="regiao" required>
             <option value="">— escolha —</option>

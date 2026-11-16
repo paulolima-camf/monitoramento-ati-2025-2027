@@ -125,6 +125,7 @@ def espaco_upload_view(request):
         return redirect('portal:espaco')
 
     erros = []
+    resultado = None
     if request.method == 'POST':
         arquivo = request.FILES.get('arquivo')
         if arquivo is None:
@@ -147,24 +148,77 @@ def espaco_upload_view(request):
                     linhas, erros = seguranca.extrair_linhas_csv(texto)
 
             if not erros:
-                registros = []
-                for n, linha in enumerate(linhas, start=1):
-                    registro, erros_linha = servico.preparar(linha, inst)
-                    if erros_linha:
-                        erros.extend(f'Linha {n}: {e}' for e in erros_linha)
+                # Cabeçalho reconhecido? Se NENHUMA coluna casa (nem apelido do modelo do João),
+                # uma mensagem só, em vez de um erro por linha (16/11/2026).
+                colunas_orig = list(linhas[0].keys()) if linhas else []
+                if linhas and not any(servico._coluna_canonica(c) for c in colunas_orig):
+                    erros = ['Nenhuma coluna da planilha foi reconhecida. Baixe o modelo de exemplo '
+                             '(botão acima) ou use o "Novo Modelo Planilha Espaços Participativos".']
+                else:
+                    # Etapa 1 (16/11): grava as válidas, lista as recusadas — fim do "tudo ou nada".
+                    registros, recusadas = [], []
+                    pulando_descricao = True
+                    for i0, linha in enumerate(linhas):
+                        excel = i0 + 2  # linha 1 do Excel é o cabeçalho
+                        # Pula as linhas de descrição do modelo do João (linhas 2 e 3), sem recusá-las.
+                        if pulando_descricao and servico.e_linha_descricao(linha):
+                            continue
+                        pulando_descricao = False
+                        registro, erros_linha = servico.preparar(linha, inst)
+                        if erros_linha:
+                            recusadas.append((linha, excel, erros_linha))
+                        else:
+                            registros.append(registro)
+
+                    if registros:
+                        servico.criar_muitos(inst, registros)
+
+                    if recusadas:
+                        # Guarda as recusadas na sessão para o botão "baixar só as recusadas".
+                        request.session['espaco_recusadas'] = {
+                            'colunas': colunas_orig,
+                            'linhas': [
+                                {'_linha': ex, '_motivo': ' | '.join(m),
+                                 **{c: str(linha.get(c, '') or '') for c in colunas_orig}}
+                                for (linha, ex, m) in recusadas
+                            ],
+                        }
                     else:
-                        registros.append(registro)
-                # Tudo ou nada: um erro em qualquer linha não grava nenhuma.
-                if not erros:
-                    criados = servico.criar_muitos(inst, registros)
-                    messages.success(request, f'{len(criados)} espaço(s) participativo(s) importado(s).')
-                    return redirect('portal:espaco')
+                        request.session.pop('espaco_recusadas', None)
+
+                    if not recusadas:
+                        messages.success(request, f'{len(registros)} espaço(s) participativo(s) '
+                                                  f'importado(s).')
+                        return redirect('portal:espaco')
+                    resultado = {
+                        'importados': len(registros),
+                        'recusados': len(recusadas),
+                        'linhas': [{'linha': ex, 'motivo': ' | '.join(m)}
+                                   for (linha, ex, m) in recusadas],
+                    }
 
     return render(request, 'portal/espaco_upload.html', _contexto_base(request, insts, {
         'erros': erros,
+        'resultado': resultado,
         'colunas': servico.COLUNAS,
         'exemplo_csv': servico.gerar_exemplo_csv(),
     }))
+
+
+@login_required(login_url='portal:login')
+def espaco_recusadas_view(request):
+    """Baixa a planilha só com as linhas recusadas no último envio (coluna `motivo`), para a ATI
+    corrigir e reenviar só essas — o que evita duplicar quando a planilha não tem id_externo."""
+    dados = request.session.get('espaco_recusadas')
+    if not dados:
+        messages.info(request, 'Não há linhas recusadas para baixar.')
+        return redirect('portal:espaco_upload')
+    conteudo = servico.gerar_recusadas_xlsx(dados['colunas'], dados['linhas'])
+    resposta = HttpResponse(
+        conteudo,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    resposta['Content-Disposition'] = 'attachment; filename="espacos_recusados.xlsx"'
+    return resposta
 
 
 @login_required(login_url='portal:login')

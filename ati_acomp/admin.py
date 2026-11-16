@@ -130,12 +130,12 @@ class EspacoParticipativoProfissionalInline(admin.TabularInline):
 
 class EspacoParticipativoAdmin(InstituicaoScopedAdminMixin, BaseAdmin):
     instituicao_lookup = 'atividade__plano__instituicao'
-    list_display = ('atividade', 'categoria_espaco_participativo', 'modalidade', 'regiao', 'municipio', 'dt_inicio', 'dt_fim', 'num_participantes')
+    list_display = ('id_externo', 'atividade', 'categoria_espaco_participativo', 'modalidade', 'regiao', 'municipio', 'dt_inicio', 'dt_fim', 'num_participantes')
     list_filter = [
         ('categoria_espaco_participativo', RelatedDropdownFilter), ('modalidade', DropdownFilter),
         ('regiao', RelatedDropdownFilter),
     ]
-    search_fields = ['atividade__descricao', 'pauta', 'municipio', 'encaminhamentos', 'demandas']
+    search_fields = ['id_externo', 'atividade__descricao', 'pauta', 'municipio', 'encaminhamento_demandas']
     date_hierarchy = 'dt_inicio'
     autocomplete_fields = ['atividade', 'categoria_espaco_participativo', 'regiao']
     inlines = [

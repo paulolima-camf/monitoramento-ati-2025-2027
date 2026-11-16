@@ -8,16 +8,31 @@
   <div>
     <h2>Enviar espaços participativos</h2>
     <p>Uma linha por espaço. Comunidade, equipe e participantes vêm agregados numa célula — o
-      sistema separa em linhas ao gravar. Se qualquer linha tiver erro, <strong>nada é gravado</strong>:
-      corrija e reenvie. <strong>Plano de Trabalho e Atividade são opcionais</strong> — pode enviar
-      sem, que a CAMF vincula depois, na tela de Revisão.</p>
+      sistema separa em linhas ao gravar. As linhas <strong>válidas são importadas</strong> e as
+      com erro ficam de fora — você baixa só as recusadas, corrige e reenvia essas.</p>
   </div>
 </div>
 
 {% if erros %}
 <div class="erro-box">
-  <h4>{{ erros|length }} problema(s) encontrado(s) — nada foi salvo:</h4>
+  <h4>{{ erros|length }} problema(s) — nada foi importado:</h4>
   <ul>{% for e in erros %}<li>{{ e }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+{% if resultado %}
+<div class="panel" style="margin-bottom:16px">
+  <div class="panel-body pad">
+    <h4 style="margin-top:0">{{ resultado.importados }} importado(s) · {{ resultado.recusados }} recusado(s)</h4>
+    {% if resultado.recusados %}
+    <p class="field-hint">As linhas abaixo não entraram. Baixe só as recusadas (com a coluna
+      <code>motivo</code>), corrija e reenvie apenas essas — assim você não duplica o que já entrou.</p>
+    <div class="btn-row-sm" style="margin-bottom:12px">
+      <a class="btn btn-primary btn-sm" href="{% url 'portal:espaco_recusadas' %}">Baixar só as recusadas</a>
+    </div>
+    <ul>{% for r in resultado.linhas %}<li>Linha {{ r.linha }}: {{ r.motivo }}</li>{% endfor %}</ul>
+    {% endif %}
+  </div>
 </div>
 {% endif %}
 
@@ -39,12 +54,19 @@
     </form>
 
     <div class="form-section-title">Colunas esperadas</div>
-    <p class="field-hint"><code>regiao</code>, <code>plano</code> e <code>atividade</code> são
-      obrigatórios: a região (ex.: R3), o plano ("Anexo I.1" ou "Participação Informada") e o
-      código da atividade como está no plano de trabalho (ex.: MA04). Código que não existe no
-      plano recusa a linha, com a lista dos códigos válidos. <code>atividades_secundarias</code>:
-      outros códigos do mesmo plano, separados por ponto-e-vírgula; as comunidades e a equipe vão como <code>Nome: quantidade;Outro: quantidade</code>;
-      os participantes, por ID separado por vírgula ou ponto-e-vírgula.</p>
+    <p class="field-hint"><code>regiao</code> e <code>atividade</code> são obrigatórios: a região
+      (ex.: R3) e o código da atividade como está no plano de trabalho (ex.: MA04). O
+      <code>plano</code> é opcional — se faltar, o sistema o deduz pelo código. Código que não
+      existe no plano recusa a linha, com a lista dos códigos válidos.
+      <code>id_externo</code> (opcional): o id do espaço no seu sistema — reenviar o mesmo id com a
+      mesma atividade atualiza, em vez de duplicar. <code>atividades_secundarias</code>: outros
+      códigos do mesmo plano, separados por ponto-e-vírgula; as comunidades vão como
+      <code>Nome: quantidade;Outro: quantidade</code> (ou <code>Nome (quantidade), Outro (quantidade)</code>);
+      a equipe, como <code>Função: quantidade;…</code>; os participantes, por ID separado por vírgula
+      ou ponto-e-vírgula.</p>
+    <p class="field-hint">O sistema também aceita o <strong>"Novo Modelo Planilha Espaços
+      Participativos"</strong> (com os nomes de coluna por extenso e as linhas de descrição) — ele é
+      reconhecido automaticamente.</p>
     <pre class="code-box">{{ colunas|join:", " }}</pre>
 
     <div class="form-section-title">Exemplo de planilha</div>

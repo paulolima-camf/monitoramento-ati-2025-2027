@@ -243,6 +243,10 @@ ATI_ACOMP = [
         unico="—",
         colunas=[
             ("id", "", "Chave primária. Use a sua faixa de IDs."),
+            ("id_externo", "novo",
+             "OPCIONAL. O id que você usa para o espaço no SEU sistema (não o id acima). A identidade "
+             "do espaço é o par (id_externo + atividade principal): reenviar o mesmo par atualiza o "
+             "registro em vez de duplicar. Deixe vazio e cada envio cria uma linha nova."),
             ("atividade_id", "alterado",
              "A atividade PRINCIPAL do encontro. Passou a ser OBRIGATÓRIA. As demais atividades, "
              "quando o encontro cobre mais de uma pauta, vão em `espaco_participativo_atividade`. "
