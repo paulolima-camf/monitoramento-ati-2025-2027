@@ -265,6 +265,19 @@ _APELIDOS = {
     # Nomes antigos (modelo de 08/10) continuam aceitos — ver `_SINONIMOS`.
     'plano bruto': 'plano',
     'atividade bruta': 'atividade',
+    # Rótulos internos da NACAB (export do Dataverse) — a planilha dela sai com ESTES nomes de
+    # coluna. Decisão de aceitar o formato da NACAB sem schema (16/11/2026).
+    'id': 'id_externo',
+    'linhadeatividade sintetico': 'atividade',
+    'tipo de atividade': 'categoria_atividade',
+    'modalidade': 'modalidade_atividade',
+    'qtdatingidos': 'n_participantes',
+    'qtdparticipantesnacab': 'total_profissionais',
+    'localidades': 'comunidade',
+    'participantesnacab': 'equipe_executora',
+    'idatingido': 'id_participantes',
+    'linhasacessorias': 'atividades_secundarias',
+    'relatodaatividade': _COL_RELATO,
 }
 # As colunas canônicas também casam consigo mesmas (formulário manual e modelo de 08/10).
 _CANON = {_norm_cab(c): c for c in COLUNAS}

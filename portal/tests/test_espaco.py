@@ -368,6 +368,25 @@ class EspacoParticipativo(CenarioPortal):
         self.assertEqual(registro.atividade, self.atv_nacab)
         self.assertEqual(registro.id_externo, '6328')
 
+    def test_apelidos_rotulos_internos_nacab(self):
+        """A planilha da NACAB sai com os rótulos internos dela (Dataverse): LinhaDeAtividade+
+        Sintetico, Tipo de atividade, QtdAtingidos, Localidades, ParticipantesNacab, RelatoDaAtividade…"""
+        dados = {
+            'ID': '6328', 'Região': 'R3', 'Plano': 'Anexo I.1',
+            'LinhaDeAtividade+Sintetico': 'MA04', 'Tipo de atividade': 'Comissão',
+            'Modalidade': 'Presencial', 'Inicio': '2026-05-04 09:00', 'Fim': '2026-05-04 12:00',
+            'QtdAtingidos': '10', 'QtdParticipantesNacab': '3', 'Pauta': 'Escuta',
+            'Localidades': 'Shopping da Minhoca: 5', 'ParticipantesNacab': 'Facilitador: 3',
+            'Assunto': 'Título', 'RelatoDaAtividade': 'O que houve', 'Demandas': 'Água',
+        }
+        registro, erros = servico.preparar(dados, self.nacab)
+        self.assertEqual(erros, [])
+        self.assertEqual(registro.atividade, self.atv_nacab)
+        self.assertEqual(registro.id_externo, '6328')
+        self.assertIn('Assunto: Título', registro.observacao)
+        self.assertIn('Relato: O que houve', registro.observacao)
+        self.assertIn('Demandas: Água', registro.encaminhamento_demandas)
+
     def test_id_externo_reenvio_atualiza_nao_duplica(self):
         reg1, _ = servico.preparar(self._dados_validos(id_externo='6328', pautas='Primeira'), self.nacab)
         esp1 = servico.criar(self.nacab, reg1)
