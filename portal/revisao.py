@@ -1210,7 +1210,7 @@ def _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos):
     # aberta no mês corrente — a tabela de fichas já deixa registrar ("Vence em 31/12"); o quadro
     # não pode dizer "Disponível a partir de dezembro". Mesma régua: `cat.prazos_do_mes`.
     mes_corrente = cat.mes_valor(hoje.year, hoje.month)
-    abertas_agora = {p.pk for p in cat.prazos_do_mes(hoje.year, hoje.month, grupo)}
+    abertas_agora = {p.pk for p in cat.prazos_do_mes(hoje.year, hoje.month, grupo, regiao_obj)}
     resultado = []
     for p_valor in periodos:
         ano, mes = cat.parse_mes(p_valor)
@@ -1229,7 +1229,7 @@ def _metas_nao_entregues(regiao_obj, periodo_sel, grupo, periodos):
                            data_prevista__year=ano, data_prevista__month=mes)
                    .select_related('meta_padrao_monitoramento'))
         for mp in entregas:
-            if cat.cumprida_no_legado(mp):
+            if cat.cumprida_no_legado(mp, regiao_obj):
                 continue   # entregue no sistema legado (29/10/2026) — ver cat.ENTREGAS_CUMPRIDAS_NO_LEGADO
             meta = mp.meta_padrao_monitoramento
             registros_do_periodo = list(registro_entrega.objects.filter(

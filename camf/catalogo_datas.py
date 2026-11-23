@@ -169,7 +169,10 @@ GAP_CICLO_LONGO = 3   # meses — a partir daqui a janela abre logo após a entr
 # (grupo, código da meta, n_entrega). Padrão, meta 14 (reuniões para a manifestação técnica da EG
 # sobre divisão de recursos, 30/11/2026): já entregue e resolvida no legado. A meta 16 da R1/R2,
 # a mesma reunião, continua valendo.
-ENTREGAS_CUMPRIDAS_NO_LEGADO = {('padrao', '14', 1)}
+# 23/11/2026 (Paulo): a trava passou a ser POR REGIÃO — {chave: códigos de região onde foi cumprida}. A
+# NACAB (R3) não tinha entregado a meta 14 no legado e vai registrar pelo sistema; Guaicuy (R4/R5)
+# continua com a entrega dada como cumprida. Sem região conhecida, vale a trava (comportamento antigo).
+ENTREGAS_CUMPRIDAS_NO_LEGADO = {('padrao', '14', 1): {'R4', 'R5'}}
 
 
 # Entregas que abrem ANTES do que a regra da janela daria (decisão do João, 29/10/2026): (grupo,
@@ -182,13 +185,17 @@ ABERTURA_ANTECIPADA = {
 }
 
 
-def cumprida_no_legado(prazo):
-    """True se este `meta_prazo` está em `ENTREGAS_CUMPRIDAS_NO_LEGADO`."""
+def cumprida_no_legado(prazo, regiao=None):
+    """True se este `meta_prazo` está em `ENTREGAS_CUMPRIDAS_NO_LEGADO` para a região (sem região:
+    True se está para alguma)."""
     meta = prazo.meta_padrao_monitoramento
-    return (meta.grupo_plano_trabalho, meta.codigo, prazo.n_entrega) in ENTREGAS_CUMPRIDAS_NO_LEGADO
+    regioes = ENTREGAS_CUMPRIDAS_NO_LEGADO.get((meta.grupo_plano_trabalho, meta.codigo, prazo.n_entrega))
+    if regioes is None:
+        return False
+    return regiao is None or regiao.codigo in regioes
 
 
-def _janelas_todas_entregas(grupo):
+def _janelas_todas_entregas(grupo, regiao=None):
     """[(meta_prazo, início_idx, fim_idx), ...] — a janela de TODAS as entregas datadas do grupo,
     sem filtrar por mês. Aplica a regra de janela (início do trimestre da entrega, sem sobrepor a
     entrega anterior da mesma meta) — EXCETO quando o intervalo até a entrega anterior for maior
@@ -231,7 +238,7 @@ def _janelas_todas_entregas(grupo):
             else:
                 inicio_janela = max(tri_idx, prev_idx + 1)
         prev_idx = entrega_idx
-        if cumprida_no_legado(p):
+        if cumprida_no_legado(p, regiao):
             continue
         meta = p.meta_padrao_monitoramento
         abertura = ABERTURA_ANTECIPADA.get((meta.grupo_plano_trabalho, meta.codigo, p.n_entrega))
@@ -241,11 +248,11 @@ def _janelas_todas_entregas(grupo):
     return resultado
 
 
-def prazos_do_mes(ano, mes, grupo):
+def prazos_do_mes(ano, mes, grupo, regiao=None):
     """Os `meta_prazo` cuja JANELA inclui o mês (ano, mes), para o grupo — ver regra em
     `_janelas_todas_entregas`."""
     alvo = _idx(ano, mes)
-    return [p for p, ini, fim in _janelas_todas_entregas(grupo) if ini <= alvo <= fim]
+    return [p for p, ini, fim in _janelas_todas_entregas(grupo, regiao) if ini <= alvo <= fim]
 
 
 def metas_do_mes_com_preview(ano, mes, regiao):
@@ -256,7 +263,7 @@ def metas_do_mes_com_preview(ano, mes, regiao):
     {meta_padrao -> {'ativo': True, 'prazos': [...]} | {'ativo': False, 'a_partir': (ano, mes)}}."""
     alvo = _idx(ano, mes)
     por_meta = {}
-    for p, ini, fim in _janelas_todas_entregas(regiao.grupo_plano_trabalho):
+    for p, ini, fim in _janelas_todas_entregas(regiao.grupo_plano_trabalho, regiao):
         meta = p.meta_padrao_monitoramento
         info = por_meta.setdefault(meta, {'ativo': False, 'prazos': [], 'proximo_idx': None})
         if ini <= alvo <= fim:
@@ -316,7 +323,7 @@ def prazos_vencidos(ano, mes, grupo):
 def metas_do_mes(ano, mes, regiao):
     """{meta_padrao -> [meta_prazo,...]} das metas que aparecem no mês, para a região (usa o grupo)."""
     por_meta = {}
-    for p in prazos_do_mes(ano, mes, regiao.grupo_plano_trabalho):
+    for p in prazos_do_mes(ano, mes, regiao.grupo_plano_trabalho, regiao):
         por_meta.setdefault(p.meta_padrao_monitoramento, []).append(p)
     return por_meta
 

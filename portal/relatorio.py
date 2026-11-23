@@ -1152,7 +1152,7 @@ def _topo_pre_criacao(regioes, dados):
     mes = cat.parse_mes(dados.get('periodo_avaliatorio') or '')
     if not (reg and meta and mes):
         return None
-    prazos = [p for p in cat.prazos_do_mes(mes[0], mes[1], reg.grupo_plano_trabalho)
+    prazos = [p for p in cat.prazos_do_mes(mes[0], mes[1], reg.grupo_plano_trabalho, reg)
               if p.meta_padrao_monitoramento_id == meta.id and p.data_prevista]
     return {'regiao': reg, 'meta': meta, 'mes_display': cat.mes_display(*mes),
             'plano': 'Participação Informada' if meta.codigo.upper().startswith('PI') else 'Anexo I.1',
@@ -1216,7 +1216,7 @@ def relatorio_novo_view(request):
               and meta_prazo.objects.filter(meta_padrao_monitoramento=meta, data_prevista__isnull=False).exists()
               and not meta_prazo.objects.filter(meta_padrao_monitoramento=meta, rotulo__isnull=False).exists()
               and not any(p.meta_padrao_monitoramento_id == meta.id
-                          for p in cat.prazos_do_mes(mes[0], mes[1], reg.grupo_plano_trabalho))):
+                          for p in cat.prazos_do_mes(mes[0], mes[1], reg.grupo_plano_trabalho, reg))):
             erros.append('Esta meta não tem entrega prevista neste mês — escolha o mês do '
                          'cronograma dela, ou use o link "Atrasada" se for complementar um mês em aberto.')
         rotulos_meta = []
@@ -1255,7 +1255,7 @@ def relatorio_novo_view(request):
                 )
                 # Atrela à entrega do cronograma: se aquele mês tem UMA entrega dessa meta, grava o
                 # número e a data prevista. Se tem várias (raro), fica em aberto (ver Questões em aberto).
-                prazos = [p for p in cat.prazos_do_mes(mes[0], mes[1], reg.grupo_plano_trabalho)
+                prazos = [p for p in cat.prazos_do_mes(mes[0], mes[1], reg.grupo_plano_trabalho, reg)
                           if p.meta_padrao_monitoramento_id == meta.id]
                 if len(prazos) == 1:
                     r.n_entrega = prazos[0].n_entrega
@@ -1298,13 +1298,14 @@ def relatorio_novo_view(request):
 
     grupos = list({r.grupo_plano_trabalho for r in regioes})
     grupo = grupos[0] if len(grupos) == 1 else 'padrao'
+    regiao_unica = list(regioes)[0] if len(list(regioes)) == 1 else None
     meses = cat.meses_disponiveis(grupo)
     # {mes_valor: {meta_id: [{n, data}]}} — o JS filtra a lista de metas e mostra a entrega de referência.
     catalogo_mes = {}
     for m in meses:
         ano_m, mes_m = cat.parse_mes(m['valor'])
         por_meta = {}
-        for pr in cat.prazos_do_mes(ano_m, mes_m, grupo):
+        for pr in cat.prazos_do_mes(ano_m, mes_m, grupo, regiao_unica):
             por_meta.setdefault(pr.meta_padrao_monitoramento_id, []).append(
                 {'n': pr.n_entrega, 'data': pr.data_prevista.isoformat() if pr.data_prevista else None})
         catalogo_mes[m['valor']] = por_meta
