@@ -32,16 +32,17 @@ Meta. Espera `registro` no contexto, com `registro.espacos_mes` já calculado pe
   <div class="panel-head"><div><h3>Espaços participativos — só {{ registro.periodo_avaliatorio }}</h3></div></div>
   <div class="table-wrap">
     <table class="data">
-      <thead><tr><th>Data</th><th>Local/território</th><th>Categoria</th><th>Nº participantes</th></tr></thead>
+      <thead><tr><th>ID</th><th>Data</th><th>Local/território</th><th>Categoria</th><th>Nº participantes</th></tr></thead>
       <tbody>
         {% for e in registro.espacos_mes %}
         <tr>
+          <td>{{ e.id_externo|default:"sem ID" }}</td>
           <td>{{ e.dt_inicio|date:"d/m/Y" }}</td>
           <td>{{ e.municipio|default:"—" }}</td>
           <td>{{ e.categoria_espaco_participativo.nome }}</td>
           <td>{{ e.num_participantes }}</td>
         </tr>
-        {% empty %}<tr class="empty-row"><td colspan="4">Nenhum espaço vinculado este mês.</td></tr>{% endfor %}
+        {% empty %}<tr class="empty-row"><td colspan="5">Nenhum espaço vinculado este mês.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>

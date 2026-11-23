@@ -34,11 +34,12 @@
   <div class="table-wrap">
     <table class="data">
       <thead>
-        <tr><th>Início</th><th>Categoria</th><th>Atividade</th><th>Região</th><th>Participantes</th></tr>
+        <tr><th>ID</th><th>Início</th><th>Categoria</th><th>Atividade</th><th>Região</th><th>Participantes</th></tr>
       </thead>
       <tbody>
         {% for e in espacos %}
         <tr>
+          <td>{{ e.id_externo|default:"sem ID" }}</td>
           <td>{{ e.dt_inicio|date:"d/m/Y H:i" }}</td>
           <td>{{ e.categoria_espaco_participativo.nome }}</td>
           <td>{{ e.atividade.codigo }} — {{ e.atividade.descricao|truncatechars:60 }}</td>
@@ -47,7 +48,7 @@
         </tr>
         {% empty %}
         <tr class="empty-row">
-          <td colspan="5">
+          <td colspan="6">
             <strong>Nenhum espaço participativo registrado ainda.</strong>
             <span class="sub">{% if pode_registrar %}Comece por <em>Enviar planilha</em> se já tem
               tudo em Excel, ou <em>Registrar um</em> para lançar um avulso.{% else %}O registro é

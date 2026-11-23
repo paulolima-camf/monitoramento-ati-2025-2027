@@ -440,12 +440,20 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
         </div>
 
         <div class="field field-wide" data-bloco="espaco">
-          <label>Espaços participativos vinculados (ID de espaço participativo)</label>
-          <div class="checkbox-lista" id="espacos-checkbox-lista">
+          <label for="espacos-busca">Espaços participativos vinculados (ID de espaço participativo)</label>
+          {% if espacos %}
+          <div class="espacos-ferramentas">
+            <input type="search" id="espacos-busca" placeholder="Filtrar por ID, atividade, categoria ou município" autocomplete="off">
+            {% if espacos_sugeridos %}<button type="button" class="btn btn-ghost btn-sm" id="espacos-marcar-sugeridos">Marcar os sugeridos ({{ espacos_sugeridos|length }})</button>{% endif %}
+          </div>
+          <div class="field-hint" id="espacos-sem-mes-hint" hidden>Escolha o mês do relatório para ver os espaços participativos daquele mês.</div>
+          {% endif %}
+          <div class="checkbox-lista" id="espacos-checkbox-lista" data-mes-servidor="{{ dados.periodo_avaliatorio|default:'' }}">
             {% for e in espacos %}
-            <label class="chk"><input type="checkbox" name="espacos" value="{{ e.id }}" {% if e.id in sel_espacos %}checked{% endif %}> {{ e.id }} · {{ e.dt_inicio|date:"d/m/y" }} · {{ e.atividade.codigo }} · {{ e.categoria_espaco_participativo.nome }}{% if e.id in espacos_reconhecidos %} <span class="pill pill-muted" title="O sistema reconheceu este espaço como desta meta e já o marcou — confira e ajuste se preciso.">reconhecido</span>{% endif %}</label>
+            <label class="chk" data-mes="{{ e.dt_inicio|date:'Y-m' }}" data-busca="{{ e.id_externo|default:'' }} {{ e.atividade.codigo }} {{ e.categoria_espaco_participativo.nome }} {{ e.municipio|default:'' }}"><input type="checkbox" name="espacos" value="{{ e.id }}" {% if e.id in sel_espacos %}checked{% endif %}{% if e.id in espacos_sugeridos %} data-sugerido="1"{% endif %}> <strong>{{ e.id_externo|default:"sem ID" }}</strong> · {{ e.dt_inicio|date:"d/m/y" }} · {{ e.atividade.codigo }} · {{ e.categoria_espaco_participativo.nome }}{% if e.municipio %} · {{ e.municipio }}{% endif %}{% if e.id in espacos_reconhecidos %} <span class="pill pill-muted" title="Marcado pelo sistema: {{ espacos_motivo|get_item:e.id }}. Confira e ajuste se preciso.">reconhecido</span>{% elif e.id in espacos_sugeridos %} <span class="pill pill-muted" title="Sugerido pelo sistema: {{ espacos_motivo|get_item:e.id }}. Não foi marcado porque esta ficha já foi salva.">sugerido</span>{% endif %}</label>
             {% empty %}<div class="field-hint">Nenhum espaço participativo cadastrado ainda.</div>{% endfor %}
           </div>
+          <div class="field-hint" id="espacos-filtro-vazio-hint" hidden>Nenhum espaço encontrado com esse filtro.</div>
           {% if espacos %}
           <table class="data" id="tabela-espacos-selecionados">
             <thead><tr><th>ID espaço participativo</th><th>Data</th><th>Local/território</th><th>Categoria da Atividade</th><th>Nº de participantes/pessoas atingidas</th></tr></thead>
@@ -510,7 +518,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
         var dados = info[i.value];
         if (!dados) { return; }
         var tr = document.createElement('tr');
-        [i.value, dados.data, dados.local, dados.categoria, dados.participantes].forEach(function (v) {
+        [dados.id_externo, dados.data, dados.local, dados.categoria, dados.participantes].forEach(function (v) {
           var td = document.createElement('td'); td.textContent = v; tr.appendChild(td);
         });
         tbody.appendChild(tr);
@@ -522,6 +530,43 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
       if (e.target.name === 'espacos') { atualizar(); }
     });
     atualizar();
+
+    // Busca + filtro pelo mês escolhido (19/11/2026). Marcado nunca some, para a ATI ver o que vai
+    // gravar. Sem mês escolhido, mostra só os marcados e pede o mês.
+    var busca = document.getElementById('espacos-busca');
+    var selMes = document.getElementById('periodo_avaliatorio');
+    var semMesHint = document.getElementById('espacos-sem-mes-hint');
+    var filtroVazioHint = document.getElementById('espacos-filtro-vazio-hint');
+    var botaoSug = document.getElementById('espacos-marcar-sugeridos');
+    function normaliza(s) {
+      return (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    }
+    function filtrar() {
+      var termo = normaliza(busca ? busca.value.trim() : '');
+      var mes = (selMes && selMes.value) || lista.dataset.mesServidor || '';
+      var visiveis = 0;
+      lista.querySelectorAll('label.chk').forEach(function (lab) {
+        var chk = lab.querySelector('input[name="espacos"]');
+        var ok = chk.checked || (
+          (!mes || lab.dataset.mes === mes) &&
+          (!termo || normaliza(lab.dataset.busca).indexOf(termo) !== -1) && !!mes);
+        lab.hidden = !ok;
+        if (ok) { visiveis++; }
+      });
+      if (semMesHint) { semMesHint.hidden = !!mes; }
+      if (filtroVazioHint) { filtroVazioHint.hidden = !(mes && visiveis === 0); }
+    }
+    if (busca) { busca.addEventListener('input', filtrar); }
+    if (selMes && selMes.tagName === 'SELECT') { selMes.addEventListener('change', filtrar); }
+    lista.addEventListener('change', filtrar);
+    if (botaoSug) {
+      botaoSug.addEventListener('click', function () {
+        lista.querySelectorAll('input[data-sugerido="1"]').forEach(function (i) { i.checked = true; });
+        atualizar(); filtrar();
+        botaoSug.hidden = true;
+      });
+    }
+    filtrar();
   })();
 </script>
 
@@ -881,10 +926,11 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
     <div id="bloco-espacos-acumulado">
       <div class="form-section-title">Espaços Participativos (acumulado){% if espacos_trimestre_label %} — {{ espacos_trimestre_label }}{% endif %}</div>
       <table class="data">
-        <thead><tr><th>Mês</th><th>Data</th><th>Local/território</th><th>Nº participantes</th></tr></thead>
+        <thead><tr><th>ID</th><th>Mês</th><th>Data</th><th>Local/território</th><th>Nº participantes</th></tr></thead>
         <tbody>
           {% for e in espacos_trimestre %}
           <tr>
+            <td>{{ e.id_externo|default:"sem ID" }}</td>
             <td>{{ e.dt_inicio|date:"M/Y" }}</td>
             <td>{{ e.dt_inicio|date:"d/m" }}</td>
             <td>{{ e.municipio|default:"—" }}</td>

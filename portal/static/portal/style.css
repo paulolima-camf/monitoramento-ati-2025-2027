@@ -210,6 +210,9 @@ a { color: inherit; }
 .valor-fixo { padding: 9px 0; font-size: 14.5px; color: var(--ink); }
 .checkbox-lista { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; background: var(--paper); }
 .checkbox-lista .chk { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; font-weight: 400; color: var(--ink); margin: 0; }
+.checkbox-lista .chk[hidden] { display: none; }
+.espacos-ferramentas { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.espacos-ferramentas input[type="search"] { flex: 1 1 260px; min-width: 0; }
 .chk input { width: auto; }
 .field > .chk { margin-bottom: 8px; }
 

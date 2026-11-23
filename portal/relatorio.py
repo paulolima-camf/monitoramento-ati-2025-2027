@@ -27,7 +27,7 @@ from django.utils import timezone
 from ati_camf.blocos import BLOCOS
 from ati_camf.models import TIPO_PLANO_CHOICES, instituicao_regiao, plano, regiao
 from ati_orc.models import atividade
-from ati_acomp.models import espaco_participativo
+from ati_acomp.models import espaco_participativo, espaco_participativo_atividade
 from camf import catalogo_atividades as cat_ativ
 from camf import catalogo_datas as cat
 from camf import monitoramento_regras as regras
@@ -127,7 +127,8 @@ def _estado_vinculos(registro):
 
     def esp(v):
         e = v.espaco_participativo
-        return f'{e.categoria_espaco_participativo} ({e.dt_inicio:%d/%m/%Y})'
+        prefixo = f'{e.id_externo} · ' if e.id_externo else ''
+        return f'{prefixo}{e.categoria_espaco_participativo} ({e.dt_inicio:%d/%m/%Y})'
 
     return {
         'outras_atividades': '; '.join(ativ(v) for v in secundarias) or None,
@@ -406,6 +407,46 @@ def _espacos_do_mes_ref(inst, periodo_avaliatorio):
     if mes:
         qs = qs.filter(dt_inicio__year=mes[0], dt_inicio__month=mes[1])
     return list(qs.select_related('atividade', 'categoria_espaco_participativo')[:500])
+
+
+def _ordenar_espacos(espacos):
+    """Ordena pelo `id_externo` (o número que a ATI conhece), numérico quando der; sem id por último."""
+    def chave(e):
+        ext = (e.id_externo or '').strip()
+        if not ext:
+            return (2, 0, '', e.id)
+        return (0, int(ext), '', e.id) if ext.isdigit() else (1, 0, ext.lower(), e.id)
+    return sorted(espacos, key=chave)
+
+
+MOTIVO_SUGESTAO = {
+    'atividade': 'mesma atividade principal da ficha',
+    'meta': 'atividade principal do espaço é desta meta',
+    'secundaria': 'uma atividade secundária do espaço é desta meta',
+}
+
+
+def _espacos_sugeridos(espacos, principal):
+    """{espaco_id: motivo} dos espaços que casam com a ficha por dado estruturado (19/11/2026):
+    atividade principal igual, atividade principal da mesma meta, ou atividade SECUNDÁRIA da mesma
+    meta. Nunca por texto/município. É só sugestão — quem grava é o checkbox."""
+    meta_id = getattr(principal, 'meta_id', None)
+    if not meta_id or not espacos:
+        return {}
+    metas_sec = {}
+    for eid, mid in (espaco_participativo_atividade.objects
+                     .filter(espaco_participativo_id__in=[e.id for e in espacos])
+                     .values_list('espaco_participativo_id', 'atividade__meta_id')):
+        metas_sec.setdefault(eid, set()).add(mid)
+    sugeridos = {}
+    for e in espacos:
+        if e.atividade_id == principal.id:
+            sugeridos[e.id] = 'atividade'
+        elif e.atividade_id and e.atividade.meta_id == meta_id:
+            sugeridos[e.id] = 'meta'
+        elif meta_id in metas_sec.get(e.id, ()):
+            sugeridos[e.id] = 'secundaria'
+    return sugeridos
 
 
 def _registros_da_conta(insts):
@@ -1343,7 +1384,7 @@ def relatorio_novo_view(request):
                        .values_list('tipo_plano', flat=True).distinct())
     tipos_plano = [{'value': t, 'label': rotulo_tipo.get(t, t)}
                    for t in ('anexo_i1', 'participacao_informada') if t in tipos_presentes]
-    espacos_novo = _espacos_do_mes_ref(inst, dados.get('periodo_avaliatorio'))
+    espacos_novo = _ordenar_espacos(_espacos_do_mes_ref(inst, dados.get('periodo_avaliatorio')))
 
     # Carry-over (Fase 4): quem chega pelo link "Registrar" de uma pendência atrasada (panorama,
     # `?atrasada=1&mes=<período original>`) não escolhe mais o mês — ele é fixo no período
@@ -1357,14 +1398,12 @@ def relatorio_novo_view(request):
     topo_pre = _topo_pre_criacao(regioes, dados) if request.method == 'GET' else None
 
     # Pré-marca os espaços participativos RECONHECIDOS da meta, só na PRIMEIRA abertura da ficha
-    # (fluxo "Novo", GET com meta escolhida) — decisão do Paulo, 16/11/2026. "Reconhecido" = o espaço
-    # tem atividade principal da MESMA meta da ficha. Depois de salvar, a edição respeita a escolha
-    # manual (não repassa por aqui). Não desfaz nada: só sugere o checkbox marcado.
-    espacos_reconhecidos = set()
+    # (fluxo "Novo", GET com meta escolhida) — decisão do Paulo, 16/11/2026; regra ampliada em
+    # 19/11/2026 para as atividades secundárias do espaço (`_espacos_sugeridos`). Depois de salvar,
+    # a edição respeita a escolha manual e só SUGERE. Não desfaz nada: só deixa o checkbox marcado.
     principal_pre = topo_pre.get('atividade') if topo_pre else None
-    if principal_pre is not None and getattr(principal_pre, 'meta_id', None):
-        espacos_reconhecidos = {e.id for e in espacos_novo
-                                if e.atividade_id and e.atividade.meta_id == principal_pre.meta_id}
+    espacos_motivo = _espacos_sugeridos(espacos_novo, principal_pre)
+    espacos_reconhecidos = set(espacos_motivo)
 
     return render(request, 'portal/relatorio_form.html', _contexto(request, insts, {
         'editando': False, 'erros': erros, 'dados': dados,
@@ -1396,6 +1435,8 @@ def relatorio_novo_view(request):
         'espacos_trimestre': None, 'espacos_trimestre_total': None, 'espacos_trimestre_label': None,
         'sel_atividades': set(), 'sel_espacos': espacos_reconhecidos,
         'espacos_reconhecidos': espacos_reconhecidos,
+        'espacos_sugeridos': set(),
+        'espacos_motivo': {k: MOTIVO_SUGESTAO[v] for k, v in espacos_motivo.items()},
         'situacao_execucao_choices': _choices('situacao_execucao'),
         'situacao_prazo_choices': _choices('situacao_prazo'),
         'mapa_visibilidade': regras.mapa_visibilidade(),
@@ -1746,7 +1787,10 @@ def relatorio_editar_view(request, pk):
                             .filter(registro_entrega_espaco__registro_entrega=registro)
                             .exclude(id__in=ids_ja_na_lista)
                             .select_related('atividade', 'categoria_espaco_participativo'))
-    espacos_editar = list(espacos_editar) + list(espacos_ja_vinculados)
+    espacos_editar = _ordenar_espacos(list(espacos_editar) + list(espacos_ja_vinculados))
+    sel_espacos = set(registro_entrega_espaco.objects
+                      .filter(registro_entrega=registro).values_list('espaco_participativo_id', flat=True))
+    espacos_motivo = _espacos_sugeridos(espacos_editar, principal)
 
     # Quadro "Espaços Participativos (acumulado)" (Fase 5, item B — refinado 17/10/2026, corrigido
     # 19/10/2026): só quando Concluída, no final da Seção 3 (após as evidências anexadas) — soma
@@ -1942,10 +1986,12 @@ def relatorio_editar_view(request, pk):
         'outro_plano_nome': outro_plano.get_tipo_plano_display() if outro_plano else None,
         'secundarias_selecionadas': [a for a in secundarias + secundarias_outro_plano if a.id in sel_ids],
         'sel_ids': sel_ids,
-        'sel_espacos': set(registro_entrega_espaco.objects
-                           .filter(registro_entrega=registro).values_list('espaco_participativo_id', flat=True)),
-        # Pré-marca só vale na primeira abertura (fluxo "Novo"); na edição a escolha salva manda.
+        'sel_espacos': sel_espacos,
+        # Pré-marca só vale na primeira abertura (fluxo "Novo"); na edição a escolha salva manda e
+        # os que casam com a regra só ganham a etiqueta "sugerido" (+ botão "marcar os sugeridos").
         'espacos_reconhecidos': set(),
+        'espacos_sugeridos': set(espacos_motivo) - sel_espacos,
+        'espacos_motivo': {k: MOTIVO_SUGESTAO[v] for k, v in espacos_motivo.items()},
         'situacao_execucao_choices': _choices('situacao_execucao'),
         'situacao_prazo_choices': _choices('situacao_prazo'),
         'mapa_visibilidade': regras.mapa_visibilidade(),
@@ -1994,6 +2040,7 @@ def _espacos_info(espacos_qs):
     Local/território · Categoria da Atividade · Nº de participantes."""
     return {
         e.id: {
+            'id_externo': e.id_externo or 'sem ID',
             'data': e.dt_inicio.strftime('%d/%m/%Y'),
             'local': e.municipio or '—',
             'categoria': e.categoria_espaco_participativo.nome,

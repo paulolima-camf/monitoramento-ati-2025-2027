@@ -120,6 +120,66 @@ class AtividadePrincipal(CenarioPortal):
         self.assertEqual(r.context['sel_espacos'], {e_reco.id})
         self.assertNotIn(e_outro.id, r.context['espacos_reconhecidos'])
 
+    # ------------------------------------------------------------------ ID da ATI + sugestão (19/11)
+    def _espaco(self, ativ, dia, id_externo=None):
+        from ati_acomp.models import espaco_participativo
+        from ati_camf.models import categoria_espaco_participativo
+        catg, _ = categoria_espaco_participativo.objects.get_or_create(nome='Reunião Regional X')
+        return espaco_participativo.objects.create(
+            atividade=ativ, id_externo=id_externo, categoria_espaco_participativo=catg,
+            modalidade='presencial', regiao=self.r3, num_participantes=5, num_profissionais_ati=2,
+            pauta='x', dt_inicio=f'2026-09-{dia:02d} 09:00', dt_fim=f'2026-09-{dia:02d} 12:00')
+
+    def _abrir_novo(self):
+        return self.entrar(self.user_nacab).get(
+            reverse('portal:relatorio_novo'),
+            {'regiao': self.r3.id, 'meta': self.mp_pi.id, 'mes': '2026-09'})
+
+    def test_ficha_mostra_id_externo_e_nao_o_id_interno(self):
+        """Defeito de 19/11/2026: a ficha mostrava a PK (bloco de milhão) e a ATI não achava o
+        espaço pelo número que ela conhece."""
+        e = self._espaco(self.atv_pi_pref, 10, id_externo='6328')
+        r = self._abrir_novo()
+        self.assertContains(r, '<strong>6328</strong>')
+        self.assertNotContains(r, f'<strong>{e.id}</strong>')
+        self.assertEqual(r.context['espacos_info'][e.id]['id_externo'], '6328')
+
+    def test_espaco_sem_id_externo_aparece_como_sem_id(self):
+        e = self._espaco(self.atv_pi_pref, 10)
+        r = self._abrir_novo()
+        self.assertContains(r, '<strong>sem ID</strong>')
+        self.assertEqual(r.context['espacos_info'][e.id]['id_externo'], 'sem ID')
+
+    def test_lista_ordenada_pelo_id_externo_numerico(self):
+        e10 = self._espaco(self.atv_pi_pref, 10, id_externo='10')
+        e9 = self._espaco(self.atv_pi_pref, 11, id_externo='9')
+        sem = self._espaco(self.atv_pi_pref, 12)
+        r = self._abrir_novo()
+        self.assertEqual([e.id for e in r.context['espacos']], [e9.id, e10.id, sem.id])
+
+    def test_novo_pre_marca_espaco_pela_atividade_secundaria(self):
+        """Regra ampliada em 19/11: principal de OUTRA meta, mas uma secundária é desta meta."""
+        from ati_acomp.models import espaco_participativo_atividade
+        e_sec = self._espaco(self.atv_sec, 10, id_externo='77')
+        espaco_participativo_atividade.objects.create(espaco_participativo=e_sec, atividade=self.atv_pi_pref)
+        e_fora = self._espaco(self.atv_sec, 11, id_externo='78')
+        r = self._abrir_novo()
+        self.assertIn(e_sec.id, r.context['sel_espacos'])
+        self.assertIn(e_sec.id, r.context['espacos_reconhecidos'])
+        self.assertNotIn(e_fora.id, r.context['sel_espacos'])
+
+    def test_edicao_so_sugere_sem_marcar(self):
+        """Na ficha já salva a escolha manda: o espaço da meta vem com 'sugerido', não marcado."""
+        e = self._espaco(self.atv_pi_pref, 10, id_externo='55')
+        reg = registro_entrega.objects.create(
+            id_externo='sug1', origem='NACAB-R3', meta_padrao_monitoramento=self.mp_pi,
+            regiao=self.r3, periodo_avaliatorio='2026-09')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn(e.id, r.context['sel_espacos'])
+        self.assertIn(e.id, r.context['espacos_sugeridos'])
+        self.assertContains(r, 'Marcar os sugeridos (1)')
+
     # ------------------------------------------------------------------ filtro das secundárias
     def test_secundarias_dedup_e_sem_gestao(self):
         opcoes = _secundarias_do_plano(self.plano_guaicuy_r4)

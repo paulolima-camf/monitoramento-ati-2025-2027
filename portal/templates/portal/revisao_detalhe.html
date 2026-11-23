@@ -181,16 +181,17 @@
   <div class="panel-head"><div><h3>Espaços participativos vinculados{% if espacos_trimestre_label %} — soma do {{ espacos_trimestre_label }}{% endif %}</h3></div></div>
   <div class="table-wrap">
     <table class="data">
-      <thead><tr><th>Mês</th><th>Data</th><th>Local/território</th><th>Nº participantes</th></tr></thead>
+      <thead><tr><th>ID</th><th>Mês</th><th>Data</th><th>Local/território</th><th>Nº participantes</th></tr></thead>
       <tbody>
         {% for e in espacos_trimestre %}
         <tr>
+          <td>{{ e.id_externo|default:"sem ID" }}</td>
           <td>{{ e.dt_inicio|date:"M/Y" }}</td>
           <td>{{ e.dt_inicio|date:"d/m" }}</td>
           <td>{{ e.municipio|default:"—" }}</td>
           <td>{{ e.num_participantes }}</td>
         </tr>
-        {% empty %}<tr class="empty-row"><td colspan="4">Nenhum espaço vinculado neste trimestre — opcional, nem toda meta tem espaço próprio.</td></tr>{% endfor %}
+        {% empty %}<tr class="empty-row"><td colspan="5">Nenhum espaço vinculado neste trimestre — opcional, nem toda meta tem espaço próprio.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>
