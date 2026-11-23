@@ -1,3 +1,4 @@
+{% load l10n %}
 {% comment %}
   Os filtros das duas telas de preenchimento: a ATI (links, um por ATI), o plano e a tabela.
   Formulário GET puro — funciona sem JavaScript; o script só evita o clique em "Aplicar".
@@ -19,7 +20,7 @@
       <label class="preench-rotulo" for="f-plano">Plano</label>
       <select id="f-plano" name="plano">
         <option value="">Todos os planos ({{ planos|length }})</option>
-        {% for p in planos %}<option value="{{ p.pk }}" {% if plano_sel and p.pk == plano_sel.pk %}selected{% endif %}>{{ p.nome }}</option>{% endfor %}
+        {% for p in planos %}<option value="{{ p.pk|unlocalize }}" {% if plano_sel and p.pk == plano_sel.pk %}selected{% endif %}>{{ p.nome }}</option>{% endfor %}
       </select>
     </div>
     <div class="preench-campo">

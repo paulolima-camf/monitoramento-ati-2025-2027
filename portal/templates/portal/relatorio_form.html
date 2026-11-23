@@ -1,5 +1,5 @@
 {% extends 'portal/_base_app.html' %}
-{% load portal_extras %}
+{% load portal_extras l10n %}
 {% block titulo %}Relatório mensal{% endblock %}
 {% block titulo_pagina %}{% if editando %}Relatório — {{ registro.meta_padrao_monitoramento.codigo }} · {{ registro.regiao.codigo }}{% else %}Buscar ou registrar meta{% endif %}{% endblock %}
 {% block subtitulo_pagina %}{% if instituicao_atual %}{{ instituicao_atual.nome }}{% endif %}{% endblock %}
@@ -79,12 +79,12 @@ ativ-principal, sec-dd*, meta-desc, entrega-rotulo-edit.{% endcomment %}
               <button type="button" class="multi-dd-botao" id="sec-dd-botao" aria-expanded="false">Nenhuma selecionada</button>
               <div class="multi-dd-painel" id="sec-dd-painel" hidden>
                 {% if editando %}{% for a in secundarias_opcoes %}
-                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
+                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id|unlocalize }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
                 {% empty %}<div class="vazio">Nenhuma atividade finalística no plano.</div>{% endfor %}
                 {% if secundarias_outro_plano_opcoes %}
                 <div class="dd-grupo-titulo">{{ outro_plano_nome }}</div>
                 {% for a in secundarias_outro_plano_opcoes %}
-                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
+                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id|unlocalize }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
                 {% endfor %}
                 {% endif %}
                 {% endif %}
@@ -210,7 +210,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
             <label for="regiao">Região</label>
             <select id="regiao" name="regiao" required>
               <option value="">— escolha —</option>
-              {% for r in regioes %}<option value="{{ r.id }}" {% if dados.regiao == r.id %}selected{% endif %}>{{ r.codigo }} — {{ r.nome }}</option>{% endfor %}
+              {% for r in regioes %}<option value="{{ r.id|unlocalize }}" {% if dados.regiao == r.id %}selected{% endif %}>{{ r.codigo }} — {{ r.nome }}</option>{% endfor %}
             </select>
           </div>
           <div class="field">
@@ -252,12 +252,12 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
               <button type="button" class="multi-dd-botao" id="sec-dd-botao" aria-expanded="false">Nenhuma selecionada</button>
               <div class="multi-dd-painel" id="sec-dd-painel" hidden>
                 {% if editando %}{% for a in secundarias_opcoes %}
-                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
+                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id|unlocalize }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
                 {% empty %}<div class="vazio">Nenhuma atividade finalística no plano.</div>{% endfor %}
                 {% if secundarias_outro_plano_opcoes %}
                 <div class="dd-grupo-titulo">{{ outro_plano_nome }}</div>
                 {% for a in secundarias_outro_plano_opcoes %}
-                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
+                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id|unlocalize }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
                 {% endfor %}
                 {% endif %}
                 {% endif %}
@@ -275,7 +275,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
           <label for="meta_padrao_monitoramento">ID Meta</label>
           <select id="meta_padrao_monitoramento" name="meta_padrao_monitoramento" required>
             <option value="">— escolha —</option>
-            {% for m in metas_padrao %}<option value="{{ m.id }}" data-grupo="{{ m.grupo_plano_trabalho }}" {% if dados.meta_padrao_monitoramento == m.id %}selected{% endif %}>{{ m.codigo }}</option>{% endfor %}
+            {% for m in metas_padrao %}<option value="{{ m.id|unlocalize }}" data-grupo="{{ m.grupo_plano_trabalho }}" {% if dados.meta_padrao_monitoramento == m.id %}selected{% endif %}>{{ m.codigo }}</option>{% endfor %}
           </select>
           <div class="field-hint" id="entrega-ref"></div>
         </div>
@@ -310,7 +310,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
             <label for="regiao">Região</label>
             <select id="regiao" name="regiao" required>
               <option value="">— escolha —</option>
-              {% for r in regioes %}<option value="{{ r.id }}" {% if dados.regiao == r.id %}selected{% endif %}>{{ r.codigo }} — {{ r.nome }}</option>{% endfor %}
+              {% for r in regioes %}<option value="{{ r.id|unlocalize }}" {% if dados.regiao == r.id %}selected{% endif %}>{{ r.codigo }} — {{ r.nome }}</option>{% endfor %}
             </select>
           </div>
           <div class="field">
@@ -352,12 +352,12 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
               <button type="button" class="multi-dd-botao" id="sec-dd-botao" aria-expanded="false">Nenhuma selecionada</button>
               <div class="multi-dd-painel" id="sec-dd-painel" hidden>
                 {% if editando %}{% for a in secundarias_opcoes %}
-                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
+                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id|unlocalize }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
                 {% empty %}<div class="vazio">Nenhuma atividade finalística no plano.</div>{% endfor %}
                 {% if secundarias_outro_plano_opcoes %}
                 <div class="dd-grupo-titulo">{{ outro_plano_nome }}</div>
                 {% for a in secundarias_outro_plano_opcoes %}
-                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
+                <label class="chk"><input type="checkbox" name="atividades" value="{{ a.id|unlocalize }}" {% if a.id in sel_ids %}checked{% endif %}> {{ a.codigo }} — {{ a.descricao|truncatechars:55 }}</label>
                 {% endfor %}
                 {% endif %}
                 {% endif %}
@@ -375,7 +375,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
           <label for="meta_padrao_monitoramento">ID Meta</label>
           <select id="meta_padrao_monitoramento" name="meta_padrao_monitoramento" required>
             <option value="">— escolha —</option>
-            {% for m in metas_padrao %}<option value="{{ m.id }}" data-grupo="{{ m.grupo_plano_trabalho }}" {% if dados.meta_padrao_monitoramento == m.id %}selected{% endif %}>{{ m.codigo }}</option>{% endfor %}
+            {% for m in metas_padrao %}<option value="{{ m.id|unlocalize }}" data-grupo="{{ m.grupo_plano_trabalho }}" {% if dados.meta_padrao_monitoramento == m.id %}selected{% endif %}>{{ m.codigo }}</option>{% endfor %}
           </select>
           <div class="field-hint" id="entrega-ref"></div>
         </div>
@@ -450,7 +450,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
           {% endif %}
           <div class="checkbox-lista" id="espacos-checkbox-lista" data-mes-servidor="{{ dados.periodo_avaliatorio|default:'' }}">
             {% for e in espacos %}
-            <label class="chk" data-mes="{{ e.dt_inicio|date:'Y-m' }}" data-busca="{{ e.id_externo|default:'' }} {{ e.atividade.codigo }} {{ e.categoria_espaco_participativo.nome }} {{ e.municipio|default:'' }}"><input type="checkbox" name="espacos" value="{{ e.id }}" {% if e.id in sel_espacos %}checked{% endif %}{% if e.id in espacos_sugeridos %} data-sugerido="1"{% endif %}> <strong>{{ e.id_externo|default:"sem ID" }}</strong> · {{ e.dt_inicio|date:"d/m/y" }} · {{ e.atividade.codigo }} · {{ e.categoria_espaco_participativo.nome }}{% if e.municipio %} · {{ e.municipio }}{% endif %}{% if e.id in espacos_reconhecidos %} <span class="pill pill-muted" title="Marcado pelo sistema: {{ espacos_motivo|get_item:e.id }}. Confira e ajuste se preciso.">reconhecido</span>{% elif e.id in espacos_sugeridos %} <span class="pill pill-muted" title="Sugerido pelo sistema: {{ espacos_motivo|get_item:e.id }}. Não foi marcado porque esta ficha já foi salva.">sugerido</span>{% endif %}</label>
+            <label class="chk" data-mes="{{ e.dt_inicio|date:'Y-m' }}" data-busca="{{ e.id_externo|default:'' }} {{ e.atividade.codigo }} {{ e.categoria_espaco_participativo.nome }} {{ e.municipio|default:'' }}"><input type="checkbox" name="espacos" value="{{ e.id|unlocalize }}" {% if e.id in sel_espacos %}checked{% endif %}{% if e.id in espacos_sugeridos %} data-sugerido="1"{% endif %}> <strong>{{ e.id_externo|default:"sem ID" }}</strong> · {{ e.dt_inicio|date:"d/m/y" }} · {{ e.atividade.codigo }} · {{ e.categoria_espaco_participativo.nome }}{% if e.municipio %} · {{ e.municipio }}{% endif %}{% if e.id in espacos_reconhecidos %} <span class="pill pill-muted" title="Marcado pelo sistema: {{ espacos_motivo|get_item:e.id }}. Confira e ajuste se preciso.">reconhecido</span>{% elif e.id in espacos_sugeridos %} <span class="pill pill-muted" title="Sugerido pelo sistema: {{ espacos_motivo|get_item:e.id }}. Não foi marcado porque esta ficha já foi salva.">sugerido</span>{% endif %}</label>
             {% empty %}<div class="field-hint">Nenhum espaço participativo cadastrado ainda.</div>{% endfor %}
           </div>
           <div class="field-hint" id="espacos-filtro-vazio-hint" hidden>Nenhum espaço encontrado com esse filtro.</div>
@@ -640,7 +640,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
           <div class="arquivo-info"><a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener">{{ ev.nome_arquivo }}</a>{% if ev.descricao %}<div class="arquivo-desc">{{ ev.descricao }}</div>{% endif %}{% if ev.anexado_por %}<div class="arquivo-meta">Anexado por {{ ev.anexado_por }}</div>{% endif %}</div>
           {% if pode_editar and not devolucao_restrita and not ev.protegida %}
           <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
-            {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
+            {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id|unlocalize }}">
             <button type="submit" aria-label="Remover {{ ev.nome_arquivo }}">Remover</button>
           </form>
           {% endif %}
@@ -681,7 +681,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
             <div class="arquivo-info"><a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener">{{ ev.nome_arquivo }}</a>{% if ev.descricao %}<div class="arquivo-desc">{{ ev.descricao }}</div>{% endif %}{% if ev.anexado_por %}<div class="arquivo-meta">Anexado por {{ ev.anexado_por }}</div>{% endif %}</div>
             {% if info.editavel and not ev.protegida %}
             <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
-              {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
+              {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id|unlocalize }}">
               <button type="submit" aria-label="Remover {{ ev.nome_arquivo }}">Remover</button>
             </form>
             {% endif %}
@@ -694,7 +694,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
           {% csrf_token %}
           <input type="hidden" name="acao" value="evidencia">
           <input type="hidden" name="tipo" value="criterio">
-          <input type="hidden" name="criterio" value="{{ info.criterio_qualidade.id }}">
+          <input type="hidden" name="criterio" value="{{ info.criterio_qualidade.id|unlocalize }}">
           <input type="file" name="arquivo" required multiple class="anexo-slot-arquivo">
           <input type="text" name="descricao" maxlength="200" placeholder="Descrição do arquivo (opcional): o que ele mostra" class="anexo-desc-input" aria-label="Descrição do arquivo">
           <button type="submit" class="btn btn-secondary btn-sm">Anexar</button>
@@ -703,7 +703,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
         <form method="post" class="anexo-slot-form">
           {% csrf_token %}
           <input type="hidden" name="acao" value="declarar_atendido_por_produto">
-          <input type="hidden" name="criterio" value="{{ info.criterio_qualidade.id }}">
+          <input type="hidden" name="criterio" value="{{ info.criterio_qualidade.id|unlocalize }}">
           <button type="submit" class="btn btn-ghost btn-sm">✓ O produto principal já atende este critério</button>
         </form>
         {% endif %}
@@ -723,7 +723,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
           <div class="arquivo-info"><a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener">{{ ev.get_tipo_display }}: {{ ev.nome_arquivo }}</a>{% if ev.descricao %}<div class="arquivo-desc">{{ ev.descricao }}</div>{% endif %}{% if ev.anexado_por %}<div class="arquivo-meta">Anexado por {{ ev.anexado_por }}</div>{% endif %}</div>
           {% if pode_editar and not devolucao_restrita and not ev.protegida %}
           <form method="post" class="chip-x" onsubmit="return confirm('Remover esta evidência?')">
-            {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id }}">
+            {% csrf_token %}<input type="hidden" name="acao" value="remover_evidencia"><input type="hidden" name="evidencia_id" value="{{ ev.id|unlocalize }}">
             <button type="submit" aria-label="Remover {{ ev.nome_arquivo }}">Remover</button>
           </form>
           {% endif %}

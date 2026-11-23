@@ -1,5 +1,5 @@
 {% extends 'portal/_base_app.html' %}
-{% load portal_extras %}
+{% load portal_extras l10n %}
 {% block titulo %}Relatório mensal{% endblock %}
 {% block titulo_pagina %}Relatório mensal{% endblock %}
 {% block subtitulo_pagina %}{% if instituicao_atual %}{{ instituicao_atual.nome }}{% endif %}{% endblock %}
@@ -71,7 +71,7 @@ logo após o prazo, e só depois vem o quadro de nota do trimestre.
         <label for="regiao" class="field-inline-label">Região:</label>
         <select id="regiao" name="regiao" onchange="this.form.submit()">
           <option value="">Todas</option>
-          {% for r in regioes %}<option value="{{ r.id }}" {% if regiao_sel == r.id|stringformat:'s' %}selected{% endif %}>{{ r.codigo }}</option>{% endfor %}
+          {% for r in regioes %}<option value="{{ r.id|unlocalize }}" {% if regiao_sel == r.id|stringformat:'s' %}selected{% endif %}>{{ r.codigo }}</option>{% endfor %}
         </select>
         {% endif %}
         <label for="plano" class="field-inline-label">Plano de Trabalho:</label>

@@ -1,5 +1,5 @@
 {% extends 'portal/_base_app.html' %}
-{% load portal_extras %}
+{% load portal_extras l10n %}
 {% block titulo %}Consolidado Trimestral{% endblock %}
 {% block titulo_pagina %}Consolidado Trimestral{% endblock %}
 {% block subtitulo_pagina %}{{ regiao_sel.codigo|default:"—" }} · {{ periodo_sel|default:"—" }}{% endblock %}
@@ -13,7 +13,7 @@
       <div class="field">
         <label for="f-regiao">Região</label>
         <select id="f-regiao" name="regiao" onchange="this.form.submit()">
-          {% for r in regioes %}<option value="{{ r.id }}" {% if regiao_sel.id == r.id %}selected{% endif %}>{{ r.codigo }}</option>{% endfor %}
+          {% for r in regioes %}<option value="{{ r.id|unlocalize }}" {% if regiao_sel.id == r.id %}selected{% endif %}>{{ r.codigo }}</option>{% endfor %}
         </select>
       </div>
       <div class="field">
@@ -119,7 +119,7 @@
     {% endif %}
     <form method="post" class="pesquisa-form">
       {% csrf_token %}
-      <input type="hidden" name="regiao" value="{{ regiao_sel.id }}">
+      <input type="hidden" name="regiao" value="{{ regiao_sel.id|unlocalize }}">
       <input type="hidden" name="periodo" value="{{ periodo_sel }}">
       <input type="hidden" name="tipo_plano" value="{{ b.chave }}">
       <div class="pesquisa-titulo">Pesquisa de Satisfação — {{ b.rotulo }} (entrada manual, por mês)</div>

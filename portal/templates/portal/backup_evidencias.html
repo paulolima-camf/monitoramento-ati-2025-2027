@@ -1,4 +1,5 @@
 {% extends 'portal/_base_app.html' %}
+{% load l10n %}
 {% block titulo %}Backup das evidências{% endblock %}
 {% block titulo_pagina %}Backup das evidências{% endblock %}
 {% block subtitulo_pagina %}<div class="topbar-sub">Baixa as evidências do relatório mensal já divididas em pastas, para subir no Drive do time</div>{% endblock %}
@@ -20,7 +21,7 @@
         <label for="b-ati">ATI</label>
         <select id="b-ati" name="ati" onchange="this.form.submit()">
           <option value="">Todas</option>
-          {% for a in atis %}<option value="{{ a.id }}" {% if a.id == ati_sel %}selected{% endif %}>{{ a.nome }}</option>{% endfor %}
+          {% for a in atis %}<option value="{{ a.id|unlocalize }}" {% if a.id == ati_sel %}selected{% endif %}>{{ a.nome }}</option>{% endfor %}
         </select>
       </div>
     </form>

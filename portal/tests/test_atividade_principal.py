@@ -180,6 +180,28 @@ class AtividadePrincipal(CenarioPortal):
         self.assertIn(e.id, r.context['espacos_sugeridos'])
         self.assertContains(r, 'Marcar os sugeridos (1)')
 
+    def test_espaco_com_id_do_bloco_e_gravado_pelo_salvar(self):
+        """Defeito de 23/11/2026 (Daniela, NACAB): com USE_THOUSAND_SEPARATOR o checkbox saía com
+        value="2.000.900"; o servidor descartava (não é só dígito) e a marcação sumia ao salvar.
+        Id do bloco de milhão de propósito — em banco de teste com id 1, 2, 3 o defeito não aparece."""
+        from camf.models import registro_entrega_espaco
+        e = self._espaco(self.atv_pi_pref, 10, id_externo='6470')
+        e.delete()
+        e.id = BLOCO_NACAB * 1000000 + 900
+        e.save(force_insert=True)
+        reg = registro_entrega.objects.create(
+            id_externo='blk1', origem='NACAB-R3', meta_padrao_monitoramento=self.mp_pi,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='em_andamento')
+        url = reverse('portal:relatorio_editar', args=[reg.pk])
+        c = self.entrar(self.user_nacab)
+        r = c.get(url)
+        self.assertContains(r, f'name="espacos" value="{e.id}"')
+        self.assertNotContains(r, 'value="2.000.900"')
+        c.post(url, {'situacao_execucao': 'em_andamento', 'periodo_avaliatorio': '2026-09',
+                     'espacos': [str(e.id)]})
+        self.assertTrue(registro_entrega_espaco.objects.filter(
+            registro_entrega=reg, espaco_participativo=e).exists())
+
     # ------------------------------------------------------------------ filtro das secundárias
     def test_secundarias_dedup_e_sem_gestao(self):
         opcoes = _secundarias_do_plano(self.plano_guaicuy_r4)

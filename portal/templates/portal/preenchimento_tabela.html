@@ -1,5 +1,5 @@
 {% extends 'portal/_base_app.html' %}
-{% load portal_extras %}
+{% load portal_extras l10n %}
 {% block titulo %}{{ tabela_sel.nome }} · {{ ati.nome }}{% endblock %}
 {% block titulo_pagina %}Preenchimento das ATIs{% endblock %}
 {% block subtitulo_pagina %}<div class="topbar-sub">{{ ati.nome }} · {{ tabela_sel.nome }} · só leitura</div>{% endblock %}
@@ -50,7 +50,7 @@
     </div>
     <div class="btn-row">
       <form method="get" class="preench-busca" role="search">
-        {% if plano_sel %}<input type="hidden" name="plano" value="{{ plano_sel.pk }}">{% endif %}
+        {% if plano_sel %}<input type="hidden" name="plano" value="{{ plano_sel.pk|unlocalize }}">{% endif %}
         <label class="sr-only" for="f-busca">Buscar</label>
         <input type="search" id="f-busca" name="q" value="{{ termo }}" placeholder="Id ou trecho de texto">
         <button type="submit" class="btn btn-secondary btn-sm">Buscar</button>

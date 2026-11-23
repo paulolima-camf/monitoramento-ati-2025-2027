@@ -1,4 +1,5 @@
 {% extends 'portal/_base_app.html' %}
+{% load l10n %}
 {% block titulo %}Monitoramento Metas{% endblock %}
 {% block titulo_pagina %}Monitoramento Metas{% endblock %}
 {% block subtitulo_pagina %}<div class="topbar-sub">Relatórios enviados pelas ATIs · aguardando ou já revisados</div>{% endblock %}
@@ -40,7 +41,7 @@
         <label for="f-regiao">Região</label>
         <select id="f-regiao" name="regiao" onchange="this.form.submit()">
           <option value="">Todas</option>
-          {% for r in regioes %}<option value="{{ r.id }}" {% if regiao_sel == r.id|stringformat:"s" %}selected{% endif %}>{{ r.codigo }}</option>{% endfor %}
+          {% for r in regioes %}<option value="{{ r.id|unlocalize }}" {% if regiao_sel == r.id|stringformat:"s" %}selected{% endif %}>{{ r.codigo }}</option>{% endfor %}
         </select>
       </div>
       <div class="field">
@@ -119,7 +120,7 @@
         <tbody>
           {% for l in linhas_pendentes %}
           <tr>
-            <td>{% if l.reg.pk in pks_aguardando_devolucao %}<input type="checkbox" name="devolver" value="{{ l.reg.pk }}">{% endif %}</td>
+            <td>{% if l.reg.pk in pks_aguardando_devolucao %}<input type="checkbox" name="devolver" value="{{ l.reg.pk|unlocalize }}">{% endif %}</td>
             <td><a href="{% url 'portal:revisao_detalhe' l.reg.pk %}">{{ l.inst.nome|default:"—" }}</a></td>
             <td>{{ l.reg.regiao.codigo }}</td>
             <td>{{ l.reg.meta_padrao_monitoramento.codigo }} — {{ l.reg.meta_padrao_monitoramento.descricao|truncatechars:40 }}</td>
