@@ -397,16 +397,12 @@ def _contexto(request, insts, extra=None):
 
 
 def _espacos_do_mes_ref(inst, periodo_avaliatorio):
-    """Fase 5, item B (Frente A) — a lista de espaços participativos SELECIONÁVEIS só mostra os
-    do MÊS de referência do relatório (achado do João, 16/10/2026, corrigido 19/10/2026): antes
-    mostrava qualquer mês da instituição inteira, o que confundia a ATI (ex.: outubro listando
-    espaço de setembro). Sem mês conhecido ainda (tela "Novo relatório" antes de escolher o mês),
-    não filtra — não tem como saber qual mês mostrar."""
+    """Lista de espaços participativos SELECIONÁVEIS no relatório mensal: TODOS os da ATI, de
+    qualquer mês. Entre 19/10 e 24/11/2026 mostrava só os do mês de referência; as ATIs pediram
+    o contrário (24/11/2026) — o relatório de agosto às vezes precisa de um espaço de setembro.
+    `periodo_avaliatorio` segue no parâmetro só para não mexer nas chamadas."""
     qs = espaco_participativo.objects.filter(atividade__plano__instituicao=inst)
-    mes = cat.parse_mes(periodo_avaliatorio) if periodo_avaliatorio else None
-    if mes:
-        qs = qs.filter(dt_inicio__year=mes[0], dt_inicio__month=mes[1])
-    return list(qs.select_related('atividade', 'categoria_espaco_participativo')[:500])
+    return list(qs.select_related('atividade', 'categoria_espaco_participativo'))
 
 
 def _ordenar_espacos(espacos):

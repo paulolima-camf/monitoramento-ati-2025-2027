@@ -2756,15 +2756,16 @@ class EspacosParticipativosFiltroEQuadro(MonitoramentoBase):
         defaults.update(extra)
         return espaco_participativo.objects.create(**defaults)
 
-    def test_checklist_so_mostra_espacos_do_mes_de_referencia(self):
+    def test_checklist_mostra_espacos_de_qualquer_mes(self):
+        """Pedido das ATIs (24/11/2026): relatório de agosto pode precisar de espaço de setembro."""
         esp_setembro = self._novo_espaco('2026-09-10 09:00')
         reg = registro_entrega.objects.create(
             id_externo='esp1', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
-            regiao=self.r3, periodo_avaliatorio='2026-09')
+            regiao=self.r3, periodo_avaliatorio='2026-08')
         r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[reg.pk]))
         ids_mostrados = {e.id for e in r.context['espacos']}
         self.assertIn(esp_setembro.id, ids_mostrados)
-        self.assertNotIn(self.esp.id, ids_mostrados)  # self.esp é de maio/2026, fora do mês
+        self.assertIn(self.esp.id, ids_mostrados)  # self.esp é de maio/2026
 
     def test_espaco_ja_vinculado_de_outro_mes_continua_aparecendo(self):
         """Segurança: um espaço já vinculado antes do filtro entrar (ou de um mês diferente, por
