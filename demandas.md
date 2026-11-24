@@ -1,5 +1,50 @@
 # Demandas — painel
 
+## 24/11/2026 — Espaço participativo: pontos da reunião com a ADAI (entregas do 2º trimestre) — ⏳ ABERTO
+
+Origem: reunião CAMF + ADAI de 24/11. Registrado pelo João para alinhar com o Paulo.
+
+**1. Catálogos por ATI/região (banco)**
+- `camf.comunidade` não tem ATI nem região. O envio procura só pelo nome
+  (`portal/espaco_servico.py`, `preparar`), então a ADAI consegue lançar uma comunidade da NACAB
+  sem erro. Proposta: vincular a comunidade à região (ou ATI) e validar no envio que ela é da
+  região do espaço.
+- `categoria_espaco_participativo` também é catálogo único: as 9 categorias da ADAI entraram no
+  geral (`cadastrar_catalogo_adai_2026_11`). "Categoria por ATI" já estava anotado como demanda
+  futura; a reunião reforça a prioridade.
+- Criar "Outros" **por região**, para quem é de fora da lista ou não informou a comunidade.
+  Hoje: `N/A`/`NA`/`-` são descartados em silêncio (`COMUNIDADE_IGNORAR`), e a soma por
+  comunidade fica menor que `n_participantes` (ex.: 30 × 29); "Não se aplica"/"Outros" recusam a
+  linha como fora do catálogo.
+
+**2. Reenvio com o mesmo ID**
+- Hoje: o mesmo `id_externo` + a mesma atividade atualizam o espaço em silêncio (`_criar_um`). O
+  mesmo ID + atividade diferente cria outro espaço, por causa do caso MG00A/MG00R da NACAB (o
+  mesmo espaço nos dois planos, decisão de 16/11). Se a ATI corrigir a atividade na planilha,
+  ficam os dois na listagem, e ela não tem como apagar o antigo.
+- Sugestão: quando o ID já existir e o relatório mensal ainda não tiver sido enviado, o sistema
+  **pergunta** à ATI se ela quer **substituir** o espaço existente ou **adicionar** (o mesmo
+  espaço atendendo outra atividade).
+- Depois do relatório enviado: hoje o reenvio é recusado (`_em_ficha_enviada`). Falta uma trilha
+  de solicitação de ajuste/complementação, com aprovação da CAMF e histórico. Hoje a atualização
+  apaga e regrava comunidades, participantes e equipe sem guardar a versão anterior.
+- O bloqueio olha só o vínculo com a ficha enviada. Ficam fora dele um espaço de um mês já
+  enviado que não foi marcado em nenhuma ficha e o espaço de uma ficha devolvida como
+  "Incompleto" (que zera `enviado_em`). Decidir se esses casos também travam.
+- A discutir: ID único com atividades de planos diferentes no mesmo espaço (principal +
+  secundárias/"linhas acessórias" entre planos), em vez da chave ID + atividade. Hoje as
+  secundárias só são aceitas dentro do plano da principal.
+
+**3. Outros pedidos da ADAI**
+- Visualizar o espaço completo depois do envio. A listagem mostra só ID, início, categoria,
+  atividade e participantes.
+- Seleção de espaços na ficha que não ficou salva no rascunho: conferir se o `92c1eb1` (separador
+  de milhar) já está em produção. Se estiver, a causa é outra; a hipótese levantada foi duas abas
+  editando a mesma ficha.
+- Grafias que não bateram no envio: a comunidade "Netos de Bate-Folhinha" e a categoria "Reunião de
+  Instância Regional". A ADAI vai enviar os casos e a listagem atualizada das comunidades (só
+  grafia, sem comunidade nova).
+
 ## 16/11/2026 — Evidência do relatório mensal: .pptx e erro de anexo claro
 
 Origem: a NACAB não conseguiu anexar um `.zip` de mobilização e não entendeu o erro. O zip tinha 3
