@@ -1,0 +1,75 @@
+{% extends 'portal/_base_app.html' %}
+{% load l10n %}
+{% block titulo %}Nomes pendentes{% endblock %}
+{% block titulo_pagina %}Nomes pendentes — espaço participativo{% endblock %}
+
+{% block conteudo %}
+<div class="page-head">
+  <div>
+    <h2>Nomes pendentes</h2>
+    <p>Comunidades e categorias que a ATI escreveu e que não estão ligadas a ela no catálogo. O espaço
+      foi gravado; falta dizer a qual item do catálogo o nome corresponde. Resolver um nome resolve
+      <strong>todos</strong> os espaços daquela ATI com o mesmo nome e liga o item à ATI, para os
+      próximos envios casarem sozinhos. Se o item ainda não existe, cadastre-o no admin antes.</p>
+  </div>
+  <div class="btn-row"><a class="btn btn-ghost btn-sm" href="{% url 'portal:espaco' %}">Voltar à lista</a></div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><h3>Comunidades pendentes ({{ comunidades_pend|length }})</h3></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>ATI</th><th>Nome escrito pela ATI</th><th>Espaços</th><th>Corresponde a</th></tr></thead>
+      <tbody>
+        {% for p in comunidades_pend %}
+        <tr>
+          <td>{{ p.inst_nome }}</td><td>{{ p.nome_informado }}</td><td>{{ p.n }}</td>
+          <td>
+            <form method="post" class="btn-row">
+              {% csrf_token %}
+              <input type="hidden" name="tipo" value="comunidade">
+              <input type="hidden" name="inst" value="{{ p.inst_id|unlocalize }}">
+              <input type="hidden" name="nome" value="{{ p.nome_informado }}">
+              <select name="alvo" required>
+                <option value="">— escolha a comunidade —</option>
+                {% for c in catalogo_comunidades %}<option value="{{ c.id|unlocalize }}">{{ c.nome }} ({{ c.municipio }})</option>{% endfor %}
+              </select>
+              <button type="submit" class="btn btn-primary btn-sm">Resolver</button>
+            </form>
+          </td>
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="4">Nenhuma comunidade pendente.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><h3>Categorias pendentes ({{ categorias_pend|length }})</h3></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>ATI</th><th>Nome escrito pela ATI</th><th>Espaços</th><th>Corresponde a</th></tr></thead>
+      <tbody>
+        {% for p in categorias_pend %}
+        <tr>
+          <td>{{ p.inst_nome }}</td><td>{{ p.categoria_informada|default:"(sem nome)" }}</td><td>{{ p.n }}</td>
+          <td>
+            <form method="post" class="btn-row">
+              {% csrf_token %}
+              <input type="hidden" name="tipo" value="categoria">
+              <input type="hidden" name="inst" value="{{ p.inst_id|unlocalize }}">
+              <input type="hidden" name="nome" value="{{ p.categoria_informada }}">
+              <select name="alvo" required>
+                <option value="">— escolha a categoria —</option>
+                {% for c in catalogo_categorias %}<option value="{{ c.id|unlocalize }}">{{ c.nome }}</option>{% endfor %}
+              </select>
+              <button type="submit" class="btn btn-primary btn-sm">Resolver</button>
+            </form>
+          </td>
+        </tr>
+        {% empty %}<tr class="empty-row"><td colspan="4">Nenhuma categoria pendente.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

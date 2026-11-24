@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import acesso, backup, espaco, preenchimento, relatorio, relatorio_pdf, revisao, views
+from . import acesso, backup, espaco, espaco_pendentes, preenchimento, relatorio, relatorio_pdf, revisao, views
 
 app_name = 'portal'
 urlpatterns = [
@@ -21,6 +21,10 @@ urlpatterns = [
     # formulário manual como reserva. Ver portal/espaco.py.
     path('espaco/', espaco.espaco_lista_view, name='espaco'),
     path('espaco/novo/', espaco.espaco_novo_view, name='espaco_novo'),
+    path('espaco/<int:pk>/', espaco.espaco_ver_view, name='espaco_ver'),
+    path('espaco/<int:pk>/editar/', espaco.espaco_editar_view, name='espaco_editar'),
+    path('espaco/<int:pk>/liberar/', espaco.espaco_liberar_view, name='espaco_liberar'),
+    path('espaco/pendentes/', espaco_pendentes.pendentes_view, name='espaco_pendentes'),
     path('espaco/enviar/', espaco.espaco_upload_view, name='espaco_upload'),
     path('espaco/recusadas/', espaco.espaco_recusadas_view, name='espaco_recusadas'),
     path('espaco/exemplo/<str:formato>/', espaco.espaco_exemplo_view, name='espaco_exemplo'),

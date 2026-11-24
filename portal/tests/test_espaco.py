@@ -38,9 +38,17 @@ class EspacoParticipativo(CenarioPortal):
         cls.categoria = categoria_espaco_participativo.objects.create(nome='Comissão')
         cls.com1 = comunidade.objects.create(nome='Shopping da Minhoca')
         cls.com2 = comunidade.objects.create(nome='Lagoinha e Adjacências')
+        # Catálogo por ATI (24/11/2026): o envio só aceita o que é ligado à ATI.
+        from ati_camf.models import categoria_espaco_participativo_instituicao
+        from camf.models import comunidade_instituicao
+        categoria_espaco_participativo_instituicao.objects.create(
+            categoria_espaco_participativo=cls.categoria, instituicao=cls.nacab)
+        for c in (cls.com1, cls.com2):
+            comunidade_instituicao.objects.create(comunidade=c, instituicao=cls.nacab)
 
     def _dados_validos(self, **extra):
         dados = {
+            'id_externo': '100',
             'regiao': 'R3', 'plano': 'Anexo I.1', 'atividade': 'MA04',
             'categoria_atividade': 'Comissão', 'modalidade_atividade': 'presencial',
             'inicio': '2026-05-04T09:00', 'fim': '2026-05-04T12:00', 'municipio': 'Paraopeba',
@@ -175,13 +183,15 @@ class EspacoParticipativo(CenarioPortal):
         self.assertContains(r, 'não é vigente para a sua instituição')
         self.assertEqual(espaco_participativo.objects.count(), 0)
 
-    def test_comunidade_fora_do_catalogo_recusada(self):
+    def test_comunidade_fora_do_catalogo_grava_como_pendente(self):
+        """24/11/2026 (D1): nome fora do catálogo da ATI NÃO recusa — grava pendente e avisa."""
         r = self.entrar(self.user_nacab).post(
             reverse('portal:espaco_novo'),
-            self._dados_validos(comunidade='Comunidade Inexistente: 3'))
-        self.assertEqual(r.status_code, 200)
-        self.assertContains(r, 'fora do catálogo')
-        self.assertEqual(espaco_participativo.objects.count(), 0)
+            self._dados_validos(comunidade='Comunidade Inexistente: 3;Shopping da Minhoca: 2'), follow=True)
+        self.assertContains(r, 'pendentes')
+        esp = espaco_participativo.objects.get()
+        pend = espaco_participativo_comunidade.objects.get(espaco_participativo=esp, comunidade__isnull=True)
+        self.assertEqual((pend.nome_informado, pend.num_pessoas), ('Comunidade Inexistente', 3))
 
     # ------------------------------------------------------------------ upload
     def _csv(self, linhas):
@@ -295,18 +305,21 @@ class EspacoParticipativo(CenarioPortal):
             situacao_atividade=self.situacao, classificacao_atividade=self.classificacao)
 
     def test_categoria_por_codigo_do_ptr07(self):
-        categoria_espaco_participativo.objects.create(nome='Trabalho de Base/Visitas em Campo')
+        k = categoria_espaco_participativo.objects.create(nome='Trabalho de Base/Visitas em Campo')
+        k.categoria_espaco_participativo_instituicao_set.create(instituicao=self.nacab)
         registro, erros = servico.preparar(
             self._dados_validos(categoria_atividade='VCA-A Visita Em Campo'), self.nacab)
         self.assertEqual(erros, [])
         self.assertEqual(registro.categoria.nome, 'Trabalho de Base/Visitas em Campo')
 
     def test_comunidade_formato_parenteses_com_virgula_no_nome(self):
-        comunidade.objects.create(nome='Cachoeirinha (São José da Varginha)')
+        c = comunidade.objects.create(nome='Cachoeirinha (São José da Varginha)')
+        c.comunidade_instituicao_set.create(instituicao=self.nacab)
         registro, erros = servico.preparar(self._dados_validos(
             comunidade='Shopping da Minhoca (12), Cachoeirinha (São José da Varginha) (1)'), self.nacab)
         self.assertEqual(erros, [])
-        self.assertEqual(sorted(q for _c, q in registro.comunidades), [1, 12])
+        self.assertEqual(sorted(q for _c, _n, q in registro.comunidades), [1, 12])
+        self.assertTrue(all(c is not None for c, _n, _q in registro.comunidades))
 
     def test_equipe_por_virgula(self):
         registro, erros = servico.preparar(

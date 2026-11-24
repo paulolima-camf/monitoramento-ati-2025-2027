@@ -301,6 +301,21 @@ class categoria_espaco_participativo(models.Model):
         managed, verbose_name, verbose_name_plural = True, 'Espaço participativo - Categoria', 'Espaço participativo - Categorias'
         ordering = ['nome']
 
+class categoria_espaco_participativo_instituicao(models.Model):
+    """De quais ATIs é cada categoria de espaço participativo (24/11/2026, decisão do Paulo): cada
+    ATI tem as categorias do próprio plano de trabalho. O envio só aceita categoria LIGADA à ATI de
+    quem envia. Tabela de ligação porque a mesma categoria pode servir a várias ATIs."""
+    id = models.AutoField(primary_key=True)
+    categoria_espaco_participativo = models.ForeignKey(categoria_espaco_participativo, models.CASCADE, verbose_name='Categoria')
+    instituicao = models.ForeignKey('instituicao', models.PROTECT, verbose_name='ATI')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    def __str__(self):
+        return f'{self.categoria_espaco_participativo} → {self.instituicao}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Espaço participativo - Categoria ↔ ATI', 'Espaço participativo - Categorias ↔ ATIs'
+        unique_together = (('categoria_espaco_participativo', 'instituicao'),)
+        ordering = ['instituicao', 'categoria_espaco_participativo']
+
 # REMOVIDA em 15/09/2026: `tipo_documento_conta_bancaria`.
 #
 # Era o catálogo de "que tipo de documento é este anexo de extrato" — Extrato, Aplicação, etc. —

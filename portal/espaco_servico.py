@@ -47,6 +47,8 @@ from ati_acomp.models import (
 )
 from camf.models import comunidade, registro_entrega_espaco
 
+from . import catalogo_ati
+
 # `modalidade` da tela chega em português; o banco guarda o valor curto (choices do model).
 MODALIDADES = {
     'presencial': 'presencial', 'virtual': 'virtual',
@@ -137,10 +139,17 @@ def pares(bruto):
             continue
         m = re.match(r'^(.*?):\s*(\d+)\s*$', parte)
         if m:
-            out.append((_norm(m.group(1)), int(m.group(2))))
+            out.append((_nome_ou_outra(m.group(1)), int(m.group(2))))
         else:
             out.append((parte, None))
     return out
+
+
+def _nome_ou_outra(nome):
+    """`N/A`, `-`, "Não se aplica", "Outros"... COM número de pessoas viram a comunidade "Outra"
+    (24/11/2026) — antes eram descartados e a soma por comunidade ficava menor que o total."""
+    nome = _norm(nome)
+    return catalogo_ati.NOME_OUTRA if nome.lower() in catalogo_ati.APELIDOS_OUTRA else nome
 
 
 def _ids(bruto):
@@ -218,6 +227,8 @@ class RegistroEspaco:
     comunidades: list = field(default_factory=list)      # [(nome, qtd)]
     profissionais: list = field(default_factory=list)    # [(funcao, qtd)]
     participantes: list = field(default_factory=list)    # [id_externo]
+    categoria_informada: str = None                      # categoria pendente (fora do catálogo da ATI)
+    pendentes: list = field(default_factory=list)        # textos para avisar a ATI
 
 
 # --------------------------------------------------------------------------- layout da NACAB/João
@@ -325,8 +336,8 @@ def pares_comunidade(bruto):
         out = []
         for m in re.finditer(r'(.+?)\(\s*(\d+)\s*\)(?:\s*,\s*|\s*$)', texto):
             nome = _norm(m.group(1))
-            if nome and nome not in COMUNIDADE_IGNORAR:
-                out.append((nome, int(m.group(2))))
+            if nome:
+                out.append((_nome_ou_outra(nome), int(m.group(2))))
         return out
     return pares(texto)
 
@@ -480,13 +491,15 @@ def preparar(dados, inst):
                 elif sec != principal and sec not in secundarias:
                     secundarias.append(sec)
 
+    # Categoria e comunidade: só as LIGADAS à ATI (24/11/2026). Fora disso o nome NÃO recusa a
+    # linha — fica pendente (texto guardado) para a TI resolver. Ver portal/catalogo_ati.py.
     cat_nome = normalizar_categoria(_categoria_do_codigo(dados.get('categoria_atividade')))
-    cat = categoria_espaco_participativo.objects.filter(nome=cat_nome).first() if cat_nome else None
+    cat = catalogo_ati.buscar_categoria(inst, cat_nome) if cat_nome else None
     if not cat_nome:
         erros.append('Falta a categoria (categoria_atividade).')
-    elif cat is None:
-        erros.append(f'Categoria "{cat_nome}" não está no catálogo de categorias de espaço '
-                     f'participativo.')
+    pendentes = []
+    if cat_nome and cat is None:
+        pendentes.append(f'categoria "{cat_nome}"')
 
     modalidade = MODALIDADES.get(_norm(dados.get('modalidade_atividade')).lower(), 'presencial')
 
@@ -505,16 +518,14 @@ def preparar(dados, inst):
     if not pauta:
         erros.append('A pauta é obrigatória.')
 
-    comunidades, faltando_com = [], []
+    comunidades = []          # [(comunidade | None, nome_informado | None, qtd)]
     for nome, qtd in pares_comunidade(dados.get('comunidade')):
-        com = comunidade.objects.filter(nome=nome).first()
+        com = catalogo_ati.buscar_comunidade(inst, nome)
         if com is None:
-            faltando_com.append(nome)
+            comunidades.append((None, nome[:150], qtd or 0))
+            pendentes.append(f'comunidade "{nome}"')
         else:
-            comunidades.append((com, qtd or 0))
-    if faltando_com:
-        erros.append('Comunidade(s) fora do catálogo: ' + ', '.join(faltando_com) +
-                     '. Confira o nome ou peça à CAMF para cadastrar.')
+            comunidades.append((com, None, qtd or 0))
 
     profissionais = [(funcao[:100], qtd or 0) for funcao, qtd in pares_equipe(dados.get('equipe_executora'))]
     participantes = list(dict.fromkeys(i[:50] for i in _ids(dados.get('id_participantes'))))
@@ -522,13 +533,18 @@ def preparar(dados, inst):
     # Identidade do espaço = (id_externo + atividade principal). Reenviar o mesmo par ATUALIZA
     # (ver `_criar_um`) — mas não quando o espaço já está numa ficha de relatório mensal ENVIADA:
     # a CAMF já recebeu aquele dado. Decisão de 16/11/2026.
+    # `id_externo` OBRIGATÓRIO desde 24/11/2026 (Paulo): sem ele o reenvio duplicava o espaço.
+    # Trava (24/11): espaço em ficha ENVIADA ou com prazo vencido só muda com liberação da CAMF.
     id_externo = _norm(dados.get('id_externo'))[:100] or None
+    if not id_externo:
+        erros.append('Falta o ID do espaço participativo (id_externo) — o número que a sua ATI dá '
+                     'a este espaço. É por ele que o sistema reconhece o espaço num reenvio.')
     if not erros and id_externo and principal is not None:
         existente = espaco_participativo.objects.filter(
             id_externo=id_externo, atividade=principal).first()
-        if existente is not None and _em_ficha_enviada(existente):
-            erros.append('Este espaço já consta num relatório mensal ENVIADO à CAMF '
-                         '(mesmo id_externo + atividade) e não pode ser atualizado por reenvio.')
+        motivo = catalogo_ati.motivo_trava(existente)
+        if motivo:
+            erros.append(motivo + f' (ID {id_externo}, atividade {principal.codigo})')
 
     if erros:
         return None, erros
@@ -556,6 +572,7 @@ def preparar(dados, inst):
         observacao=(_norm(dados.get('observacao')) or None),
         atividade=principal, secundarias=secundarias,
         comunidades=comunidades, profissionais=profissionais, participantes=participantes,
+        categoria_informada=(cat_nome[:150] if cat is None else None), pendentes=pendentes,
     )
     return registro, []
 
@@ -566,21 +583,24 @@ def _em_ficha_enviada(esp):
         espaco_participativo=esp, registro_entrega__enviado_em__isnull=False).exists()
 
 
-def _criar_um(inst, r):
+def _criar_um(inst, r, existente=None):
     """Grava um `RegistroEspaco` e suas filhas. Chamar DENTRO de transação — é ela que trava a
     faixa de ids do bloco contra envio simultâneo da mesma ATI.
 
     Quando `id_externo` está preenchido e já existe um espaço com o mesmo (id_externo + atividade),
     ATUALIZA esse espaço no lugar — mantém o `id` do bloco e as ligações com o relatório mensal, e
     não duplica (decisão de 16/11/2026). A recusa sobre ficha ENVIADA é feita em `preparar`."""
-    existente = None
-    if r.id_externo:
+    if existente is None and r.id_externo:
         existente = (espaco_participativo.objects
                      .filter(id_externo=r.id_externo, atividade=r.atividade).first())
 
     if existente is not None:
         esp = existente
+        esp.id_externo = r.id_externo
         esp.categoria_espaco_participativo = r.categoria
+        esp.categoria_informada = r.categoria_informada
+        # A liberação da CAMF vale para UMA gravação (24/11/2026).
+        esp.edicao_liberada_em, esp.edicao_liberada_por = None, None
         esp.modalidade = r.modalidade
         esp.regiao = r.regiao
         esp.dt_inicio, esp.dt_fim = r.dt_inicio, r.dt_fim
@@ -602,6 +622,7 @@ def _criar_um(inst, r):
         esp = espaco_participativo(
             id_externo=r.id_externo,
             atividade=r.atividade, categoria_espaco_participativo=r.categoria,
+            categoria_informada=r.categoria_informada,
             modalidade=r.modalidade, regiao=r.regiao,
             dt_inicio=r.dt_inicio, dt_fim=r.dt_fim, municipio=r.municipio,
             num_participantes=r.num_participantes, num_profissionais_ati=r.num_profissionais_ati,
@@ -618,9 +639,13 @@ def _criar_um(inst, r):
 
     for sec in r.secundarias:
         espaco_participativo_atividade.objects.get_or_create(espaco_participativo=esp, atividade=sec)
-    for com, qtd in r.comunidades:
-        espaco_participativo_comunidade.objects.get_or_create(
-            espaco_participativo=esp, comunidade=com, defaults={'num_pessoas': qtd})
+    for com, nome_inf, qtd in r.comunidades:
+        if com is not None:
+            espaco_participativo_comunidade.objects.get_or_create(
+                espaco_participativo=esp, comunidade=com, defaults={'num_pessoas': qtd})
+        else:
+            espaco_participativo_comunidade.objects.create(
+                espaco_participativo=esp, comunidade=None, nome_informado=nome_inf, num_pessoas=qtd)
     for funcao, qtd in r.profissionais:
         espaco_participativo_profissional.objects.get_or_create(
             espaco_participativo=esp, funcao=funcao, defaults={'quantidade': qtd})
@@ -699,6 +724,51 @@ def criar_muitos(inst, registros):
 def criar(inst, registro):
     """Um registro só, também transacional."""
     return criar_muitos(inst, [registro])[0]
+
+
+@transaction.atomic
+def atualizar(inst, esp, registro):
+    """Botão "Editar" (24/11/2026): grava no MESMO espaço `esp` (mantém o id e os vínculos com o
+    relatório mensal). A atividade principal não muda — quem chama garante isso."""
+    return _criar_um(inst, registro, existente=esp)
+
+
+def _dt_form(dt):
+    return dt.strftime('%Y-%m-%dT%H:%M') if dt else ''
+
+
+def dados_do_espaco(esp):
+    """O espaço gravado de volta no formato do formulário (chaves de COLUNAS) — para o Editar abrir
+    preenchido e passar pela MESMA validação do envio ao salvar."""
+    from ati_acomp.models import espaco_participativo_atividade as epa
+    coms = espaco_participativo_comunidade.objects.filter(espaco_participativo=esp).select_related('comunidade')
+    equipe = espaco_participativo_profissional.objects.filter(espaco_participativo=esp)
+    parts = espaco_participativo_participante.objects.filter(espaco_participativo=esp).select_related('participante')
+    secs = epa.objects.filter(espaco_participativo=esp).select_related('atividade')
+    pl = esp.atividade.plano
+    return {
+        'id_externo': esp.id_externo or '',
+        'regiao': esp.regiao.codigo if esp.regiao_id else '',
+        'plano': _ROTULO_PLANO.get(pl.tipo_plano, pl.tipo_plano),
+        'atividade': esp.atividade.codigo,
+        'categoria_atividade': (esp.categoria_espaco_participativo.nome if esp.categoria_espaco_participativo_id
+                                else (esp.categoria_informada or '')),
+        'modalidade_atividade': esp.modalidade,
+        'municipio': esp.municipio or '',
+        'origem_demanda': esp.origem_demanda or '',
+        'inicio': _dt_form(esp.dt_inicio),
+        'fim': _dt_form(esp.dt_fim),
+        'n_participantes': esp.num_participantes,
+        'total_profissionais': esp.num_profissionais_ati,
+        'pautas': esp.pauta or '',
+        'encaminhamento_demandas': esp.encaminhamento_demandas or '',
+        'comunidade': ', '.join(f'{(c.comunidade.nome if c.comunidade_id else c.nome_informado)} ({c.num_pessoas})'
+                                for c in coms),
+        'equipe_executora': ';'.join(f'{e.funcao}: {e.quantidade}' for e in equipe),
+        'id_participantes': ';'.join(p.participante.id_externo for p in parts),
+        'atividades_secundarias': ';'.join(s.atividade.codigo for s in secs if s.atividade.codigo),
+        'observacao': esp.observacao or '',
+    }
 
 
 def gerar_exemplo_csv():

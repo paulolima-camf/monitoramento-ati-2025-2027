@@ -1,6 +1,6 @@
 {% extends 'portal/_base_app.html' %}
-{% block titulo %}Registrar espaço participativo{% endblock %}
-{% block titulo_pagina %}Registrar espaço participativo{% endblock %}
+{% block titulo %}{% if editando %}Editar espaço participativo{% else %}Registrar espaço participativo{% endif %}{% endblock %}
+{% block titulo_pagina %}{% if editando %}Editar espaço participativo{% else %}Registrar espaço participativo{% endif %}{% endblock %}
 {% block subtitulo_pagina %}{% if instituicao_atual %}{{ instituicao_atual.nome }}{% endif %}{% endblock %}
 
 {% block conteudo %}
@@ -13,49 +13,76 @@
 
 <div class="panel">
   <div class="panel-body pad">
+    {% if editando %}
+    <p class="field-hint" style="margin-bottom:16px">Você está alterando o espaço <strong>{{ editando.id_externo|default:"sem ID" }}</strong>.
+      As mudanças valem para este mesmo espaço — inclusive nos relatórios mensais em que ele já está marcado.
+      A <strong>atividade principal</strong> (e com ela o plano e a região) não muda na edição: se o espaço foi
+      lançado na atividade errada, registre-o de novo na atividade certa.</p>
+    {% else %}
     <p class="field-hint" style="margin-bottom:16px">A forma principal é <a href="{% url 'portal:espaco_upload' %}">enviar a planilha</a>.
       Este formulário lança um espaço por vez.</p>
+    {% endif %}
     <form method="post" novalidate>
       {% csrf_token %}
       <div class="form-grid">
         <div class="field">
-          <label for="id_externo">ID no seu sistema (opcional)</label>
-          <input type="text" id="id_externo" name="id_externo" value="{{ dados.id_externo|default:'' }}" placeholder="Ex.: 6328">
-          <div class="field-hint">Se você usa um id próprio para o espaço, informe-o. Reenviar o mesmo id com a mesma atividade atualiza o espaço, em vez de duplicar.</div>
+          <label for="id_externo">ID do espaço participativo (obrigatório)</label>
+          <input type="text" id="id_externo" name="id_externo" value="{{ dados.id_externo|default:'' }}" placeholder="Ex.: 6328" required>
+          <div class="field-hint">O número que <strong>a sua ATI</strong> dá a este espaço — o mesmo da sua planilha de
+            controle. Não é um número do sistema da CAMF. É por ele que o sistema reconhece o espaço: reenviar o
+            mesmo ID com a mesma atividade principal <strong>atualiza</strong> o espaço, em vez de duplicar.</div>
         </div>
         <div class="field">
           <label for="regiao">Região</label>
+          {% if editando %}
+          <input type="text" id="regiao" value="{{ dados.regiao }}" disabled>
+          {% else %}
           <select id="regiao" name="regiao" required>
             <option value="">— escolha —</option>
             {% for r in regioes %}
             <option value="{{ r.codigo }}" {% if dados.regiao == r.codigo %}selected{% endif %}>{{ r.codigo }} — {{ r.nome }}</option>
             {% endfor %}
           </select>
+          {% endif %}
+          <div class="field-hint">A região onde o espaço aconteceu. Só aparecem as regiões da sua ATI.</div>
         </div>
         <div class="field">
           <label for="plano">Plano de Trabalho</label>
+          {% if editando %}
+          <input type="text" id="plano" value="{{ dados.plano }}" disabled>
+          {% else %}
           <select id="plano" name="plano" required>
             <option value="">— escolha —</option>
             {% for p in planos_opcoes %}<option value="{{ p }}" {% if dados.plano == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
           </select>
+          {% endif %}
+          <div class="field-hint">O plano de trabalho a que a atividade principal pertence (Anexo I.1 ou Participação Informada).</div>
         </div>
         <div class="field field-wide">
           <label for="atividade">Atividade principal (código)</label>
+          {% if editando %}
+          <input type="text" id="atividade" value="{{ dados.atividade }}" disabled>
+          <div class="field-hint">A atividade principal não muda na edição.</div>
+          {% else %}
           <input type="text" id="atividade" name="atividade" list="atividades-do-plano" required value="{{ dados.atividade|default:'' }}" placeholder="Ex.: MA04">
           <datalist id="atividades-do-plano">
             {% for a in atividades_sugeridas %}<option value="{{ a.codigo }}">{{ a.regiao }} · {{ a.plano }} — {{ a.descricao|truncatechars:70 }}</option>{% endfor %}
           </datalist>
-          <div class="field-hint">O código da atividade como está no plano de trabalho. Comece a digitar para ver os códigos dos seus planos.</div>
+          <div class="field-hint">O código da atividade como está no plano de trabalho (ex.: MA04). É ela que liga o
+            espaço à meta. Comece a digitar para ver os códigos dos seus planos.</div>
+          {% endif %}
         </div>
 
         <div class="field">
-          <label for="categoria_atividade">Categoria</label>
+          <label for="categoria_atividade">Categoria do espaço</label>
           <select id="categoria_atividade" name="categoria_atividade" required>
             <option value="">— escolha —</option>
             {% for c in categorias %}
             <option value="{{ c.nome }}" {% if dados.categoria_atividade == c.nome %}selected{% endif %}>{{ c.nome }}</option>
             {% endfor %}
           </select>
+          <div class="field-hint">O tipo de espaço, conforme as categorias do plano de trabalho da sua ATI
+            (ex.: reunião de comissão, visita técnica). Só aparecem as categorias da sua ATI. Se faltar alguma, fale com a CAMF.</div>
         </div>
 
         <div class="field">
@@ -65,20 +92,24 @@
             <option value="{{ val }}" {% if dados.modalidade_atividade == val %}selected{% endif %}>{{ label }}</option>
             {% endfor %}
           </select>
+          <div class="field-hint">Presencial, virtual (on-line) ou híbrida (as duas ao mesmo tempo).</div>
         </div>
 
         <div class="field">
           <label for="inicio">Início (data e hora)</label>
           <input type="datetime-local" id="inicio" name="inicio" value="{{ dados.inicio|default:'' }}" required>
+          <div class="field-hint">Quando o espaço começou. Na planilha: AAAA-MM-DD HH:MM (ex.: 2026-05-04 09:00).</div>
         </div>
         <div class="field">
           <label for="fim">Fim (data e hora)</label>
           <input type="datetime-local" id="fim" name="fim" value="{{ dados.fim|default:'' }}" required>
+          <div class="field-hint">Quando terminou. Não pode ser antes do início.</div>
         </div>
 
         <div class="field">
           <label for="municipio">Município</label>
           <input type="text" id="municipio" name="municipio" value="{{ dados.municipio|default:'' }}" maxlength="200">
+          <div class="field-hint">Onde o espaço foi realizado. Se foram vários, separe por vírgula (ex.: Paraopeba, Caetanópolis).</div>
         </div>
         <div class="field">
           <label for="origem_demanda">Origem da demanda</label>
@@ -88,58 +119,67 @@
             <option value="{{ o }}" {% if dados.origem_demanda == o %}selected{% endif %}>{{ o }}</option>
             {% endfor %}
           </select>
+          <div class="field-hint">Quem pediu o espaço: as pessoas atingidas, a própria ATI, a CAMF, as Instituições de Justiça ou outros atores.</div>
         </div>
 
         <div class="field">
-          <label for="n_participantes">Nº de participantes</label>
+          <label for="n_participantes">Nº de participantes (pessoas atingidas)</label>
           <input type="number" id="n_participantes" name="n_participantes" min="0" value="{{ dados.n_participantes|default:'' }}">
+          <div class="field-hint">Quantas pessoas atingidas participaram, no total. Não conte a equipe da ATI.</div>
         </div>
         <div class="field">
           <label for="total_profissionais">Nº de profissionais da ATI</label>
           <input type="number" id="total_profissionais" name="total_profissionais" min="0" value="{{ dados.total_profissionais|default:'' }}">
+          <div class="field-hint">Quantas pessoas da equipe da ATI estiveram no espaço. Em branco, o sistema soma a equipe por função.</div>
         </div>
 
         <div class="field field-wide">
-          <label for="pautas">Pauta</label>
+          <label for="pautas">Pauta (obrigatória)</label>
           <textarea id="pautas" name="pautas" required>{{ dados.pautas|default:'' }}</textarea>
+          <div class="field-hint">Os assuntos tratados no espaço.</div>
         </div>
         <div class="field field-wide">
           <label for="encaminhamento_demandas">Encaminhamento e Demandas</label>
           <textarea id="encaminhamento_demandas" name="encaminhamento_demandas">{{ dados.encaminhamento_demandas|default:'' }}</textarea>
-          <div class="field-hint">O que ficou decidido na reunião e as demandas levantadas.</div>
+          <div class="field-hint">O que ficou decidido na reunião e as demandas levantadas pelas pessoas atingidas.</div>
         </div>
 
         <div class="field field-wide">
-          <label for="comunidade">Comunidades</label>
+          <label for="comunidade">Comunidades e nº de pessoas de cada uma</label>
           <textarea id="comunidade" name="comunidade">{{ dados.comunidade|default:'' }}</textarea>
-          <div class="field-hint">Uma por comunidade, com o nº de pessoas: <code>Nome: 12;Outra: 6</code>.
-            Os nomes precisam estar no catálogo da CAMF.</div>
+          <div class="field-hint">Cada comunidade com o número de pessoas dela entre parênteses, separadas por vírgula:
+            <code>Shopping da Minhoca (12), Lagoinha e Adjacências (6)</code>. Escreva o nome <strong>exatamente</strong> como
+            está no catálogo da sua ATI (lista abaixo). Quem não é de nenhuma comunidade da lista entra como
+            <code>Outra (3)</code>. Nome que não estiver no catálogo é gravado como <em>pendente</em> e a CAMF confere.
+            {% if comunidades_da_ati %}<details style="margin-top:6px"><summary>Ver as {{ comunidades_da_ati|length }} comunidades do catálogo da sua ATI</summary>
+            <div style="max-height:220px;overflow:auto;margin-top:6px">{% for c in comunidades_da_ati %}{{ c.nome }}{% if not forloop.last %} · {% endif %}{% endfor %}</div></details>{% endif %}</div>
         </div>
         <div class="field field-wide">
-          <label for="equipe_executora">Equipe (por função)</label>
+          <label for="equipe_executora">Equipe da ATI (por função)</label>
           <textarea id="equipe_executora" name="equipe_executora">{{ dados.equipe_executora|default:'' }}</textarea>
-          <div class="field-hint">Função e quantidade: <code>Facilitador: 2;Relatoria: 1</code>.
-            Sugestões: {{ funcoes_sugeridas|join:", " }}.</div>
+          <div class="field-hint">Cada função com a quantidade de pessoas, separadas por ponto-e-vírgula:
+            <code>Facilitador: 2;Relatoria: 1</code>. Sugestões: {{ funcoes_sugeridas|join:", " }}.</div>
         </div>
         <div class="field field-wide">
-          <label for="id_participantes">IDs de participantes</label>
+          <label for="id_participantes">IDs dos participantes</label>
           <textarea id="id_participantes" name="id_participantes">{{ dados.id_participantes|default:'' }}</textarea>
-          <div class="field-hint">IDs únicos definidos pela sua ATI, separados por ponto-e-vírgula:
-            <code>15378;15359;14184</code>. Sem nome ou dado pessoal.</div>
+          <div class="field-hint">O código que a sua ATI usa para cada pessoa atingida, separados por ponto-e-vírgula:
+            <code>15378;15359;14184</code>. <strong>Nunca</strong> coloque nome, CPF ou outro dado pessoal.</div>
         </div>
         <div class="field field-wide">
-          <label for="atividades_secundarias">Atividades secundárias (opcional)</label>
+          <label for="atividades_secundarias">Outras atividades tratadas no espaço (opcional)</label>
           <input type="text" id="atividades_secundarias" name="atividades_secundarias" value="{{ dados.atividades_secundarias|default:'' }}" placeholder="Ex.: MA05;MA07">
-          <div class="field-hint">Outros códigos de atividade do mesmo plano tratados no espaço,
-            separados por ponto-e-vírgula.</div>
+          <div class="field-hint">Se o espaço também atendeu outras atividades <strong>do mesmo plano</strong>, informe os
+            códigos separados por ponto-e-vírgula. A atividade principal não precisa ser repetida aqui.</div>
         </div>
         <div class="field field-wide">
           <label for="observacao">Observação</label>
           <textarea id="observacao" name="observacao">{{ dados.observacao|default:'' }}</textarea>
+          <div class="field-hint">Qualquer informação que ajude a CAMF a entender o espaço (ex.: relato resumido, mudança de local).</div>
         </div>
       </div>
       <div class="form-actions">
-        <a class="btn btn-ghost" href="{% url 'portal:espaco' %}">Cancelar</a>
+        <a class="btn btn-ghost" href="{% if editando %}{% url 'portal:espaco_ver' editando.pk %}{% else %}{% url 'portal:espaco' %}{% endif %}">Cancelar</a>
         <button type="submit" class="btn btn-primary">Salvar</button>
       </div>
     </form>

@@ -39,7 +39,7 @@ Meta. Espera `registro` no contexto, com `registro.espacos_mes` já calculado pe
           <td>{{ e.id_externo|default:"sem ID" }}</td>
           <td>{{ e.dt_inicio|date:"d/m/Y" }}</td>
           <td>{{ e.municipio|default:"—" }}</td>
-          <td>{{ e.categoria_espaco_participativo.nome }}</td>
+          <td>{{ e.categoria_exibicao }}</td>
           <td>{{ e.num_participantes }}</td>
         </tr>
         {% empty %}<tr class="empty-row"><td colspan="5">Nenhum espaço vinculado este mês.</td></tr>{% endfor %}

@@ -130,7 +130,7 @@ class EspacoParticipativoProfissionalInline(admin.TabularInline):
 
 class EspacoParticipativoAdmin(InstituicaoScopedAdminMixin, BaseAdmin):
     instituicao_lookup = 'atividade__plano__instituicao'
-    list_display = ('id_externo', 'atividade', 'categoria_espaco_participativo', 'modalidade', 'regiao', 'municipio', 'dt_inicio', 'dt_fim', 'num_participantes')
+    list_display = ('id_externo', 'atividade', 'categoria_espaco_participativo', 'categoria_informada', 'modalidade', 'regiao', 'municipio', 'dt_inicio', 'dt_fim', 'num_participantes')
     list_filter = [
         ('categoria_espaco_participativo', RelatedDropdownFilter), ('modalidade', DropdownFilter),
         ('regiao', RelatedDropdownFilter),
@@ -146,9 +146,9 @@ admin.site.register(espaco_participativo, EspacoParticipativoAdmin)
 
 class EspacoParticipativoComunidadeAdmin(InstituicaoScopedAdminMixin, BaseAdmin):
     instituicao_lookup = 'espaco_participativo__atividade__plano__instituicao'
-    list_display = ('espaco_participativo', 'comunidade', 'num_pessoas')
+    list_display = ('espaco_participativo', 'comunidade', 'nome_informado', 'num_pessoas')
     list_filter = [('comunidade', RelatedDropdownFilter)]
-    search_fields = ['comunidade__nome']
+    search_fields = ['comunidade__nome', 'nome_informado']
     autocomplete_fields = ['espaco_participativo', 'comunidade']
 admin.site.register(espaco_participativo_comunidade, EspacoParticipativoComunidadeAdmin)
 

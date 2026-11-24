@@ -128,7 +128,7 @@ def _estado_vinculos(registro):
     def esp(v):
         e = v.espaco_participativo
         prefixo = f'{e.id_externo} · ' if e.id_externo else ''
-        return f'{prefixo}{e.categoria_espaco_participativo} ({e.dt_inicio:%d/%m/%Y})'
+        return f'{prefixo}{e.categoria_exibicao} ({e.dt_inicio:%d/%m/%Y})'
 
     return {
         'outras_atividades': '; '.join(ativ(v) for v in secundarias) or None,
@@ -2040,7 +2040,7 @@ def _espacos_info(espacos_qs):
             'id_externo': e.id_externo or 'sem ID',
             'data': e.dt_inicio.strftime('%d/%m/%Y'),
             'local': e.municipio or '—',
-            'categoria': e.categoria_espaco_participativo.nome,
+            'categoria': e.categoria_exibicao,
             'participantes': e.num_participantes,
         }
         for e in espacos_qs

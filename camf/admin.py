@@ -38,12 +38,33 @@ def draw_text(pdf, y_position, text, font_size=12, max_width=500):
 ######################################
 # Comunidades e grupos sociais
 
+class ComunidadeInstituicaoInline(admin.TabularInline):
+    """De quais ATIs é a comunidade (24/11/2026). O envio de espaço só aceita comunidade ligada à ATI."""
+    model = comunidade_instituicao
+    extra = 0
+    verbose_name, verbose_name_plural = 'ATI', 'ATIs que usam esta comunidade'
+
 class ComunidadeAdmin(BaseAdmin):
     search_fields = ['nome', 'municipio', 'distrito']
-    list_filter = [('plano', RelatedDropdownFilter), ('municipio', DropdownFilter), ('indica_rural', BooleanFieldListFilter)]
-    list_display = ('plano', 'nome', 'municipio', 'indica_rural', 'total_atingidos')
+    list_filter = [('comunidade_instituicao__instituicao', RelatedDropdownFilter), ('plano', RelatedDropdownFilter), ('municipio', DropdownFilter), ('indica_rural', BooleanFieldListFilter)]
+    list_display = ('nome', 'municipio', 'atis', 'indica_rural', 'total_atingidos')
+    # Link de edição no NOME (24/11/2026): na coluna "plano", quase sempre vazia, o Paulo não achava onde clicar.
+    list_display_links = ('nome',)
     autocomplete_fields = ['plano']
+    inlines = [ComunidadeInstituicaoInline]
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related('comunidade_instituicao_set__instituicao')
+    @admin.display(description='ATIs')
+    def atis(self, obj):
+        return ', '.join(sorted(v.instituicao.nome for v in obj.comunidade_instituicao_set.all())) or '— (nenhuma)'
 admin.site.register(comunidade, ComunidadeAdmin)
+
+class ComunidadeInstituicaoAdmin(BaseAdmin):
+    list_display = ('comunidade', 'instituicao', 'dt_criacao')
+    list_filter = [('instituicao', RelatedDropdownFilter)]
+    search_fields = ['comunidade__nome', 'comunidade__municipio']
+    autocomplete_fields = ['comunidade']
+admin.site.register(comunidade_instituicao, ComunidadeInstituicaoAdmin)
 
 class GrupoSocialClassificacao(admin.TabularInline):
     model = grupo_social_classificacao_grupo_social

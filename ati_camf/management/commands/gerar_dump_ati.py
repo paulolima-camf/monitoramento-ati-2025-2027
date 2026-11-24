@@ -78,11 +78,10 @@ COM_DADOS = [
     # ati_camf_instituicao_evento NÃO entra: apesar de parecer catálogo, as 8 linhas nomeiam as
     # ATIs uma a uma (Guaicuy, NACAB, IBGP, ADAI...). Mandar isso é mandar a lista de terceiros
     # pra uma ATI — exatamente o que a P15 proíbe. Só a estrutura vai.
-    # --- catálogo do espaço participativo (novo, P14)
-    "ati_camf_categoria_espaco_participativo",
+    # --- catálogo do espaço participativo e comunidade: desde 24/11/2026 vão FILTRADOS pela ATI,
+    #     em CADASTRO_BASE_SQL (cada ATI recebe só o próprio catálogo).
     # --- catálogo do domínio CAMF
     "ati_camf_classificacao_grupo_social",
-    "camf_comunidade",                   # 78 nomes, extraídos da planilha do João (P7)
 ]
 
 # ---------------------------------------------------------------------------------------------
@@ -102,6 +101,12 @@ CADASTRO_BASE_SQL = {
     "ati_camf_instituicao": "id = {inst} OR tipo = 'Entidade Gestora'",
     "ati_camf_instituicao_regiao": "instituicao_id = {inst}",
     "ati_camf_plano": "instituicao_id = {inst}",
+    # Catálogo do espaço participativo POR ATI (24/11/2026): só o que é ligado a ela, mais o que
+    # os espaços dela já usam (para nenhuma FK do dump ficar pendurada).
+    "ati_camf_categoria_espaco_participativo": "id IN (SELECT categoria_espaco_participativo_id FROM ati_camf_categoria_espaco_participativo_instituicao WHERE instituicao_id = {inst}) OR id IN (SELECT e.categoria_espaco_participativo_id FROM ati_acomp_espaco_participativo e JOIN ati_orc_atividade a ON a.id = e.atividade_id JOIN ati_camf_plano p ON p.id = a.plano_id WHERE p.instituicao_id = {inst})",
+    "ati_camf_categoria_espaco_participativo_instituicao": "instituicao_id = {inst}",
+    "camf_comunidade": "id IN (SELECT comunidade_id FROM camf_comunidade_instituicao WHERE instituicao_id = {inst}) OR id IN (SELECT epc.comunidade_id FROM ati_acomp_espaco_participativo_comunidade epc JOIN ati_acomp_espaco_participativo e ON e.id = epc.espaco_participativo_id JOIN ati_orc_atividade a ON a.id = e.atividade_id JOIN ati_camf_plano p ON p.id = a.plano_id WHERE p.instituicao_id = {inst})",
+    "camf_comunidade_instituicao": "instituicao_id = {inst}",
 }
 
 # Tabelas que nem estrutura levam — são do Django/admin, não do domínio.

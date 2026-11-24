@@ -30,6 +30,23 @@ class comunidade(models.Model):
         unique_together = (('nome', 'municipio'),)
         ordering = ['municipio', 'nome']
 
+class comunidade_instituicao(models.Model):
+    """De quais ATIs é cada comunidade (24/11/2026, decisão do Paulo). O envio de espaço
+    participativo só aceita comunidade LIGADA à ATI de quem envia; fora disso o nome fica pendente.
+    Tabela de ligação (e não coluna) porque uma comunidade pode servir a várias ATIs — "Outra",
+    "Familiares de Vítimas Fatais". Catálogo da CAMF: nenhuma ATI popula por script; quem liga é
+    o comando de cadastro de cada ATI ou a TI pelo admin."""
+    id = models.AutoField(primary_key=True)
+    comunidade = models.ForeignKey(comunidade, models.CASCADE, verbose_name='Comunidade')
+    instituicao = models.ForeignKey(instituicao, models.PROTECT, verbose_name='ATI')
+    dt_criacao = models.DateTimeField(auto_now_add=True)
+    def __str__(self):
+        return f'{self.comunidade} → {self.instituicao}'
+    class Meta:
+        managed, verbose_name, verbose_name_plural = True, 'Comunidade ↔ ATI', 'Comunidades ↔ ATIs'
+        unique_together = (('comunidade', 'instituicao'),)
+        ordering = ['instituicao', 'comunidade']
+
 class grupo_social(models.Model):
     id = models.AutoField(primary_key=True)
     nome = models.CharField(unique=True, max_length=100, verbose_name='Nome')

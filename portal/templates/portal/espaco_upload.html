@@ -58,10 +58,15 @@
       (ex.: R3) e o código da atividade como está no plano de trabalho (ex.: MA04). O
       <code>plano</code> é opcional — se faltar, o sistema o deduz pelo código. Código que não
       existe no plano recusa a linha, com a lista dos códigos válidos.
-      <code>id_externo</code> (opcional): o id do espaço no seu sistema — reenviar o mesmo id com a
-      mesma atividade atualiza, em vez de duplicar. <code>atividades_secundarias</code>: outros
-      códigos do mesmo plano, separados por ponto-e-vírgula; as comunidades vão como
-      <code>Nome: quantidade;Outro: quantidade</code> (ou <code>Nome (quantidade), Outro (quantidade)</code>);
+      <code>id_externo</code> (<strong>obrigatório</strong>): o número que a sua ATI dá ao espaço — reenviar o
+      mesmo id com a mesma atividade atualiza, em vez de duplicar. Espaço já usado num relatório
+      mensal cujo prazo venceu não é alterado pelo reenvio: chame a CAMF para liberar.
+      <code>atividades_secundarias</code>: outros códigos do mesmo plano, separados por
+      ponto-e-vírgula; as comunidades vão como
+      <code>Nome: quantidade;Outro: quantidade</code> (ou <code>Nome (quantidade), Outro (quantidade)</code>),
+      com o nome igual ao do catálogo da sua ATI — nome fora dele é gravado como <em>pendente</em> e a
+      CAMF confere; quem não é de nenhuma comunidade da lista entra como <code>Outra (quantidade)</code>.
+      A categoria também precisa ser uma das da sua ATI;
       a equipe, como <code>Função: quantidade;…</code>; os participantes, por ID separado por vírgula
       ou ponto-e-vírgula.</p>
     <p class="field-hint">O sistema também aceita o <strong>"Novo Modelo Planilha Espaços

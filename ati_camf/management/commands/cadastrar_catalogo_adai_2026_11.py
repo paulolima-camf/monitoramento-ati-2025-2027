@@ -194,8 +194,11 @@ class Command(BaseCommand):
 
     def handle(self, *args, **opts):
         dry = opts['dry_run']
+        # "Familiares de Vítimas Fatais" é UMA só para todas as ATIs (município "Várias regiões",
+        # 24/11/2026) — tratada pelo `ligar_catalogo_por_ati`, não por este comando.
+        comunidades = [(n, m) for n, m in COMUNIDADES if n != 'Familiares de Vítimas Fatais']
         conflitos = []
-        for nome, municipio in COMUNIDADES:
+        for nome, municipio in comunidades:
             for c in comunidade.objects.filter(nome=nome).exclude(municipio=municipio):
                 conflitos.append(f'{nome} ({municipio}) — já existe em {c.municipio} (id {c.id})')
         if conflitos:
@@ -203,10 +206,10 @@ class Command(BaseCommand):
                                + ''.join('\n  ' + c for c in conflitos))
 
         novas_cat = [n for n in CATEGORIAS if not categoria_espaco_participativo.objects.filter(nome=n).exists()]
-        novas_com = [(n, m) for n, m in COMUNIDADES
+        novas_com = [(n, m) for n, m in comunidades
                      if not comunidade.objects.filter(nome=n, municipio=m).exists()]
         self.stdout.write(f'Categorias: {len(novas_cat)} novas, {len(CATEGORIAS) - len(novas_cat)} já existiam.')
-        self.stdout.write(f'Comunidades: {len(novas_com)} novas, {len(COMUNIDADES) - len(novas_com)} já existiam.')
+        self.stdout.write(f'Comunidades: {len(novas_com)} novas, {len(comunidades) - len(novas_com)} já existiam.')
         if dry:
             for n in novas_cat:
                 self.stdout.write(f'  criaria categoria: {n}')
@@ -219,5 +222,15 @@ class Command(BaseCommand):
                 categoria_espaco_participativo.objects.create(nome=n)
             for n, m in novas_com:
                 comunidade.objects.create(nome=n, municipio=m, estado='MG')
+            # Liga tudo à ADAI (catálogo por ATI, 24/11/2026).
+            from ati_camf.models import categoria_espaco_participativo_instituicao, instituicao
+            from camf.models import comunidade_instituicao
+            inst = instituicao.objects.get(nome__iexact='ADAI')
+            for n in CATEGORIAS:
+                categoria_espaco_participativo_instituicao.objects.get_or_create(
+                    categoria_espaco_participativo=categoria_espaco_participativo.objects.get(nome=n), instituicao=inst)
+            for n, m in comunidades:
+                comunidade_instituicao.objects.get_or_create(
+                    comunidade=comunidade.objects.get(nome=n, municipio=m), instituicao=inst)
         self.stdout.write(self.style.SUCCESS(
             f'Pronto: {len(novas_cat)} categorias e {len(novas_com)} comunidades criadas.'))

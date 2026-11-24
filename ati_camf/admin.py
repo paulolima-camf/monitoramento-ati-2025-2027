@@ -214,10 +214,29 @@ class SituacaoAtividadeAdmin(BaseAdmin):
     search_fields = ['nome']
 admin.site.register(situacao_atividade, SituacaoAtividadeAdmin)
 
+class CategoriaInstituicaoInline(admin.TabularInline):
+    """De quais ATIs é a categoria (24/11/2026). O envio de espaço só aceita categoria ligada à ATI."""
+    model = categoria_espaco_participativo_instituicao
+    extra = 0
+    verbose_name, verbose_name_plural = 'ATI', 'ATIs que usam esta categoria'
+
 class CategoriaEspacoParticipativoAdmin(BaseAdmin):
-    list_display = ('nome',)
+    list_display = ('nome', 'atis')
     search_fields = ['nome']
+    list_filter = [('categoria_espaco_participativo_instituicao__instituicao', RelatedDropdownFilter)]
+    inlines = [CategoriaInstituicaoInline]
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related('categoria_espaco_participativo_instituicao_set__instituicao')
+    @admin.display(description='ATIs')
+    def atis(self, obj):
+        return ', '.join(sorted(v.instituicao.nome for v in obj.categoria_espaco_participativo_instituicao_set.all())) or '— (nenhuma)'
 admin.site.register(categoria_espaco_participativo, CategoriaEspacoParticipativoAdmin)
+
+class CategoriaInstituicaoAdmin(BaseAdmin):
+    list_display = ('categoria_espaco_participativo', 'instituicao', 'dt_criacao')
+    list_filter = [('instituicao', RelatedDropdownFilter)]
+    search_fields = ['categoria_espaco_participativo__nome']
+admin.site.register(categoria_espaco_participativo_instituicao, CategoriaInstituicaoAdmin)
 
 class ProdutoPadraoAdmin(BaseAdmin):
     list_display = ('nome', 'indica_organizacao_social', 'indica_reconhecimento')

@@ -1,4 +1,5 @@
 {% extends 'portal/_base_app.html' %}
+{% load l10n %}
 {% block titulo %}Espaços participativos{% endblock %}
 {% block titulo_pagina %}Espaços participativos{% endblock %}
 {% block subtitulo_pagina %}{% if instituicao_atual %}{{ instituicao_atual.nome }}{% endif %}{% endblock %}
@@ -30,25 +31,46 @@
         Registrar um</a>
     </div>
     {% endif %}
+    {% if request.user.is_superuser %}
+    <div class="btn-row"><a class="btn btn-ghost btn-sm" href="{% url 'portal:espaco_pendentes' %}">Nomes pendentes</a></div>
+    {% endif %}
   </div>
   <div class="table-wrap">
     <table class="data">
       <thead>
-        <tr><th>ID</th><th>Início</th><th>Categoria</th><th>Atividade</th><th>Região</th><th>Participantes</th></tr>
+        <tr><th>ID</th><th>Início</th><th>Categoria</th><th>Atividade</th><th>Região</th><th>Participantes</th><th>Ações</th></tr>
       </thead>
       <tbody>
         {% for e in espacos %}
         <tr>
           <td>{{ e.id_externo|default:"sem ID" }}</td>
           <td>{{ e.dt_inicio|date:"d/m/Y H:i" }}</td>
-          <td>{{ e.categoria_espaco_participativo.nome }}</td>
+          <td>{{ e.categoria_exibicao }}</td>
           <td>{{ e.atividade.codigo }} — {{ e.atividade.descricao|truncatechars:60 }}</td>
           <td>{{ e.regiao.codigo }}</td>
           <td>{{ e.num_participantes }}</td>
+          <td class="acoes">
+            <a class="btn btn-ghost btn-sm" href="{% url 'portal:espaco_ver' e.id|unlocalize %}">Visualizar</a>
+            {% if pode_registrar %}
+              {% if e.travado %}
+              <span class="pill pill-muted" title="Já enviado como evidência para a CAMF. Para alterar, chame a CAMF.">Travado</span>
+              {% else %}
+              <a class="btn btn-ghost btn-sm" href="{% url 'portal:espaco_editar' e.id|unlocalize %}">Editar</a>
+              {% endif %}
+            {% endif %}
+            {% if e_camf and e.travado %}
+            <form method="post" action="{% url 'portal:espaco_liberar' e.id|unlocalize %}" style="display:inline">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-ghost btn-sm" title="Permite à ATI alterar este espaço uma vez">Liberar edição</button>
+            </form>
+            {% elif e_camf and e.edicao_liberada_em %}
+            <span class="pill pill-muted" title="Liberado em {{ e.edicao_liberada_em|date:'d/m/Y H:i' }}">Liberado</span>
+            {% endif %}
+          </td>
         </tr>
         {% empty %}
         <tr class="empty-row">
-          <td colspan="6">
+          <td colspan="7">
             <strong>Nenhum espaço participativo registrado ainda.</strong>
             <span class="sub">{% if pode_registrar %}Comece por <em>Enviar planilha</em> se já tem
               tudo em Excel, ou <em>Registrar um</em> para lançar um avulso.{% else %}O registro é

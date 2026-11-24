@@ -326,7 +326,8 @@ class espaco_participativo(models.Model):
     id = models.AutoField(primary_key=True)
     id_externo = models.CharField(max_length=100, blank=True, null=True, verbose_name='ID externo (da ATI)', db_comment='O id que a ATI usa no sistema de origem dela (ex.: NACAB manda 6328). NÃO é o id do sistema — este continua no bloco de milhão da ATI. Identidade do espaço = (id_externo + atividade principal): a MESMA atividade com o MESMO id_externo é a MESMA linha (reenviar atualiza). Vários espaços podem compartilhar o id_externo com atividades principais diferentes (ex.: um espaço rateado entre MG00A e MG00R). Vazio = sem dedup, sempre insere. Decisão de 2026-11-16.')
     atividade = models.ForeignKey(atividade, models.PROTECT, verbose_name='Atividade principal', db_comment='OBRIGATÓRIA de novo desde 2026-10-21 (volta à decisão P12 de 14/08). Resolvida no envio por região + plano + código da atividade (ex.: R3 · Anexo I.1 · MA04). Entre 08/10 e 21/10 foi opcional, com texto livre e uma tela de vínculo da CAMF — descartada por inútil.')
-    categoria_espaco_participativo = models.ForeignKey(categoria_espaco_participativo, models.PROTECT, verbose_name='Categoria')
+    categoria_espaco_participativo = models.ForeignKey(categoria_espaco_participativo, models.PROTECT, blank=True, null=True, verbose_name='Categoria', db_comment='Opcional desde 2026-11-24: categoria que não está ligada à ATI fica PENDENTE (nula) com o nome em `categoria_informada`, até a TI resolver.')
+    categoria_informada = models.CharField(max_length=150, blank=True, null=True, verbose_name='Categoria informada (pendente)', db_comment='Nome de categoria como a ATI escreveu, quando não casou com o catálogo da ATI (2026-11-24). Preenchido = pendente para a TI resolver.')
     modalidade = models.CharField(max_length=10, choices=MODALIDADE_ESPACO_PARTICIPATIVO_CHOICES, verbose_name='Modalidade')
     regiao = models.ForeignKey(regiao, models.PROTECT, verbose_name='Região')
     dt_inicio = models.DateTimeField(verbose_name='Início (data e hora)')
@@ -338,10 +339,18 @@ class espaco_participativo(models.Model):
     encaminhamento_demandas = models.TextField(blank=True, null=True, verbose_name='Encaminhamento e Demandas', db_comment='Substitui `encaminhamentos`+`demandas` (dois campos separados) em 2026-10-08 — a planilha nova do João fundiu as duas colunas numa só, e a decisão do Paulo foi acompanhar: apagar as duas e criar esta.')
     origem_demanda = models.TextField(blank=True, null=True, verbose_name='Origem da demanda', db_comment='Texto por ora (P10). Ex.: "Demanda de Atingidos", "Demanda de Outros Atores". 100% preenchido — vira catálogo depois, se os valores se mostrarem estáveis.')
     observacao = models.TextField(blank=True, null=True, verbose_name='Observação')
+    edicao_liberada_em = models.DateTimeField(blank=True, null=True, verbose_name='Edição liberada em', db_comment='A CAMF liberou a edição de um espaço travado (prazo do relatório vencido). Vale para UMA gravação: ao salvar, volta a nulo. 2026-11-24.')
+    edicao_liberada_por = models.ForeignKey(User, models.PROTECT, blank=True, null=True, related_name='+', verbose_name='Edição liberada por')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):
-        return f'{self.atividade} - {self.categoria_espaco_participativo} - {self.dt_inicio}'
+        return f'{self.atividade} - {self.categoria_exibicao} - {self.dt_inicio}'
+    @property
+    def categoria_exibicao(self):
+        """Nome da categoria para tela/PDF; pendente aparece como "Nome (pendente)"."""
+        if self.categoria_espaco_participativo_id:
+            return self.categoria_espaco_participativo.nome
+        return f'{self.categoria_informada or "sem categoria"} (pendente)'
     class Meta:
         managed, verbose_name, verbose_name_plural = True, 'Espaço participativo', 'Espaços participativos'
         ordering = ['-dt_inicio']
@@ -366,12 +375,18 @@ class espaco_participativo_comunidade(models.Model):
     "quantas pessoas de Quilombo da Pontinha no trimestre?" seja uma consulta, não um LIKE."""
     id = models.AutoField(primary_key=True)
     espaco_participativo = models.ForeignKey(espaco_participativo, models.CASCADE, verbose_name='Espaço participativo')
-    comunidade = models.ForeignKey(comunidade, models.PROTECT, verbose_name='Comunidade')
+    comunidade = models.ForeignKey(comunidade, models.PROTECT, blank=True, null=True, verbose_name='Comunidade', db_comment='Opcional desde 2026-11-24: comunidade que não está ligada à ATI fica PENDENTE (nula) com o nome em `nome_informado`, até a TI resolver.')
+    nome_informado = models.CharField(max_length=150, blank=True, null=True, verbose_name='Nome informado (pendente)', db_comment='Nome da comunidade como a ATI escreveu, quando não casou com o catálogo da ATI (2026-11-24). Preenchido com `comunidade` nula = pendente.')
     num_pessoas = models.IntegerField(verbose_name='Número de pessoas', db_comment='Quantas pessoas desta comunidade participaram deste espaço.')
     dt_criacao = models.DateTimeField(auto_now_add=True)
     dt_atualizacao = models.DateTimeField(auto_now=True)
     def __str__(self):
-        return f'{self.espaco_participativo} - {self.comunidade}: {self.num_pessoas}'
+        return f'{self.espaco_participativo} - {self.nome_exibicao}: {self.num_pessoas}'
+    @property
+    def nome_exibicao(self):
+        if self.comunidade_id:
+            return self.comunidade.nome
+        return f'{self.nome_informado or "?"} (pendente)'
     class Meta:
         managed, verbose_name, verbose_name_plural = True, 'Espaço participativo - Comunidade', 'Espaços participativos - Comunidades'
         unique_together = (('espaco_participativo', 'comunidade'),)

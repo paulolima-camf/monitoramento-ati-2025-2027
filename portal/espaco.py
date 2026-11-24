@@ -12,16 +12,21 @@ lista, mas registra pelo comando ou por uma conta de ATI, para o dado não nasce
 instituição errada (mesma lição de `_salvar_grade`).
 """
 
+import datetime
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
+from django.views.decorators.http import require_POST
 
-from ati_camf.models import categoria_espaco_participativo, regiao as m_regiao
+from ati_camf.models import regiao as m_regiao
+from camf.models import registro_entrega_espaco
 
+from . import catalogo_ati
 from . import espaco_servico as servico
 from . import seguranca
-from .views import (_decodificar, _formato_do_envio, escopo_do_usuario,
+from .views import (_decodificar, _e_da_camf, _formato_do_envio, escopo_do_usuario,
                     instituicoes_do_usuario)
 
 # Nomes de campo do formulário/planilha que a view repassa ao serviço — são as chaves de COLUNAS.
@@ -53,16 +58,122 @@ def espaco_lista_view(request):
     insts = instituicoes_do_usuario(request.user)
     regioes = m_regiao.objects.filter(instituicao_regiao__instituicao__in=insts,
                                       instituicao_regiao__dt_fim__isnull=True).distinct()
-    espacos = (
+    espacos = list(
         servico.espaco_participativo.objects
-        .filter(regiao__in=regioes)
+        .filter(regiao__in=regioes, atividade__plano__instituicao__in=insts)
         .select_related('atividade', 'categoria_espaco_participativo', 'regiao')
         [:500]
     )
+    travados = catalogo_ati.travados_em_lote(espacos)
+    for e in espacos:
+        e.travado = travados.get(e.id, False)
     return render(request, 'portal/espaco_lista.html', _contexto_base(request, insts, {
         'espacos': espacos,
         'pode_registrar': _inst_unica(insts) is not None,
+        'e_camf': _e_da_camf(request.user),
     }))
+
+
+def _espaco_da_conta(request, pk):
+    """O espaço, se a conta enxerga a instituição dele; 404 caso contrário (não revela que existe)."""
+    insts = instituicoes_do_usuario(request.user)
+    esp = (servico.espaco_participativo.objects
+           .filter(pk=pk, atividade__plano__instituicao__in=insts)
+           .select_related('atividade__plano__instituicao', 'categoria_espaco_participativo', 'regiao',
+                           'edicao_liberada_por')
+           .first())
+    if esp is None:
+        raise Http404('Espaço participativo não encontrado.')
+    return insts, esp
+
+
+@login_required(login_url='portal:login')
+def espaco_ver_view(request, pk):
+    """Visualizar (24/11/2026): o espaço completo, só leitura — sempre disponível."""
+    insts, esp = _espaco_da_conta(request, pk)
+    from ati_acomp.models import (espaco_participativo_atividade, espaco_participativo_comunidade,
+                                  espaco_participativo_participante, espaco_participativo_profissional)
+    inst = _inst_unica(insts)
+    motivo = catalogo_ati.motivo_trava(esp)
+    return render(request, 'portal/espaco_ver.html', _contexto_base(request, insts, {
+        'e': esp,
+        'comunidades': espaco_participativo_comunidade.objects.filter(
+            espaco_participativo=esp).select_related('comunidade'),
+        'secundarias': espaco_participativo_atividade.objects.filter(
+            espaco_participativo=esp).select_related('atividade'),
+        'equipe': espaco_participativo_profissional.objects.filter(espaco_participativo=esp),
+        'n_ids_participantes': espaco_participativo_participante.objects.filter(
+            espaco_participativo=esp).count(),
+        'fichas': registro_entrega_espaco.objects.filter(espaco_participativo=esp)
+                  .select_related('registro_entrega__meta_padrao_monitoramento'),
+        'motivo_trava': motivo,
+        'pode_editar': inst is not None and motivo is None,
+        'e_camf': _e_da_camf(request.user),
+    }))
+
+
+@login_required(login_url='portal:login')
+def espaco_editar_view(request, pk):
+    """Editar (24/11/2026): mesmas validações do envio, grava no MESMO registro. A atividade
+    principal (e com ela plano e região) não muda. Espaço travado (prazo do relatório vencido ou
+    ficha enviada) só mostra a mensagem — a CAMF libera."""
+    insts, esp = _espaco_da_conta(request, pk)
+    inst = _inst_unica(insts)
+    if inst is None:
+        messages.info(request, 'A edição de espaço participativo é feita pela conta da ATI.')
+        return redirect('portal:espaco_ver', pk=esp.pk)
+    motivo = catalogo_ati.motivo_trava(esp)
+    if motivo:
+        messages.error(request, motivo)
+        return redirect('portal:espaco_ver', pk=esp.pk)
+
+    fixos = servico.dados_do_espaco(esp)
+    erros = []
+    if request.method == 'POST':
+        dados = {c: request.POST.get(c) for c in CAMPOS}
+        for c in ('regiao', 'plano', 'atividade'):      # não mudam na edição
+            dados[c] = fixos[c]
+        novo_id = servico._norm(dados.get('id_externo'))
+        if novo_id and novo_id != (esp.id_externo or '') and servico.espaco_participativo.objects.filter(
+                id_externo=novo_id, atividade=esp.atividade).exclude(pk=esp.pk).exists():
+            erros = [f'Já existe outro espaço com o ID {novo_id} nesta atividade ({esp.atividade.codigo}).']
+        if not erros:
+            registro, erros = servico.preparar(dados, inst)
+        if not erros:
+            servico.atualizar(inst, esp, registro)
+            _avisar_pendentes(request, [registro])
+            messages.success(request, 'Espaço participativo atualizado.')
+            return redirect('portal:espaco_ver', pk=esp.pk)
+    else:
+        dados = fixos
+
+    contexto = _contexto_base(request, insts, {'erros': erros, 'dados': dados, 'editando': esp})
+    contexto.update(_opcoes_form(inst))
+    return render(request, 'portal/espaco_form.html', contexto)
+
+
+@login_required(login_url='portal:login')
+@require_POST
+def espaco_liberar_view(request, pk):
+    """Liberar edição (24/11/2026) — só a CAMF, na listagem. Vale para UMA gravação da ATI."""
+    if not _e_da_camf(request.user):
+        raise Http404()
+    _insts, esp = _espaco_da_conta(request, pk)
+    esp.edicao_liberada_em = datetime.datetime.now()
+    esp.edicao_liberada_por = request.user
+    esp.save(update_fields=['edicao_liberada_em', 'edicao_liberada_por', 'dt_atualizacao'])
+    messages.success(request, f'Edição liberada para o espaço {esp.id_externo or esp.pk}. A ATI pode '
+                              f'alterá-lo uma vez; ao salvar, ele volta a travar.')
+    return redirect('portal:espaco')
+
+
+def _avisar_pendentes(request, registros):
+    """Mensagem para a ATI quando algum nome ficou pendente (fora do catálogo dela)."""
+    nomes = sorted({p for r in registros for p in r.pendentes})
+    if nomes:
+        messages.warning(request, f'Gravado. {len(nomes)} nome(s) não estão no catálogo da sua ATI e '
+                                  f'ficaram pendentes para a CAMF conferir: ' + '; '.join(nomes[:15]) +
+                                  (' ...' if len(nomes) > 15 else '') + '.')
 
 
 def _opcoes_form(inst):
@@ -85,7 +196,8 @@ def _opcoes_form(inst):
         'planos_opcoes': [rotulo[t] for t in tipos],
         'atividades_sugeridas': atividades,
         'regioes': _regioes_da_conta(inst),
-        'categorias': categoria_espaco_participativo.objects.all(),
+        'categorias': catalogo_ati.categorias_da(inst),
+        'comunidades_da_ati': catalogo_ati.comunidades_da(inst).order_by('nome'),
         'modalidades': servico.espaco_participativo._meta.get_field('modalidade').choices,
         'funcoes_sugeridas': servico.FUNCOES_SUGERIDAS,
         'origens_sugeridas': servico.ORIGENS_DEMANDA_SUGERIDAS,
@@ -107,6 +219,7 @@ def espaco_novo_view(request):
         registro, erros = servico.preparar(dados, inst)
         if not erros:
             servico.criar(inst, registro)
+            _avisar_pendentes(request, [registro])
             messages.success(request, 'Espaço participativo registrado.')
             return redirect('portal:espaco')
 
@@ -172,6 +285,7 @@ def espaco_upload_view(request):
 
                     if registros:
                         servico.criar_muitos(inst, registros)
+                        _avisar_pendentes(request, registros)
 
                     if recusadas:
                         # Guarda as recusadas na sessão para o botão "baixar só as recusadas".

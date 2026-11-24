@@ -82,6 +82,9 @@ CADASTRO = [
     "ati_camf_instituicao_regiao",
     "ati_camf_plano",
     "ati_camf_plano_parcela",
+    # Catálogo por ATI (24/11/2026): as ligações dependem de instituicao, por isso vêm aqui.
+    "ati_camf_categoria_espaco_participativo_instituicao",
+    "camf_comunidade_instituicao",
 ]
 
 # O que a CAMF escreveu sobre si — vem do sistema antigo pelo `importar_camf_do_antigo`, que já

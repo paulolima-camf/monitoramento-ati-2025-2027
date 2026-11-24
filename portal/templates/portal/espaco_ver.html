@@ -1,0 +1,76 @@
+{% extends 'portal/_base_app.html' %}
+{% block titulo %}Espaço participativo {{ e.id_externo|default:"sem ID" }}{% endblock %}
+{% block titulo_pagina %}Espaço participativo{% endblock %}
+{% block subtitulo_pagina %}{% if instituicao_atual %}{{ instituicao_atual.nome }}{% endif %}{% endblock %}
+
+{% block conteudo %}
+{% if motivo_trava %}
+<div class="erro-box"><h4>Edição travada</h4><p>{{ motivo_trava }}</p></div>
+{% endif %}
+
+<div class="panel">
+  <div class="panel-head">
+    <div>
+      <h3>ID {{ e.id_externo|default:"sem ID" }} · {{ e.atividade.codigo }}</h3>
+      <div class="sub">{{ e.dt_inicio|date:"d/m/Y H:i" }} a {{ e.dt_fim|date:"d/m/Y H:i" }}</div>
+    </div>
+    <div class="btn-row">
+      <a class="btn btn-ghost btn-sm" href="{% url 'portal:espaco' %}">Voltar à lista</a>
+      {% if pode_editar %}<a class="btn btn-primary btn-sm" href="{% url 'portal:espaco_editar' e.pk %}">Editar</a>{% endif %}
+    </div>
+  </div>
+  <div class="panel-body pad">
+    <table class="data">
+      <tbody>
+        <tr><th>ID do espaço (da ATI)</th><td>{{ e.id_externo|default:"—" }}</td></tr>
+        <tr><th>Região</th><td>{{ e.regiao.codigo }}</td></tr>
+        <tr><th>Atividade principal</th><td>{{ e.atividade.codigo }} — {{ e.atividade.descricao }}</td></tr>
+        <tr><th>Atividades secundárias</th><td>{% for s in secundarias %}{{ s.atividade.codigo }}{% if not forloop.last %}; {% endif %}{% empty %}—{% endfor %}</td></tr>
+        <tr><th>Categoria</th><td>{{ e.categoria_exibicao }}</td></tr>
+        <tr><th>Modalidade</th><td>{{ e.get_modalidade_display }}</td></tr>
+        <tr><th>Município</th><td>{{ e.municipio|default:"—" }}</td></tr>
+        <tr><th>Origem da demanda</th><td>{{ e.origem_demanda|default:"—" }}</td></tr>
+        <tr><th>Nº de participantes</th><td>{{ e.num_participantes }}</td></tr>
+        <tr><th>Nº de profissionais da ATI</th><td>{{ e.num_profissionais_ati }}</td></tr>
+        <tr><th>Equipe (por função)</th><td>{% for q in equipe %}{{ q.funcao }}: {{ q.quantidade }}{% if not forloop.last %}; {% endif %}{% empty %}—{% endfor %}</td></tr>
+        <tr><th>IDs de participantes</th><td>{{ n_ids_participantes }} informado(s)</td></tr>
+        <tr><th>Pauta</th><td style="white-space:pre-line">{{ e.pauta }}</td></tr>
+        <tr><th>Encaminhamento e demandas</th><td style="white-space:pre-line">{{ e.encaminhamento_demandas|default:"—" }}</td></tr>
+        <tr><th>Observação</th><td style="white-space:pre-line">{{ e.observacao|default:"—" }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><h3>Comunidades</h3></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Comunidade</th><th>Município</th><th>Nº de pessoas</th></tr></thead>
+      <tbody>
+        {% for c in comunidades %}
+        <tr><td>{{ c.nome_exibicao }}</td><td>{{ c.comunidade.municipio|default:"—" }}</td><td>{{ c.num_pessoas }}</td></tr>
+        {% empty %}<tr class="empty-row"><td colspan="3">Nenhuma comunidade informada.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><h3>Relatórios mensais em que este espaço é evidência</h3></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Meta</th><th>Mês</th><th>Enviado à CAMF</th></tr></thead>
+      <tbody>
+        {% for v in fichas %}
+        <tr><td>{{ v.registro_entrega.meta_padrao_monitoramento }}</td><td>{{ v.registro_entrega.periodo_avaliatorio|default:"—" }}</td>
+          <td>{% if v.registro_entrega.enviado_em %}{{ v.registro_entrega.enviado_em|date:"d/m/Y H:i" }}{% else %}não{% endif %}</td></tr>
+        {% empty %}<tr class="empty-row"><td colspan="3">Ainda não vinculado a nenhum relatório mensal.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% if e_camf and e.edicao_liberada_em %}
+<p class="field-hint">Edição liberada por {{ e.edicao_liberada_por.get_full_name|default:e.edicao_liberada_por.username }} em {{ e.edicao_liberada_em|date:"d/m/Y H:i" }} — vale para a próxima gravação da ATI.</p>
+{% endif %}
+{% endblock %}

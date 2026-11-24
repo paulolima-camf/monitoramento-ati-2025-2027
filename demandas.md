@@ -1,5 +1,22 @@
 # Demandas — painel
 
+## 24/11/2026 — Espaço participativo: catálogo POR ATI, Visualizar/Editar, trava por prazo, pendentes
+
+Decisões do Paulo em 24/11 (detalhe e análise de impacto completa no `demandas.md` do workspace).
+Responde aos pontos 1 e 3 da reunião com a ADAI registrados pelo João (branch `João-Dev`, `b6b4793`).
+
+- **Catálogo por ATI**: `camf.comunidade_instituicao` e `ati_camf.categoria_espaco_participativo_instituicao`.
+  O envio só aceita comunidade/categoria ligada à ATI. **Ligação por ATI, não por região** (decisão do
+  Paulo; o Guaicuy enxerga R4 e R5 juntas). Catálogo novo chega por planilha → comando (sem tela).
+- **Fora do catálogo = pendente**, não recusa: texto em `nome_informado` / `categoria_informada`; a TI
+  resolve em `/portal/espaco/pendentes/`. `N/A (4)`, "Outros (4)" → comunidade **Outra**.
+- **`id_externo` obrigatório**. **Visualizar** e **Editar** (atividade principal fixa, sem excluir).
+- **Trava**: espaço em ficha enviada ou com prazo (`meta_prazo.data_prevista`) vencido não muda — nem
+  por Editar, nem por reenvio. A CAMF clica **Liberar edição** na lista; vale uma gravação.
+- **Não entram** (Paulo): "substituir × adicionar" no reenvio; pedido de ajuste pelo sistema (a ATI
+  fala com a CAMF).
+- Carga/verificação: `ligar_catalogo_por_ati` (só lê; `--gravar`), `cadastrar_catalogo_ibgp_2026_11`.
+
 ## 16/11/2026 — Evidência do relatório mensal: .pptx e erro de anexo claro
 
 Origem: a NACAB não conseguiu anexar um `.zip` de mobilização e não entendeu o erro. O zip tinha 3
