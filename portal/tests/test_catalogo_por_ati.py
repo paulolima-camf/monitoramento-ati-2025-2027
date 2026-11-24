@@ -214,3 +214,35 @@ class CatalogoPorAti(CenarioPortal):
         self.assertEqual(comunidade_instituicao.objects.count(), antes)
         call_command('ligar_catalogo_por_ati', '--gravar', stdout=StringIO())
         self.assertTrue(comunidade_instituicao.objects.filter(comunidade=self.outra, instituicao=self.nacab).exists())
+
+
+class NomesComDiferencaDeDigitacao(CatalogoPorAti):
+    """24/11/2026: a ADAI escreve travessão (–) e apóstrofo curvo (’); o catálogo tem - e '."""
+
+    def setUp(self):
+        for nome in ('Bervely - Seção 1', "N'zo Kissaba Kilembe Netos do Bate-Folhinha"):
+            c = comunidade.objects.create(nome=nome, municipio='Igarapé')
+            comunidade_instituicao.objects.create(comunidade=c, instituicao=self.nacab)
+
+    def test_travessao_apostrofo_e_sem_traco_casam(self):
+        for escrito in ('Bervely – Seção 1', 'Bervely Seção 1', 'bervely - seção 1',
+                        'N’zo Kissaba Kilembe Netos do Bate–Folhinha',
+                        "N'zo Kissaba Kilembe Netos do Bate Folhinha",
+                        'Bervely Seção 1', 'Bervely Seção​ 1'):
+            reg, _ = servico.preparar(self._dados(comunidade=f'{escrito} (2)'), self.nacab)
+            self.assertIsNotNone(reg.comunidades[0][0], escrito)
+
+    def test_acento_diferente_continua_pendente(self):
+        reg, _ = servico.preparar(self._dados(comunidade='Bervely - Secao 1 (2)'), self.nacab)
+        self.assertIsNone(reg.comunidades[0][0])
+
+    def test_reconciliar_liga_pendente_antigo(self):
+        esp = self._criar(comunidade='Lagoinha (1)')
+        espaco_participativo_comunidade.objects.create(espaco_participativo=esp, comunidade=None,
+                                                       nome_informado='Bervely – Seção 1', num_pessoas=3)
+        out = StringIO()
+        call_command('reconciliar_pendentes', stdout=out)
+        self.assertIn('resolveria', out.getvalue())
+        self.assertTrue(espaco_participativo_comunidade.objects.filter(comunidade__isnull=True).exists())
+        call_command('reconciliar_pendentes', '--gravar', stdout=StringIO())
+        self.assertFalse(espaco_participativo_comunidade.objects.filter(comunidade__isnull=True).exists())

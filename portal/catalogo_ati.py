@@ -34,15 +34,42 @@ def categorias_da(inst):
         categoria_espaco_participativo_instituicao__instituicao=inst).distinct()
 
 
+_TRACOS = '‐‑‒–—―−-'     # hífen, travessões, sinal de menos
+_APOSTROFOS = "‘’‚‛´`'"            # aspas simples curvas, acento agudo solto
+
+
+def chave_nome(nome):
+    """Forma de comparar nomes ignorando diferença de DIGITAÇÃO (24/11/2026): a ADAI escreve
+    "Bervely – Seção 1" (travessão, que o Word/Excel põe sozinho) e "N’zo" (apóstrofo curvo); o
+    catálogo tem "Bervely - Seção 1" e "N'zo". Ignora traços, apóstrofos, maiúsculas e espaços
+    repetidos — mas NÃO acentos (Seção ≠ Secao continua diferente, para não juntar nomes distintos)."""
+    import unicodedata
+    # NFC: "ç" pode vir como 1 caractere ou como "c" + cedilha (cópia de PDF/Word) — o mesmo para a
+    # tela. Caracteres invisíveis (espaço de largura zero, BOM) somem.
+    t = unicodedata.normalize('NFC', str(nome or '')).casefold()
+    for c in '​‌‍﻿­':
+        t = t.replace(c, '')
+    for c in _TRACOS + _APOSTROFOS:
+        t = t.replace(c, ' ')
+    return ' '.join(t.split())
+
+
+def _por_chave(qs, nome):
+    alvo = chave_nome(nome)
+    return [obj for obj in qs if chave_nome(obj.nome) == alvo]
+
+
 def buscar_comunidade(inst, nome):
     """A comunidade da ATI com esse nome, ou None (fora do catálogo da ATI, ou nome AMBÍGUO —
-    dois municípios com o mesmo nome: nunca escolhe sozinho, vira pendente)."""
-    achadas = list(comunidades_da(inst).filter(nome__iexact=nome)[:2])
+    dois municípios com o mesmo nome: nunca escolhe sozinho, vira pendente). Compara pela
+    `chave_nome` (tolera travessão × hífen, apóstrofo curvo × reto)."""
+    achadas = list(comunidades_da(inst).filter(nome__iexact=nome)[:2]) or _por_chave(comunidades_da(inst), nome)
     return achadas[0] if len(achadas) == 1 else None
 
 
 def buscar_categoria(inst, nome):
-    return categorias_da(inst).filter(nome__iexact=nome).first()
+    achadas = list(categorias_da(inst).filter(nome__iexact=nome)[:2]) or _por_chave(categorias_da(inst), nome)
+    return achadas[0] if len(achadas) == 1 else None
 
 
 def _prazo_da_ficha(reg):
