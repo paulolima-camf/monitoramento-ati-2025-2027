@@ -34,6 +34,9 @@ CATEGORIAS = [
     'Visitas Técnicas',
     'Troca de Saberes',
     'Reunião com Atores externos',
+    # Criadas em produção depois da carga de 24/11; confirmadas pelo Paulo como da ADAI (24/11 noite).
+    'Roda de Diálogo',
+    'Espaços Entidade Gestora (logística)',
 ]
 
 # (nome, município) — "Comunidade R2.xlsx", enviada pela ADAI em 23/11/2026
