@@ -22,6 +22,7 @@ class _Form(HTMLParser):
     def __init__(self):
         super().__init__()
         self.dentro, self.dados, self._ta, self._sel = False, [], None, None
+        self.desmarcados = []     # caixas de marcar NÃO marcadas: (nome, valor)
 
     def _do_form(self, a):
         return self.dentro or a.get('form') == 'form-relatorio'
@@ -38,6 +39,8 @@ class _Form(HTMLParser):
         if tag == 'input':
             tipo = (a.get('type') or 'text').lower()
             if tipo in ('checkbox', 'radio') and 'checked' not in a:
+                if tipo == 'checkbox':
+                    self.desmarcados.append((a['name'], a.get('value', 'on')))
                 return
             if tipo in ('submit', 'button', 'file'):
                 return
@@ -78,6 +81,9 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--usuario', required=True)
         parser.add_argument('--registro', type=int, required=True)
+        parser.add_argument('--marcar', default='',
+                            help='Marca TAMBÉM as caixas desmarcadas destes campos (ex.: espacos,atividades) '
+                                 '— simula a pessoa marcando. Continua sem gravar nada.')
 
     def handle(self, *args, **o):
         u = User.objects.filter(username=o['usuario']).first()
@@ -100,6 +106,12 @@ class Command(BaseCommand):
                     for k, v in p.dados:
                         dados.setdefault(k, []).append(v)
                     dados.pop('csrfmiddlewaretoken', None)
+                    marcar = {x.strip() for x in o['marcar'].split(',') if x.strip()}
+                    for k, v in p.desmarcados:
+                        if k in marcar:
+                            dados.setdefault(k, []).append(v)
+                    for k in sorted(marcar):
+                        self.stdout.write(f'Marcando {k}: {len(dados.get(k, []))} caixa(s)')
                     self.stdout.write(f'Campos enviados: {sorted(dados)}')
                     r = c.post(url, dados, secure=True)
                     self.stdout.write(self.style.SUCCESS(f'POST {url}: {r.status_code} (sem erro)'))
