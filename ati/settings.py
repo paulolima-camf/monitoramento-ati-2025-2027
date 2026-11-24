@@ -298,3 +298,18 @@ MEDIA_URL = '/arquivos/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'arquivos')
 
 # (TEMPLATE_DIRS era o nome do Django 1.x e não fazia nada — ver 'DIRS' em TEMPLATES.)
+
+# Registro de erro (24/11/2026). Sem isto, com DEBUG=False o Django só mandava o traceback de um
+# erro 500 para ADMINS por e-mail — que nunca foi configurado — e o erro se perdia: a tela dizia
+# "o erro foi registrado" e não estava. Agora vai para a saída de erro do gunicorn, que o systemd
+# guarda no journal: `sudo journalctl -u monitoramento | grep -A40 Traceback`.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {'simples': {'format': '{asctime} {levelname} {name}: {message}', 'style': '{'}},
+    'handlers': {'console': {'class': 'logging.StreamHandler', 'formatter': 'simples'}},
+    'loggers': {
+        'django.request': {'handlers': ['console'], 'level': 'ERROR', 'propagate': False},
+        'django.security': {'handlers': ['console'], 'level': 'WARNING', 'propagate': False},
+    },
+}
