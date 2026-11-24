@@ -446,7 +446,6 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
             <input type="search" id="espacos-busca" placeholder="Filtrar por ID, atividade, categoria ou município" autocomplete="off">
             {% if espacos_sugeridos %}<button type="button" class="btn btn-ghost btn-sm" id="espacos-marcar-sugeridos">Marcar os sugeridos ({{ espacos_sugeridos|length }})</button>{% endif %}
           </div>
-          <div class="field-hint" id="espacos-sem-mes-hint" hidden>Escolha o mês do relatório para ver os espaços participativos daquele mês.</div>
           {% endif %}
           <div class="checkbox-lista" id="espacos-checkbox-lista" data-mes-servidor="{{ dados.periodo_avaliatorio|default:'' }}">
             {% for e in espacos %}
@@ -531,11 +530,9 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
     });
     atualizar();
 
-    // Busca + filtro pelo mês escolhido (19/11/2026). Marcado nunca some, para a ATI ver o que vai
-    // gravar. Sem mês escolhido, mostra só os marcados e pede o mês.
+    // Busca (24/11/2026): mostra TODOS os espaços da ATI, de qualquer mês — pedido das ATIs; o
+    // filtro por mês de 19/11 saiu. Marcado nunca some, para a ATI ver o que vai gravar.
     var busca = document.getElementById('espacos-busca');
-    var selMes = document.getElementById('periodo_avaliatorio');
-    var semMesHint = document.getElementById('espacos-sem-mes-hint');
     var filtroVazioHint = document.getElementById('espacos-filtro-vazio-hint');
     var botaoSug = document.getElementById('espacos-marcar-sugeridos');
     function normaliza(s) {
@@ -543,21 +540,16 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
     }
     function filtrar() {
       var termo = normaliza(busca ? busca.value.trim() : '');
-      var mes = (selMes && selMes.value) || lista.dataset.mesServidor || '';
       var visiveis = 0;
       lista.querySelectorAll('label.chk').forEach(function (lab) {
         var chk = lab.querySelector('input[name="espacos"]');
-        var ok = chk.checked || (
-          (!mes || lab.dataset.mes === mes) &&
-          (!termo || normaliza(lab.dataset.busca).indexOf(termo) !== -1) && !!mes);
+        var ok = chk.checked || !termo || normaliza(lab.dataset.busca).indexOf(termo) !== -1;
         lab.hidden = !ok;
         if (ok) { visiveis++; }
       });
-      if (semMesHint) { semMesHint.hidden = !!mes; }
-      if (filtroVazioHint) { filtroVazioHint.hidden = !(mes && visiveis === 0); }
+      if (filtroVazioHint) { filtroVazioHint.hidden = !(termo && visiveis === 0); }
     }
     if (busca) { busca.addEventListener('input', filtrar); }
-    if (selMes && selMes.tagName === 'SELECT') { selMes.addEventListener('change', filtrar); }
     lista.addEventListener('change', filtrar);
     if (botaoSug) {
       botaoSug.addEventListener('click', function () {
