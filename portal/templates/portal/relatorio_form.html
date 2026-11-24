@@ -444,12 +444,18 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
           {% if espacos %}
           <div class="espacos-ferramentas">
             <input type="search" id="espacos-busca" placeholder="Filtrar por ID, atividade, categoria ou município" autocomplete="off">
+            <label for="espacos-ordem" class="sr-only">Ordenar por</label>
+            <select id="espacos-ordem" title="Ordenar a lista de espaços" style="width:auto; flex:0 0 auto">
+              <option value="id">Ordenar por ID</option>
+              <option value="data_desc">Data — mais recente primeiro</option>
+              <option value="data_asc">Data — mais antiga primeiro</option>
+            </select>
             {% if espacos_sugeridos %}<button type="button" class="btn btn-ghost btn-sm" id="espacos-marcar-sugeridos">Marcar os sugeridos ({{ espacos_sugeridos|length }})</button>{% endif %}
           </div>
           {% endif %}
           <div class="checkbox-lista" id="espacos-checkbox-lista" data-mes-servidor="{{ dados.periodo_avaliatorio|default:'' }}">
             {% for e in espacos %}
-            <label class="chk" data-mes="{{ e.dt_inicio|date:'Y-m' }}" data-busca="{{ e.id_externo|default:'' }} {{ e.atividade.codigo }} {{ e.categoria_espaco_participativo.nome }} {{ e.municipio|default:'' }}"><input type="checkbox" name="espacos" value="{{ e.id|unlocalize }}" {% if e.id in sel_espacos %}checked{% endif %}{% if e.id in espacos_sugeridos %} data-sugerido="1"{% endif %}> <strong>{{ e.id_externo|default:"sem ID" }}</strong> · {{ e.dt_inicio|date:"d/m/y" }} · {{ e.atividade.codigo }} · {{ e.categoria_espaco_participativo.nome }}{% if e.municipio %} · {{ e.municipio }}{% endif %}{% if e.id in espacos_reconhecidos %} <span class="pill pill-muted" title="Marcado pelo sistema: {{ espacos_motivo|get_item:e.id }}. Confira e ajuste se preciso.">reconhecido</span>{% elif e.id in espacos_sugeridos %} <span class="pill pill-muted" title="Sugerido pelo sistema: {{ espacos_motivo|get_item:e.id }}. Não foi marcado porque esta ficha já foi salva.">sugerido</span>{% endif %}</label>
+            <label class="chk" data-mes="{{ e.dt_inicio|date:'Y-m' }}" data-data="{{ e.dt_inicio|date:'Y-m-d H:i' }}"data-busca="{{ e.id_externo|default:'' }} {{ e.atividade.codigo }} {{ e.categoria_espaco_participativo.nome }} {{ e.municipio|default:'' }}"><input type="checkbox" name="espacos" value="{{ e.id|unlocalize }}" {% if e.id in sel_espacos %}checked{% endif %}{% if e.id in espacos_sugeridos %} data-sugerido="1"{% endif %}> <strong>{{ e.id_externo|default:"sem ID" }}</strong> · {{ e.dt_inicio|date:"d/m/y" }} · {{ e.atividade.codigo }} · {{ e.categoria_espaco_participativo.nome }}{% if e.municipio %} · {{ e.municipio }}{% endif %}{% if e.id in espacos_reconhecidos %} <span class="pill pill-muted" title="Marcado pelo sistema: {{ espacos_motivo|get_item:e.id }}. Confira e ajuste se preciso.">reconhecido</span>{% elif e.id in espacos_sugeridos %} <span class="pill pill-muted" title="Sugerido pelo sistema: {{ espacos_motivo|get_item:e.id }}. Não foi marcado porque esta ficha já foi salva.">sugerido</span>{% endif %}</label>
             {% empty %}<div class="field-hint">Nenhum espaço participativo cadastrado ainda.</div>{% endfor %}
           </div>
           <div class="field-hint" id="espacos-filtro-vazio-hint" hidden>Nenhum espaço encontrado com esse filtro.</div>
@@ -551,6 +557,24 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
     }
     if (busca) { busca.addEventListener('input', filtrar); }
     lista.addEventListener('change', filtrar);
+
+    // Ordenação (24/11/2026): o servidor já manda ordenado por ID; a ATI pode trocar para data.
+    // Só reordena os elementos na tela — marcação e envio não mudam.
+    var selOrdem = document.getElementById('espacos-ordem');
+    var itens = Array.prototype.slice.call(lista.querySelectorAll('label.chk'));
+    itens.forEach(function (lab, i) { lab.dataset.posId = i; });
+    function ordenar() {
+      var modo = selOrdem ? selOrdem.value : 'id';
+      var ord = itens.slice().sort(function (a, b) {
+        if (modo === 'id') { return a.dataset.posId - b.dataset.posId; }
+        var da = a.dataset.data || '', db = b.dataset.data || '';
+        var c = da < db ? -1 : (da > db ? 1 : 0);
+        if (c === 0) { return a.dataset.posId - b.dataset.posId; }
+        return modo === 'data_asc' ? c : -c;
+      });
+      ord.forEach(function (lab) { lista.appendChild(lab); });
+    }
+    if (selOrdem) { selOrdem.addEventListener('change', ordenar); }
     if (botaoSug) {
       botaoSug.addEventListener('click', function () {
         lista.querySelectorAll('input[data-sugerido="1"]').forEach(function (i) { i.checked = true; });
