@@ -1368,6 +1368,9 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
             msg += 'Deixar a Execução em "— escolha —" vai apagar TUDO que foi preenchido nesta ' +
               'ficha (textos, data de entrega, quantidade, evidências e vínculos) — não tem como ' +
               'desfazer depois. ';
+          } else if (saindoDeConcluida && exec.value === 'em_andamento') {
+            msg += 'Voltar para "Em andamento" vai apagar a data de entrega e a quantidade. As ' +
+              'evidências anexadas serão mantidas. ';
           } else if (saindoDeConcluida) {
             msg += 'Mudar de "Concluída" para outra situação vai apagar as evidências, a data de ' +
               'entrega e a quantidade já preenchidas aqui — não tem como desfazer depois. ';

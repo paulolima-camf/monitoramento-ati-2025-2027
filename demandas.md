@@ -12,6 +12,12 @@
   recusado. Sem migration.
 - Motivo: IBGP/ADAI queriam guardar documentos ao longo dos meses; as fichas 63–66 do IBGP
   (outubro) foram reabertas em produção no mesmo dia (`enviado_em = NULL`, nada apagado).
+- **Concluída → Em andamento mantém as evidências** (decisão do Paulo, 25/11, relato do Ian/ADAI:
+  o aviso dizia que apagaria os anexos). Saem só data de entrega e quantidade. Para "Não iniciada"
+  ou "— escolha —" continua apagando tudo (regra do João, 07/10).
+- Meta 7 da ADAI "sem anexo": conferido em produção — fichas 37, 44 e 51 mostram a seção 3 com os
+  botões. Hipótese: o mês aberto ainda não tinha ficha (na tela de **criar** ficha a seção 3 só
+  aparece depois do primeiro "Salvar").
 
 ## 24/11/2026 — Espaço participativo: catálogo POR ATI, Visualizar/Editar, trava por prazo, pendentes
 

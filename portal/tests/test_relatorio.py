@@ -618,10 +618,27 @@ class TelasRelatorio(MonitoramentoBase):
         self.assertEqual(reg.situacao_execucao, 'em_andamento')
         self.assertIsNone(reg.dt_entrega)
         self.assertIsNone(reg.qtd_metas_aplicadas)
-        self.assertEqual(registro_entrega_evidencia.objects.filter(registro_entrega=reg).count(), 0)
+        # 25/11/2026: "Em andamento" também guarda anexos — as evidências FICAM (relato do Ian).
+        self.assertEqual(registro_entrega_evidencia.objects.filter(registro_entrega=reg).count(), 1)
         from django.contrib.messages import get_messages
         avisos = ' | '.join(str(m) for m in get_messages(r.wsgi_request))
-        self.assertIn('apagadas', avisos)
+        self.assertIn('mantidas', avisos)
+
+    def test_sair_de_concluida_para_nao_iniciada_apaga_evidencias(self):
+        reg = registro_entrega.objects.create(
+            id_externo='y6b', origem='NACAB-R3', meta_padrao_monitoramento=self.meta_pad,
+            regiao=self.r3, periodo_avaliatorio='2026-09', situacao_execucao='concluida',
+            situacao_prazo='dentro', dt_entrega='2026-09-15', qtd_metas_aplicadas=Decimal('280'))
+        registro_entrega_evidencia.objects.create(
+            registro_entrega=reg, tipo='criterio', criterio_qualidade_meta=self.criterio,
+            arquivo=SimpleUploadedFile('a.pdf', b'x'))
+        c = self.entrar(self.user_nacab)
+        c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'periodo_avaliatorio': '2026-09', 'situacao_execucao': 'nao_iniciada',
+            'situacao_prazo': 'atraso', 'justificativa': 'x', 'acomp_camf_descricao': 'x'})
+        reg.refresh_from_db()
+        self.assertEqual(reg.situacao_execucao, 'nao_iniciada')
+        self.assertEqual(registro_entrega_evidencia.objects.filter(registro_entrega=reg).count(), 0)
 
     def test_manter_concluida_nao_apaga_nada(self):
         """Salvar de novo com a MESMA situação (Concluída -> Concluída) não deve disparar a

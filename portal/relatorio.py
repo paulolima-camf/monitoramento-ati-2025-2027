@@ -1698,10 +1698,13 @@ def relatorio_editar_view(request, pk):
                 # como Concluída — evidências, data de entrega, quantidade. O aviso/confirmação
                 # já aconteceu no navegador (JS, antes do POST); aqui só executa. Não reverte:
                 # se a ATI confirmou, assumimos que foi erro de preenchimento mesmo.
+                # 25/11/2026: "Em andamento" também guarda anexos — ao voltar pra ela, as
+                # evidências FICAM (só data de entrega e quantidade saem). Relato do Ian (ATI).
                 elif situacao_antiga == 'concluida' and registro.situacao_execucao != 'concluida':
-                    for ev in registro_entrega_evidencia.objects.filter(registro_entrega=registro):
-                        _registrar_evidencia(registro, ev, request.user, 'ati', removida=True)
-                    registro_entrega_evidencia.objects.filter(registro_entrega=registro).delete()
+                    if registro.situacao_execucao != 'em_andamento':
+                        for ev in registro_entrega_evidencia.objects.filter(registro_entrega=registro):
+                            _registrar_evidencia(registro, ev, request.user, 'ati', removida=True)
+                        registro_entrega_evidencia.objects.filter(registro_entrega=registro).delete()
                     registro.dt_entrega = None
                     registro.qtd_metas_aplicadas = None
                     limpou = True
@@ -1729,9 +1732,14 @@ def relatorio_editar_view(request, pk):
                                    '(ainda não enviado) também foi apagado.')
                 messages.success(request, msg_branco)
             elif limpou:
-                messages.success(request, 'Relatório salvo — como a situação deixou de ser '
-                                          '"Concluída", as evidências, a data de entrega e a '
-                                          'quantidade foram apagadas.')
+                if registro.situacao_execucao == 'em_andamento':
+                    messages.success(request, 'Relatório salvo — como a meta voltou para "Em '
+                                              'andamento", a data de entrega e a quantidade foram '
+                                              'apagadas. As evidências anexadas foram mantidas.')
+                else:
+                    messages.success(request, 'Relatório salvo — como a situação deixou de ser '
+                                              '"Concluída", as evidências, a data de entrega e a '
+                                              'quantidade foram apagadas.')
             elif _vale_nota(registro):
                 msg_nota = 'Relatório salvo. Nota recalculada.'
                 # Pedido do João, 22/10/2026: metas com data prevista são rastreadas no quadro "Ver
