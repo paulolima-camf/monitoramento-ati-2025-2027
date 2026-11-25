@@ -15,7 +15,14 @@ Responde aos pontos 1 e 3 da reunião com a ADAI registrados pelo João (branch 
   por Editar, nem por reenvio. A CAMF clica **Liberar edição** na lista; vale uma gravação.
 - **Não entram** (Paulo): "substituir × adicionar" no reenvio; pedido de ajuste pelo sistema (a ATI
   fala com a CAMF).
-- Carga/verificação: `ligar_catalogo_por_ati` (só lê; `--gravar`), `cadastrar_catalogo_ibgp_2026_11`.
+- Carga/verificação: `ligar_catalogo_por_ati` (só lê; `--gravar`), `cadastrar_catalogo_ibgp_2026_11`,
+  `cadastrar_catalogo_guaicuy_2026_11` (só categorias; comunidades aguardam planilha).
+- **25/11:** comparação de nome tolerante (`portal.catalogo_ati.chave_nome`: travessão/hífen, apóstrofo
+  curvo/reto, espaço duplo, maiúscula, NFC) + `reconciliar_pendentes`. **Log de erros** (`LOGGING` em
+  `ati/settings.py`, traceback no journal) + `reproduzir_post_relatorio` (refaz o Salvar de uma ficha
+  numa transação desfeita). Em produção em `556027d`.
+- **Atualizar a VM sem migration:** `pull` + recarga suave `systemctl kill -s HUP --kill-whom=main
+  monitoramento` — não derruba quem está usando. `restart` só quando há migration.
 
 ## 16/11/2026 — Evidência do relatório mensal: .pptx e erro de anexo claro
 
