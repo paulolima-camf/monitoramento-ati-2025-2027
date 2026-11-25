@@ -1,5 +1,15 @@
 # Demandas — painel
 
+## 25/11/2026 — Comunidades do Guaicuy (planilha do Guaicuy)
+
+- `cadastrar_comunidades_guaicuy_2026_11` (`--dry-run`; idempotente): **110 comunidades** (24 R4,
+  86 R5) da planilha "Comunidades_Guaicuy (1).xlsx", ligadas ao Guaicuy. Lista copiada no comando.
+- **Nomes repetidos levam o município** (decisão do Paulo): Aldeia Indígena Kaxixó, Campo Alegre,
+  Porto das Melancias e Porto Novo → "Porto Novo (Três Marias)" etc. Sem isso o nome é ambíguo e a
+  linha vira pendente. Casa por (nome, município): o "Campo Alegre" da NACAB (Esmeraldas) não é usado.
+- A conferir com o Guaicuy: planos falam em 22 comunidades na R4 (planilha tem 24); a Aldeia Kaxixó
+  aparece em Pompéu e Martinho Campos (pode ser a mesma).
+
 ## 25/11/2026 — Relatório mensal: anexar em "Em andamento" + "Usar este arquivo"
 
 - **"Em andamento" mostra os quadros de anexo** (bloco novo `anexos` em
