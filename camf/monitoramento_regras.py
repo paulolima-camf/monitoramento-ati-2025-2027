@@ -24,7 +24,10 @@ from decimal import Decimal, ROUND_HALF_UP
 def campos_visiveis(execucao, prazo):
     """Conjunto de blocos que abrem para (execucao, prazo). Blocos possíveis:
     justificativa, espaco, metodologia, desafios, estrategias, proximos_passos, acomp_camf,
-    data_entrega, criterios_qualidade, quantidade, documentacao, avaliacao.
+    data_entrega, criterios_qualidade, quantidade, documentacao, avaliacao, anexos.
+
+    `anexos` = o painel e os quadros de anexo (em andamento e concluída). `documentacao` e
+    `criterios_qualidade` continuam só em concluída: são o que torna o anexo EXIGIDO.
 
     `avaliacao` (prévia da nota + nota de prazo) e os campos de avaliação só abrem em "Concluída":
     meta em andamento não é avaliada (regra do João, 01/10). `quantidade` abre em "Concluída" mas o
@@ -45,11 +48,15 @@ def campos_visiveis(execucao, prazo):
             v |= {'justificativa', 'acomp_camf'}
         return v
     if execucao == 'em_andamento':
-        v |= {'espaco', 'metodologia', 'desafios', 'estrategias', 'proximos_passos', 'acomp_camf'}
+        # `anexos` (25/11/2026, pedido do Paulo): a ATI guarda documentos ao longo dos meses. Só os
+        # QUADROS de anexo — sem data de entrega, quantidade nem nota, e nada disso é exigido.
+        v |= {'espaco', 'metodologia', 'desafios', 'estrategias', 'proximos_passos', 'acomp_camf',
+              'anexos', 'anexos_andamento'}
         return v
     if execucao == 'concluida':
         v |= {'espaco', 'metodologia', 'desafios', 'estrategias',
-              'data_entrega', 'criterios_qualidade', 'quantidade', 'documentacao', 'avaliacao'}
+              'data_entrega', 'criterios_qualidade', 'quantidade', 'documentacao', 'avaliacao',
+              'anexos'}
         # "Dentro do prazo" fecha próximos passos e acompanhamento (reflexões.csv); "Em atraso" os
         # abre.
         if prazo != 'dentro':

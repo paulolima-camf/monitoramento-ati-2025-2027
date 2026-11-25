@@ -597,9 +597,10 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
      tag <form> (não dá pra aninhar <form> dentro de <form>, e os uploads de evidência abaixo
      precisam do próprio <form multipart>). -->
 {% if editando %}
-<div class="panel" data-bloco="documentacao" id="bloco-entrega-evidencias">
+<div class="panel" data-bloco="anexos" id="bloco-entrega-evidencias">
   <div class="panel-head"><div><h3>3. Entrega e evidências</h3><div class="panel-subtitulo">Data da entrega, produto principal, critérios de qualidade e quantidade</div></div></div>
   <div class="panel-body pad">
+    <p class="field-hint aviso-correlacao" data-bloco="anexos_andamento" style="margin-bottom:14px;">Meta em andamento: pode anexar os documentos aos poucos — nada aqui é obrigatório agora. Quando a meta for concluída, a ficha daquele mês mostra estes arquivos em "Arquivos de meses anteriores desta entrega", e basta clicar em "Usar este arquivo".</p>
 
     {% if registro.complementacao_prazo and not registro.enviado_em %}
     <div class="field-hint aviso-correlacao" style="margin-bottom:14px;">A CAMF devolveu esta meta pedindo complementação — reanexe/corrija o que
@@ -679,7 +680,7 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
       {% endif %}
     </div>
 
-    <div data-bloco="criterios_qualidade">
+    <div data-bloco="anexos">
       {% if permite_sem_demanda %}<p class="field-hint">Os critérios abaixo ficam dispensados se "Não houve demanda/ocorrência este mês" (acima, logo abaixo da data de entrega) estiver marcado e aceito pela CAMF.</p>{% endif %}
       {% for info in criterios_info %}
       <div class="anexo-slot evid-card{% if info.recusado %} evid-recusado{% endif %}" id="criterio-{{ info.criterio_qualidade.id }}">
@@ -762,6 +763,33 @@ seletores já preenchidos pelo link, continua no formulário, escondido — os s
       </form>
       {% endif %}
     </div>
+
+    {% comment %}25/11/2026 (Paulo): arquivos das outras fichas da MESMA entrega (meta + região + nº).
+    "Usar este arquivo" copia só a referência — o mesmo do "O produto principal já atende".{% endcomment %}
+    {% if evidencias_anteriores and not devolucao_restrita %}
+    <div class="anexo-slot evid-card" id="arquivos-anteriores">
+      <div class="anexo-slot-info">Arquivos de meses anteriores desta entrega
+        <div class="anexo-slot-apoio">Anexados em outras fichas desta mesma meta e entrega. Para aproveitar um deles aqui, escolha onde ele entra e clique em "Usar este arquivo" — não precisa enviar de novo.</div></div>
+      <div class="anexo-slot-arquivos">
+        {% for ev in evidencias_anteriores %}
+        <div class="arquivo-linha">
+          <div class="arquivo-info"><a href="{{ ev.arquivo.url }}" target="_blank" rel="noopener">{{ ev.nome_arquivo }}</a>
+            <div class="arquivo-meta">{{ ev.periodo_origem|mes_valor_extenso }} · {{ ev.tipo_origem }}</div>
+            {% if ev.descricao %}<div class="arquivo-desc">{{ ev.descricao }}</div>{% endif %}</div>
+          <form method="post" action="#arquivos-anteriores" class="anexo-usar-form">
+            {% csrf_token %}<input type="hidden" name="acao" value="usar_evidencia_anterior"><input type="hidden" name="evidencia_id" value="{{ ev.id|unlocalize }}">
+            <select name="destino" aria-label="Onde usar {{ ev.nome_arquivo }}">
+              <option value="produto_principal">Produto principal</option>
+              {% for info in criterios_info %}<option value="criterio:{{ info.criterio_qualidade.id|unlocalize }}">Critério: {{ info.criterio_qualidade.nome }}</option>{% endfor %}
+              <option value="outro">Outros documentos</option>
+            </select>
+            <button type="submit" class="btn btn-secondary btn-sm">Usar este arquivo</button>
+          </form>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
 
     {% if pode_editar %}
     <p class="field-hint">{{ formatos_evidencia }}, até 40 MB cada. Pode selecionar vários

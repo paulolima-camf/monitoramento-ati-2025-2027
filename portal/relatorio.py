@@ -31,7 +31,7 @@ from ati_acomp.models import espaco_participativo, espaco_participativo_atividad
 from camf import catalogo_atividades as cat_ativ
 from camf import catalogo_datas as cat
 from camf import monitoramento_regras as regras
-from camf.models import (EXTENSOES_EVIDENCIA, FORMATOS_EVIDENCIA_TEXTO,
+from camf.models import (EXTENSOES_EVIDENCIA, FORMATOS_EVIDENCIA_TEXTO, TIPO_EVIDENCIA_CHOICES,
                          criterio_qualidade_meta, meta_padrao_monitoramento,
                          meta_padrao_monitoramento_criterio, meta_prazo, meta_regra_quantidade,
                          registro_entrega, registro_entrega_atividade, registro_entrega_comentario_item,
@@ -1540,7 +1540,8 @@ def relatorio_editar_view(request, pk):
     erro_anexo = None
     if request.method == 'POST' and pode_editar:
         acao = request.POST.get('acao')
-        mini_formulario = acao in ('evidencia', 'remover_evidencia', 'declarar_atendido_por_produto')
+        mini_formulario = acao in ('evidencia', 'remover_evidencia', 'declarar_atendido_por_produto',
+                                   'usar_evidencia_anterior')
         if request.POST.get('mesclar') == '1':
             # 05/11/2026 (duas pessoas na mesma ficha, `portal/edicao_campo.py`): a tela manda
             # junto o que o banco tinha quando ela carregou, e só vale o que a pessoa MUDOU — o
@@ -1614,6 +1615,9 @@ def relatorio_editar_view(request, pk):
             _regravar_notas(registro)
             messages.success(request, 'Evidência removida.')
             return redirect('portal:relatorio_editar', pk=pk)
+        elif acao == 'usar_evidencia_anterior':
+            ancora = _usar_evidencia_anterior(request, registro)
+            return redirect(f"{reverse('portal:relatorio_editar', args=[pk])}#{ancora}")
         elif acao == 'declarar_atendido_por_produto':
             # Achado do João, 16/10/2026: algumas ATIs resolvem mais de um critério dentro do
             # MESMO arquivo do produto principal (ex. o próprio produto já traz uma seção com
@@ -2004,6 +2008,7 @@ def relatorio_editar_view(request, pk):
         'evidencias_produto_principal': [e for e in evidencias if e.tipo == 'produto_principal'],
         # A declaração de sem demanda é anexada aqui mesmo, como mais um tipo de "Outros documentos".
         'evidencias_outras': [e for e in evidencias if e.tipo in ('relatorio', 'outro', 'declaracao_sem_demanda')],
+        'evidencias_anteriores': _evidencias_anteriores(registro) if pode_editar else [],
         'notas': notas,
         'pode_editar': pode_editar,
         'faixas_quantidade': faixas_quantidade,
@@ -2125,6 +2130,11 @@ def _bloqueio_na_devolucao(registro, post, criterios_editaveis):
         return None if ok else recusa
     if acao == 'declarar_atendido_por_produto':
         ok = (post.get('criterio') or '').isdigit() and int(post['criterio']) in criterios_editaveis
+        return None if ok else recusa
+    if acao == 'usar_evidencia_anterior':
+        destino = post.get('destino') or ''
+        ok = (destino.startswith('criterio:') and destino[9:].isdigit()
+              and int(destino[9:]) in criterios_editaveis)
         return None if ok else recusa
     if acao == 'remover_evidencia':
         ok = registro_entrega_evidencia.objects.filter(
@@ -2532,6 +2542,68 @@ def _sincronizar_vinculos(registro, inst, dados):
         espaco_participativo_id__in=validos).delete()
     for eid in validos:
         registro_entrega_espaco.objects.get_or_create(registro_entrega=registro, espaco_participativo_id=eid)
+
+
+_ROTULO_TIPO_EVIDENCIA = dict(TIPO_EVIDENCIA_CHOICES)
+
+
+def _evidencias_anteriores(registro):
+    """Arquivos das OUTRAS fichas da mesma entrega — meta + região + nº de entrega (25/11/2026,
+    pedido do Paulo). A ATI anexa ao longo dos meses com a meta "Em andamento"; na ficha em que a
+    meta é concluída, reaproveita com "Usar este arquivo". A região fixa a ATI (cada região é de
+    uma ATI só), então nunca aparece arquivo de outra instituição. Arquivo cujo caminho já está
+    nesta ficha não aparece (já foi usado)."""
+    ja_aqui = set(registro_entrega_evidencia.objects.filter(registro_entrega=registro)
+                  .values_list('arquivo', flat=True))
+    qs = (registro_entrega_evidencia.objects
+          .filter(registro_entrega__meta_padrao_monitoramento_id=registro.meta_padrao_monitoramento_id,
+                  registro_entrega__regiao_id=registro.regiao_id,
+                  registro_entrega__n_entrega=registro.n_entrega)
+          .exclude(registro_entrega=registro)
+          .select_related('registro_entrega', 'criterio_qualidade_meta')
+          .order_by('-registro_entrega__periodo_avaliatorio', 'id'))
+    vistos, saida = set(), []
+    for ev in qs:
+        if ev.arquivo.name in ja_aqui or ev.arquivo.name in vistos:
+            continue
+        vistos.add(ev.arquivo.name)
+        ev.nome_arquivo = ev.nome_exibicao
+        ev.periodo_origem = ev.registro_entrega.periodo_avaliatorio
+        ev.tipo_origem = (ev.criterio_qualidade_meta.nome if ev.tipo == 'criterio' and ev.criterio_qualidade_meta
+                          else _ROTULO_TIPO_EVIDENCIA.get(ev.tipo, ev.tipo))
+        saida.append(ev)
+    return saida
+
+
+def _usar_evidencia_anterior(request, registro):
+    """"Usar este arquivo": cria nesta ficha uma evidência que aponta para o MESMO arquivo em disco
+    (sem novo upload) — igual ao "O produto principal já atende". `destino` = 'produto_principal',
+    'outro' ou 'criterio:<id>'. Só aceita arquivo da lista de `_evidencias_anteriores` (mesma
+    entrega, mesma região): um id digitado à mão de outra ATI ou outra meta é recusado. Devolve a
+    âncora para onde a tela volta."""
+    origem = {ev.id: ev for ev in _evidencias_anteriores(registro)}.get(
+        int(request.POST['evidencia_id']) if request.POST.get('evidencia_id', '').isdigit() else None)
+    destino = request.POST.get('destino') or ''
+    criterio = None
+    if destino.startswith('criterio:') and destino[9:].isdigit():
+        criterio = criterio_qualidade_meta.objects.filter(id=int(destino[9:])).first()
+        tipo, ancora = 'criterio', f'criterio-{destino[9:]}'
+    elif destino == 'produto_principal':
+        tipo, ancora = 'produto_principal', 'produto-principal'
+    else:
+        tipo, ancora = 'outro', 'outros-documentos'
+    if origem is None or (tipo == 'criterio' and criterio is None):
+        messages.error(request, 'Não foi possível usar o arquivo — atualize a página e tente de novo.')
+        return 'arquivos-anteriores'
+    with transaction.atomic():
+        nova = registro_entrega_evidencia.objects.create(
+            registro_entrega=registro, tipo=tipo, criterio_qualidade_meta=criterio,
+            arquivo=origem.arquivo.name, nome_original=origem.nome_original,
+            descricao=(origem.descricao or f'Arquivo da ficha de {origem.registro_entrega.periodo_avaliatorio}')[:200])
+        _registrar_evidencia(registro, nova, request.user, 'ati')
+    _regravar_notas(registro)
+    messages.success(request, f'Arquivo "{nova.nome_exibicao}" usado nesta ficha.')
+    return ancora
 
 
 def _adicionar_evidencia(request, registro):

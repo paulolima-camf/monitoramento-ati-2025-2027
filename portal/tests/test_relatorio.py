@@ -2812,3 +2812,86 @@ class EspacosParticipativosFiltroEQuadro(MonitoramentoBase):
                                              'Espaços Participativos (acumulado)')]
         self.assertEqual(posicoes, sorted(posicoes))
         self.assertLess(html.index('3. Entrega e evidências'), html.index('4. Resumo do preenchimento'))
+
+
+class AnexoEmAndamentoEReaproveitamento(MonitoramentoBase):
+    """25/11/2026 (Paulo, demanda do IBGP/ADAI): "Em andamento" também mostra os quadros de anexo,
+    e a ficha lista os arquivos das outras fichas da MESMA entrega (meta + região + nº) com "Usar
+    este arquivo" — copia só a referência, sem novo upload."""
+
+    def _ficha(self, periodo, execucao='em_andamento', regiao=None, n_entrega=1, origem='NACAB-R3', **kw):
+        return registro_entrega.objects.create(
+            id_externo=f'ra-{periodo}-{origem}-{n_entrega}', origem=origem,
+            meta_padrao_monitoramento=self.meta_pad, regiao=regiao or self.r3, n_entrega=n_entrega,
+            periodo_avaliatorio=periodo, situacao_execucao=execucao, situacao_prazo='dentro', **kw)
+
+    def _ev(self, reg, nome='lista.pdf', tipo='outro'):
+        return registro_entrega_evidencia.objects.create(
+            registro_entrega=reg, tipo=tipo, arquivo=SimpleUploadedFile(nome, b'x'), nome_original=nome)
+
+    def test_regra_em_andamento_abre_anexos_mas_nao_exige(self):
+        em_and = regras.campos_visiveis('em_andamento', 'dentro')
+        self.assertIn('anexos', em_and)
+        self.assertNotIn('documentacao', em_and)      # o que torna o produto principal EXIGIDO
+        self.assertNotIn('data_entrega', em_and)
+        self.assertNotIn('avaliacao', em_and)
+        self.assertIn('anexos', regras.campos_visiveis('concluida', 'dentro'))
+        self.assertNotIn('anexos', regras.campos_visiveis('nao_iniciada', 'dentro'))
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_em_andamento_anexa_sem_exigir_e_sem_nota(self):
+        reg = self._ficha('2026-10')
+        c = self.entrar(self.user_nacab)
+        c.post(reverse('portal:relatorio_editar', args=[reg.pk]), {
+            'acao': 'evidencia', 'tipo': 'produto_principal',
+            'arquivo': SimpleUploadedFile('parcial.pdf', b'x', 'application/pdf')})
+        self.assertEqual(registro_entrega_evidencia.objects.filter(registro_entrega=reg).count(), 1)
+        reg.refresh_from_db()
+        self.assertIsNone(reg.nota_qualidade)
+        from portal.relatorio import _campos_faltando
+        self.assertNotIn('produto-principal', [f['chave'] for f in _campos_faltando(reg)])
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_lista_so_a_mesma_entrega(self):
+        out = self._ficha('2026-10'); self._ev(out, 'outubro.pdf')
+        outra_entrega = self._ficha('2026-10', n_entrega=2); self._ev(outra_entrega, 'entrega2.pdf')
+        outra_ati = self._ficha('2026-10', regiao=self.r4, origem='GUAICUY-R4'); self._ev(outra_ati, 'guaicuy.pdf')
+        dez = self._ficha('2026-12', execucao='concluida')
+        r = self.entrar(self.user_nacab).get(reverse('portal:relatorio_editar', args=[dez.pk]))
+        self.assertContains(r, 'id="arquivos-anteriores"')
+        self.assertContains(r, 'outubro.pdf')
+        self.assertNotContains(r, 'entrega2.pdf')
+        self.assertNotContains(r, 'guaicuy.pdf')
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_usar_cria_referencia_sem_novo_arquivo_e_some_da_lista(self):
+        out = self._ficha('2026-10', enviado_em=timezone.now())   # ficha antiga já enviada: vale igual
+        ev = self._ev(out, 'outubro.pdf')
+        dez = self._ficha('2026-12', execucao='concluida')
+        url = reverse('portal:relatorio_editar', args=[dez.pk])
+        c = self.entrar(self.user_nacab)
+        r = c.post(url, {'acao': 'usar_evidencia_anterior', 'evidencia_id': ev.id,
+                         'destino': f'criterio:{self.criterio.id}'})
+        self.assertRedirects(r, f'{url}#criterio-{self.criterio.id}')
+        nova = registro_entrega_evidencia.objects.get(registro_entrega=dez)
+        self.assertEqual(nova.arquivo.name, ev.arquivo.name)        # mesmo arquivo em disco
+        self.assertEqual(nova.tipo, 'criterio')
+        self.assertEqual(nova.criterio_qualidade_meta_id, self.criterio.id)
+        self.assertEqual(registro_entrega_evidencia.objects.filter(registro_entrega=out).count(), 1)
+        self.assertNotContains(c.get(url), 'id="arquivos-anteriores"')
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_recusa_arquivo_de_outra_ati(self):
+        alheio = self._ev(self._ficha('2026-10', regiao=self.r4, origem='GUAICUY-R4'), 'guaicuy.pdf')
+        dez = self._ficha('2026-12', execucao='concluida')
+        self.entrar(self.user_nacab).post(reverse('portal:relatorio_editar', args=[dez.pk]), {
+            'acao': 'usar_evidencia_anterior', 'evidencia_id': alheio.id, 'destino': 'produto_principal'})
+        self.assertFalse(registro_entrega_evidencia.objects.filter(registro_entrega=dez).exists())
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_devolucao_restrita_recusa_destino_nao_recusado(self):
+        from portal.relatorio import _bloqueio_na_devolucao
+        post = {'acao': 'usar_evidencia_anterior', 'destino': 'produto_principal'}
+        self.assertIsNotNone(_bloqueio_na_devolucao(None, post, {self.criterio.id}))
+        post = {'acao': 'usar_evidencia_anterior', 'destino': f'criterio:{self.criterio.id}'}
+        self.assertIsNone(_bloqueio_na_devolucao(None, post, {self.criterio.id}))

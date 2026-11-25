@@ -1,5 +1,18 @@
 # Demandas — painel
 
+## 25/11/2026 — Relatório mensal: anexar em "Em andamento" + "Usar este arquivo"
+
+- **"Em andamento" mostra os quadros de anexo** (bloco novo `anexos` em
+  `camf/monitoramento_regras.py`). Data de entrega, quantidade e nota seguem só em "Concluída";
+  anexo em andamento não é exigido (`documentacao`/`criterios_qualidade` continuam só em concluída).
+- **"Arquivos de meses anteriores desta entrega"** (`_evidencias_anteriores`): arquivos das outras
+  fichas da mesma meta + região + nº de entrega. **"Usar este arquivo"**
+  (`acao=usar_evidencia_anterior`) cria evidência apontando para o mesmo arquivo em disco, sem novo
+  upload. Só aceita id da lista (outra ATI/entrega é recusada); na devolução restrita, só critério
+  recusado. Sem migration.
+- Motivo: IBGP/ADAI queriam guardar documentos ao longo dos meses; as fichas 63–66 do IBGP
+  (outubro) foram reabertas em produção no mesmo dia (`enviado_em = NULL`, nada apagado).
+
 ## 24/11/2026 — Espaço participativo: catálogo POR ATI, Visualizar/Editar, trava por prazo, pendentes
 
 Decisões do Paulo em 24/11 (detalhe e análise de impacto completa no `demandas.md` do workspace).
